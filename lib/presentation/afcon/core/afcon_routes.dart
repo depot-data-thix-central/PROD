@@ -1,14 +1,17 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 ROUTE : lib/presentation/afcon/core/afcon_routes.dart
 // ═══════════════════════════════════════════════════════════════════════════
-// 🧭 NAVIGATION CAN 2027 — Routes nommées typées
-// ─ Chemins centralisés, arguments typés (zéro Map<String,dynamic> fragile)
-// ─ Générateur onGenerateRoute branché sur MaterialApp
-// ─ Helpers de navigation sans BuildContext requis pour les arguments
-// ─ Transitions Material par défaut, hero tags partagés
+// 🧭 ROUTES CAN 2027 — Compatible go_router (spread dans AppRouter)
+// ─ AfconRouter.routes : List<RouteBase> à étaler dans app_router.dart
+// ─ ProviderScope partagé : état Riverpod conservé entre toutes les pages
+// ─ Deep links : /afcon/match/:id, /afcon/team/:id, /afcon/group/:letter
+// ─ Aucune dépendance circulaire avec app_router.dart
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 import '../models/afcon_models.dart';
 import '../pages/afcon_home_page.dart';
@@ -20,126 +23,178 @@ import '../pages/news/afcon_news_detail_page.dart';
 import '../pages/stadiums/stadium_map_page.dart';
 import '../pages/teams/team_detail_page.dart';
 import '../pages/teams/teams_list_page.dart';
+import '../providers/afcon_match_provider.dart';
+import '../providers/afcon_news_provider.dart';
+import '../widgets/top_scorers_widget.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 📍 CHEMINS
 // ═══════════════════════════════════════════════════════════════════════════
 
-abstract final class AfconRoutes {
-  static const String home = '/afcon';
-  static const String liveScores = '/afcon/live';
+abstract final class AfconPaths {
+  static const String root = '/afcon';
+  static const String live = '/afcon/live';
   static const String schedule = '/afcon/schedule';
-  static const String matchDetail = '/afcon/match';
-  static const String groups = '/afcon/groups';
-  static const String groupStandings = '/afcon/group';
   static const String teams = '/afcon/teams';
-  static const String teamDetail = '/afcon/team';
   static const String stadiums = '/afcon/stadiums';
-  static const String newsDetail = '/afcon/news';
+  static const String scorers = '/afcon/scorers';
 
-  /// Hero tags partagés entre les pages.
-  static String matchHero(String matchId) => 'match_$matchId';
-  static String teamHero(String teamId) => 'team_$teamId';
-  static String playerHero(String playerId) => 'player_$playerId';
+  static String match(String id) => '/afcon/match/$id';
+  static String team(String id) => '/afcon/team/$id';
+  static String group(String letter) => '/afcon/group/$letter';
+  static String news(String id) => '/afcon/news/$id';
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📦 ARGUMENTS TYPÉS
+// 🌳 SCOPE RIVERPOD PARTAGÉ
 // ═══════════════════════════════════════════════════════════════════════════
 
-@immutable
-class MatchDetailArgs {
-  final String matchId;
-  const MatchDetailArgs(this.matchId);
-}
+/// Toutes les pages Afcon partagent le même [ProviderContainer].
+/// Sans ce wrapper, `ref.watch(afconNotifierProvider)` lèverait une erreur
+/// puisque l'app hôte utilise `package:provider` et non Riverpod.
+class AfconScope extends StatefulWidget {
+  final Widget child;
+  const AfconScope({super.key, required this.child});
 
-@immutable
-class GroupStandingsArgs {
-  final GroupLetter letter;
-  const GroupStandingsArgs(this.letter);
-}
+  /// Container unique, vivant pour toute la durée de l'app.
+  static final ProviderContainer container = ProviderContainer();
 
-@immutable
-class TeamDetailArgs {
-  final String teamId;
-  const TeamDetailArgs(this.teamId);
-}
+  static bool _bootstrapped = false;
 
-@immutable
-class ScheduleArgs {
-  final String? initialTeamId;
-  const ScheduleArgs({this.initialTeamId});
-}
-
-@immutable
-class NewsDetailArgs {
-  final AfconNews news;
-  const NewsDetailArgs(this.news);
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 🧭 GÉNÉRATEUR DE ROUTES
-// ═══════════════════════════════════════════════════════════════════════════
-
-abstract final class AfconRouter {
-  /// À brancher sur `MaterialApp(onGenerateRoute: AfconRouter.onGenerateRoute)`.
-  static Route<dynamic>? onGenerateRoute(RouteSettings settings) {
-    switch (settings.name) {
-      case AfconRoutes.home:
-        return _material(const AfconHomePage(), settings);
-
-      case AfconRoutes.liveScores:
-        return _material(const LiveScoresPage(), settings);
-
-      case AfconRoutes.schedule:
-        final args = settings.arguments as ScheduleArgs?;
-        return _material(
-          MatchSchedulePage(initialTeamId: args?.initialTeamId),
-          settings,
-        );
-
-      case AfconRoutes.matchDetail:
-        final args = settings.arguments;
-        if (args is! MatchDetailArgs) return _notFound(settings);
-        return _material(MatchDetailPage(matchId: args.matchId), settings);
-
-      case AfconRoutes.groupStandings:
-        final args = settings.arguments;
-        if (args is! GroupStandingsArgs) return _notFound(settings);
-        return _material(GroupStandingsPage(letter: args.letter), settings);
-
-      case AfconRoutes.teams:
-        return _material(const TeamsListPage(), settings);
-
-      case AfconRoutes.teamDetail:
-        final args = settings.arguments;
-        if (args is! TeamDetailArgs) return _notFound(settings);
-        return _material(TeamDetailPage(teamId: args.teamId), settings);
-
-      case AfconRoutes.stadiums:
-        return _material(const StadiumMapPage(), settings);
-
-      case AfconRoutes.newsDetail:
-        final args = settings.arguments;
-        if (args is! NewsDetailArgs) return _notFound(settings);
-        return _material(AfconNewsDetailPage(news: args.news), settings);
-
-      default:
-        return null;
+  /// À appeler au démarrage de l'app (optionnel mais recommandé).
+  static Future<void> bootstrap() async {
+    if (_bootstrapped) return;
+    _bootstrapped = true;
+    try {
+      await Hive.initFlutter();
+      if (!Hive.isBoxOpen('afcon_cache')) {
+        await Hive.openBox<String>('afcon_cache');
+      }
+    } catch (_) {
+      // Le cache bascule automatiquement en mémoire si Hive échoue.
     }
   }
 
-  static MaterialPageRoute<dynamic> _material(
-    Widget page,
-    RouteSettings settings,
-  ) {
-    return MaterialPageRoute<dynamic>(builder: (_) => page, settings: settings);
+  @override
+  State<AfconScope> createState() => _AfconScopeState();
+}
+
+class _AfconScopeState extends State<AfconScope> {
+  @override
+  void initState() {
+    super.initState();
+    AfconScope.bootstrap();
   }
 
-  static Route<dynamic> _notFound(RouteSettings settings) {
-    return MaterialPageRoute<dynamic>(
-      settings: settings,
-      builder: (_) => const _AfconNotFoundPage(),
+  @override
+  Widget build(BuildContext context) {
+    return UncontrolledProviderScope(
+      container: AfconScope.container,
+      child: widget.child,
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🧭 ROUTES
+// ═══════════════════════════════════════════════════════════════════════════
+
+abstract final class AfconRouter {
+  /// À étaler dans `AppRouter.create(...)` : `...AfconRouter.routes`
+  static List<RouteBase> get routes => [
+        GoRoute(
+          path: AfconPaths.root,
+          name: 'afcon',
+          pageBuilder: (_, __) => _page(const AfconHomePage()),
+          routes: [
+            // ─── Matchs ───
+            GoRoute(
+              path: 'live',
+              name: 'afconLive',
+              pageBuilder: (_, __) => _page(const LiveScoresPage()),
+            ),
+            GoRoute(
+              path: 'schedule',
+              name: 'afconSchedule',
+              pageBuilder: (_, state) => _page(
+                MatchSchedulePage(
+                  initialTeamId: state.uri.queryParameters['teamId'],
+                ),
+              ),
+            ),
+            GoRoute(
+              path: 'match/:matchId',
+              name: 'afconMatch',
+              pageBuilder: (_, state) => _page(
+                MatchDetailPage(matchId: state.pathParameters['matchId']!),
+              ),
+            ),
+
+            // ─── Équipes ───
+            GoRoute(
+              path: 'teams',
+              name: 'afconTeams',
+              pageBuilder: (_, __) => _page(const TeamsListPage()),
+            ),
+            GoRoute(
+              path: 'team/:teamId',
+              name: 'afconTeam',
+              pageBuilder: (_, state) => _page(
+                TeamDetailPage(teamId: state.pathParameters['teamId']!),
+              ),
+            ),
+
+            // ─── Groupes ───
+            GoRoute(
+              path: 'group/:letter',
+              name: 'afconGroup',
+              pageBuilder: (_, state) {
+                final letter =
+                    GroupLetter.parse(state.pathParameters['letter']) ??
+                        GroupLetter.a;
+                return _page(GroupStandingsPage(letter: letter));
+              },
+            ),
+
+            // ─── Stades ───
+            GoRoute(
+              path: 'stadiums',
+              name: 'afconStadiums',
+              pageBuilder: (_, __) => _page(const StadiumMapPage()),
+            ),
+
+            // ─── Buteurs ───
+            GoRoute(
+              path: 'scorers',
+              name: 'afconScorers',
+              pageBuilder: (_, __) => _page(const _AfconScorersPage()),
+            ),
+
+            // ─── Actualité ───
+            GoRoute(
+              path: 'news/:newsId',
+              name: 'afconNews',
+              pageBuilder: (_, state) {
+                final extra = state.extra;
+                if (extra is AfconNews) {
+                  return _page(AfconNewsDetailPage(news: extra));
+                }
+                return _page(
+                  _AfconNewsLoader(newsId: state.pathParameters['newsId']!),
+                );
+              },
+            ),
+          ],
+        ),
+      ];
+
+  /// Transition instantanée + scope Riverpod, sans dépendre de app_router.
+  static CustomTransitionPage<void> _page(Widget child) {
+    return CustomTransitionPage<void>(
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      child: AfconScope(child: child),
+      transitionsBuilder: (_, __, ___, child) => child,
     );
   }
 }
@@ -148,52 +203,34 @@ abstract final class AfconRouter {
 // 🚀 HELPERS DE NAVIGATION
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Navigation typée, sans reconstruire les arguments à la main.
 extension AfconNav on BuildContext {
-  Future<T?> pushAfcon<T extends Object?>(String route, {Object? args}) =>
-      Navigator.of(this).pushNamed<T>(route, arguments: args);
+  void openAfcon() => go(AfconPaths.root);
+  void openAfconLive() => go(AfconPaths.live);
+  void openAfconTeams() => go(AfconPaths.teams);
+  void openAfconStadiums() => go(AfconPaths.stadiums);
+  void openAfconScorers() => go(AfconPaths.scorers);
 
-  Future<T?> pushReplaceAfcon<T extends Object?, TO extends Object?>(
-    String route, {
-    Object? args,
-  }) =>
-      Navigator.of(this)
-          .pushReplacementNamed<T, TO>(route, arguments: args);
-
-  void popAfcon<T extends Object?>([T? result]) =>
-      Navigator.of(this).pop(result);
-
-  // ─── Raccourcis métier ───
-
-  Future<void> openMatch(String matchId) =>
-      pushAfcon(AfconRoutes.matchDetail, args: MatchDetailArgs(matchId));
-
-  Future<void> openTeam(String teamId) =>
-      pushAfcon(AfconRoutes.teamDetail, args: TeamDetailArgs(teamId));
-
-  Future<void> openGroup(GroupLetter letter) =>
-      pushAfcon(AfconRoutes.groupStandings, args: GroupStandingsArgs(letter));
-
-  Future<void> openNews(AfconNews news) =>
-      pushAfcon(AfconRoutes.newsDetail, args: NewsDetailArgs(news));
-
-  Future<void> openSchedule({String? teamId}) => pushAfcon(
-        AfconRoutes.schedule,
-        args: teamId == null ? null : ScheduleArgs(initialTeamId: teamId),
+  void openAfconMatch(String matchId) => go(AfconPaths.match(matchId));
+  void openAfconTeam(String teamId) => go(AfconPaths.team(teamId));
+  void openAfconGroup(GroupLetter letter) =>
+      go(AfconPaths.group(letter.code));
+  void openAfconSchedule({String? teamId}) => go(
+        teamId == null
+            ? AfconPaths.schedule
+            : '${AfconPaths.schedule}?teamId=${Uri.encodeComponent(teamId)}',
       );
 
-  Future<void> openLiveScores() => pushAfcon(AfconRoutes.liveScores);
-  Future<void> openTeams() => pushAfcon(AfconRoutes.teams);
-  Future<void> openStadiums() => pushAfcon(AfconRoutes.stadiums);
-  Future<void> openHome() => pushAfcon(AfconRoutes.home);
+  /// Passe l'objet article en `extra` pour un affichage instantané.
+  void openAfconNews(AfconNews news) =>
+      go(AfconPaths.news(news.id), extra: news);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🚫 PAGE 404 INTERNE
+// ⚽ PAGE BUTEURS (wrapper du widget)
 // ═══════════════════════════════════════════════════════════════════════════
 
-class _AfconNotFoundPage extends StatelessWidget {
-  const _AfconNotFoundPage();
+class _AfconScorersPage extends StatelessWidget {
+  const _AfconScorersPage();
 
   @override
   Widget build(BuildContext context) {
@@ -202,41 +239,116 @@ class _AfconNotFoundPage extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: const Color(0xFF0A0E21),
         elevation: 0,
-        title: const Text('CAN 2027',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.explore_off, size: 72, color: Colors.white24),
-              const SizedBox(height: 20),
-              const Text(
-                'Page introuvable',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Cette destination n\'existe pas dans le module CAN 2027.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white54, fontSize: 14),
-              ),
-              const SizedBox(height: 28),
-              ElevatedButton.icon(
-                onPressed: () => context.openHome(),
-                icon: const Icon(Icons.home, size: 18),
-                label: const Text('Retour à l\'accueil'),
-              ),
-            ],
-          ),
+        centerTitle: true,
+        title: const Text(
+          'Classement des buteurs',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => context.popOrGo(AfconPaths.root),
         ),
       ),
+      body: const TopScorersWidget(),
     );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 📰 RÉSOLUTION D'ARTICLE PAR ID (deep link sans `extra`)
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _AfconNewsLoader extends ConsumerStatefulWidget {
+  final String newsId;
+  const _AfconNewsLoader({required this.newsId});
+
+  @override
+  ConsumerState<_AfconNewsLoader> createState() => _AfconNewsLoaderState();
+}
+
+class _AfconNewsLoaderState extends ConsumerState<_AfconNewsLoader> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = ref.read(afconNewsProvider);
+      if (state.byId(widget.newsId) == null && !state.isLoading) {
+        ref.read(afconNewsProvider.notifier).loadMore();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(afconNewsProvider);
+    final news = state.byId(widget.newsId);
+
+    if (news != null) {
+      return AfconNewsDetailPage(news: news);
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0E21),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0A0E21),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => context.popOrGo(AfconPaths.root),
+        ),
+      ),
+      body: Center(
+        child: state.isLoading
+            ? const CircularProgressIndicator(color: Color(0xFFFFB800))
+            : Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.article_outlined,
+                        size: 64, color: Colors.white24),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Article introuvable',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Cet article n\'est pas disponible ou a été retiré.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white54, fontSize: 13),
+                    ),
+                    const SizedBox(height: 24),
+                    ElevatedButton.icon(
+                      onPressed: () =>
+                          ref.read(afconNewsProvider.notifier).refresh(),
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Réessayer'),
+                    ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🔙 HELPER RETOUR (local, évite la dépendance à app_router.dart)
+// ═══════════════════════════════════════════════════════════════════════════
+
+extension _AfconBack on BuildContext {
+  void popOrGo(String fallback) {
+    final router = GoRouter.of(this);
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go(fallback);
+    }
   }
 }
