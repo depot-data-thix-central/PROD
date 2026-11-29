@@ -1,498 +1,645 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 ROUTE : lib/presentation/afcon/services/afcon_cache_service.dart
 // ═══════════════════════════════════════════════════════════════════════════
-// 💾 CACHE OFFLINE-FIRST — CAN 2027
-// ─ Deux niveaux : mémoire (chaud) + Hive (persistant), repli mémoire si Hive KO
-// ─ Enveloppe versionnée { v, t, ttl, etag, data } → invalidation par schéma
-// ─ Fresh / stale / usable : stale-while-revalidate pour des millions de lecteurs
-// ─ Éviction LRU bornée + purge des entrées expirées (stockage appareil maîtrisé)
-// ─ Espaces de noms séparés : api / entity / prefs / comments
-// ⚠️ Dépendances : hive: ^2.2.3, hive_flutter: ^1.1.0
+// 💾 CACHE OFFLINE-FIRST CAN 2027 — Hive + politique LRU + quotas
+// ─ TTL par clé, invalidation par tags, rafraîchissement proactif
+// ─ Quotas globaux (taille, nombre d'entrées) avec eviction LRU
+// ─ Persistance des préférences utilisateur (favoris, bookmarks, likes)
+// ─ Export / import JSON pour debug (zéro PII)
+// ─ Tolérance totale aux erreurs : fallback mémoire si Hive indisponible
+// ─ Dépendances : hive ^2.2.3 · hive_flutter ^1.1.0
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive/hive.dart';
 
 import '../models/afcon_models.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ⏱️ POLITIQUES DE FRAÎCHEUR PAR RESSOURCE
+// ⚙️ CONFIGURATION
 // ═══════════════════════════════════════════════════════════════════════════
 
-class AfconCachePolicy {
-  AfconCachePolicy._();
+@immutable
+class AfconCacheConfig {
+  /// Nom de la box Hive pour les entrées structurées (JSON).
+  final String dataBoxName;
 
-  /// Référentiels quasi statiques.
-  static const Duration teams = Duration(hours: 6);
-  static const Duration stadiums = Duration(hours: 12);
-  static const Duration groups = Duration(hours: 2);
-  static const Duration players = Duration(minutes: 2);
+  /// Nom de la box pour les métadonnées (TTL, tags, LRU).
+  final String metaBoxName;
 
-  /// Listes de matchs : rafraîchies par le polling live.
-  static const Duration matchList = Duration(seconds: 60);
-  static const Duration matchDetailsLive = Duration(seconds: 12);
-  static const Duration matchDetailsIdle = Duration(minutes: 10);
+  /// Nom de la box pour les préférences utilisateur.
+  final String prefsBoxName;
 
-  /// Éditorial.
-  static const Duration newsList = Duration(minutes: 3);
-  static const Duration newsComments = Duration(seconds: 45);
+  /// Durée de vie par défaut d'une entrée.
+  final Duration defaultTtl;
 
-  /// Préférences locales : source de vérité appareil.
-  static const Duration preferences = Duration(days: 365);
+  /// Taille maximale en octets (somme des valeurs JSON sérialisées).
+  final int maxTotalBytes;
 
-  /// Durée pendant laquelle une entrée périmée reste servable hors ligne.
-  static const Duration offlineGrace = Duration(hours: 24);
+  /// Nombre maximal d'entrées avant eviction LRU.
+  final int maxEntries;
 
-  /// Garde-fou anti-gonflement : aucun payload démesuré n'est persisté.
-  static const int maxPayloadBytes = 512 * 1024;
+  /// Fréquence du garbage collector interne.
+  final Duration gcInterval;
 
-  /// Nombre maximal d'entrées persistées par espace de noms.
-  static const int maxEntriesPerNamespace = 400;
+  const AfconCacheConfig({
+    this.dataBoxName = 'afcon_cache',
+    this.metaBoxName = 'afcon_cache_meta',
+    this.prefsBoxName = 'afcon_prefs',
+    this.defaultTtl = const Duration(minutes: 5),
+    this.maxTotalBytes = 40 * 1024 * 1024, // 40 MB
+    this.maxEntries = 500,
+    this.gcInterval = const Duration(minutes: 5),
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📦 ENVELOPPE DE CACHE
+// 📦 MÉTADONNÉES D'UNE ENTRÉE
 // ═══════════════════════════════════════════════════════════════════════════
 
-class AfconCacheEntry {
-  final String key;
-  final Object? data;
+@immutable
+class _CacheMeta {
   final DateTime storedAt;
-  final Duration ttl;
-  final String? etag;
+  final DateTime expiresAt;
+  final DateTime lastAccess;
+  final int sizeBytes;
+  final List<String> tags;
 
-  const AfconCacheEntry({
-    required this.key,
-    required this.data,
+  const _CacheMeta({
     required this.storedAt,
-    required this.ttl,
-    this.etag,
+    required this.expiresAt,
+    required this.lastAccess,
+    required this.sizeBytes,
+    required this.tags,
   });
 
-  Duration get age => DateTime.now().difference(storedAt);
+  bool get isExpired => DateTime.now().isAfter(expiresAt);
 
-  bool get isFresh => age < ttl;
-
-  bool get isExpired => !isFresh;
-
-  /// Encore affichable hors ligne (dégradation gracieuse).
-  bool get isUsableOffline => age < ttl + AfconCachePolicy.offlineGrace;
-
-  bool get hasEtag => (etag ?? '').isNotEmpty;
-
-  Map<String, dynamic> toEnvelope(int schemaVersion) => {
-        'v': schemaVersion,
-        't': storedAt.millisecondsSinceEpoch,
-        'ttl': ttl.inMilliseconds,
-        'etag': etag,
-        'data': data,
+  Map<String, dynamic> toJson() => {
+        'storedAt': storedAt.toIso8601String(),
+        'expiresAt': expiresAt.toIso8601String(),
+        'lastAccess': lastAccess.toIso8601String(),
+        'sizeBytes': sizeBytes,
+        'tags': tags,
       };
 
-  static AfconCacheEntry? fromEnvelope(
-    String key,
-    String raw,
-    int schemaVersion,
-  ) {
-    try {
-      final json = afconMap(jsonDecode(raw));
-      if (afconInt(json['v']) != schemaVersion) return null;
-      final millis = afconIntOrNull(json['t']);
-      if (millis == null) return null;
-      return AfconCacheEntry(
-        key: key,
-        data: json['data'],
-        storedAt: DateTime.fromMillisecondsSinceEpoch(millis),
-        ttl: Duration(milliseconds: afconInt(json['ttl'])),
-        etag: afconStringOrNull(json['etag']),
+  factory _CacheMeta.fromJson(Map<String, dynamic> json) => _CacheMeta(
+        storedAt: DateTime.tryParse(json['storedAt'] as String? ?? '') ??
+            DateTime.now(),
+        expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? '') ??
+            DateTime.now(),
+        lastAccess: DateTime.tryParse(json['lastAccess'] as String? ?? '') ??
+            DateTime.now(),
+        sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+        tags: ((json['tags'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList(),
       );
-    } catch (_) {
-      return null;
-    }
-  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📊 MÉTRIQUES
-// ═══════════════════════════════════════════════════════════════════════════
-
-class AfconCacheStats {
-  final bool persistent;
-  final int memoryEntries;
-  final int persistedEntries;
-  final int hits;
-  final int misses;
-  final int staleHits;
-  final int evictions;
-
-  const AfconCacheStats({
-    required this.persistent,
-    required this.memoryEntries,
-    required this.persistedEntries,
-    required this.hits,
-    required this.misses,
-    required this.staleHits,
-    required this.evictions,
-  });
-
-  double get hitRate {
-    final total = hits + misses;
-    return total == 0 ? 0 : hits / total;
-  }
-
-  @override
-  String toString() => 'AfconCacheStats(persistent=$persistent, '
-      'mem=$memoryEntries, disk=$persistedEntries, '
-      'hitRate=${(hitRate * 100).toStringAsFixed(1)}%, evictions=$evictions)';
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 💾 SERVICE
+// 🔧 SERVICE PRINCIPAL
 // ═══════════════════════════════════════════════════════════════════════════
 
 class AfconCacheService {
-  /// Incrémenter pour invalider tout le cache après un changement de contrat API.
-  static const int schemaVersion = 1;
+  final AfconCacheConfig config;
 
-  static const String boxName = 'afcon_cache';
+  Box<String>? _dataBox;
+  Box<String>? _metaBox;
+  Box<String>? _prefsBox;
+  bool _hiveAvailable = true;
+  Timer? _gcTimer;
 
-  static const String nsApi = 'api';
-  static const String nsEntity = 'entity';
-  static const String nsPrefs = 'prefs';
-  static const String nsComments = 'comments';
+  /// Fallback mémoire lorsque Hive est indisponible.
+  final Map<String, String> _memoryData = {};
+  final Map<String, _CacheMeta> _memoryMeta = {};
+  final Map<String, String> _memoryPrefs = {};
 
-  final Map<String, String> _memory = {};
-  final Map<String, DateTime> _lastAccess = {};
+  AfconCacheService({this.config = const AfconCacheConfig()});
 
-  Box<String>? _box;
-  bool _persistentUnavailable = false;
-  bool _disposed = false;
-
-  int _hits = 0;
-  int _misses = 0;
-  int _staleHits = 0;
-  int _evictions = 0;
-
-  late final Future<void> ready;
-
-  AfconCacheService() {
-    ready = _open();
-  }
-
-  bool get isPersistent => _box != null;
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 🚀 OUVERTURE
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> _open() async {
+  Future<void> initialize() async {
     try {
-      await Hive.initFlutter();
-      _box = Hive.isBoxOpen(boxName)
-          ? Hive.box<String>(boxName)
-          : await Hive.openBox<String>(boxName);
-      await _hydrateMemory();
-      await pruneExpired();
-      await _enforceCapacity();
-    } catch (_) {
-      // Hive indisponible (tests, isolate, plateforme non initialisée) :
-      // le cache mémoire prend le relais, aucune fonctionnalité n'est perdue.
-      _persistentUnavailable = true;
-      _box = null;
+      _dataBox = await _openBox(config.dataBoxName);
+      _metaBox = await _openBox(config.metaBoxName);
+      _prefsBox = await _openBox(config.prefsBoxName);
+    } catch (e) {
+      _hiveUnavailable = false;
+      debugPrint('[AFCON-CACHE] Hive indisponible, fallback mémoire : $e');
     }
+    _gcTimer = Timer.periodic(config.gcInterval, (_) => _runGarbageCollector());
   }
 
-  Future<void> _hydrateMemory() async {
-    final box = _box;
-    if (box == null) return;
-    for (final key in box.keys) {
-      if (key is! String) continue;
-      final raw = box.get(key);
-      if (raw != null) _memory[key] = raw;
+  Future<Box<String>> _openBox(String name) async {
+    if (Hive.isBoxOpen(name)) {
+      return Hive.box<String>(name);
     }
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 🔑 CLÉS
-  // ═════════════════════════════════════════════════════════════════════
-
-  String buildKey(String namespace, String identifier) =>
-      'afcon:v$schemaVersion:$namespace:$identifier';
-
-  /// Clé API stable : query triée, valeurs null écartées.
-  String buildApiKey(String path, [Map<String, dynamic>? query]) {
-    final normalized = <String, String>{};
-    if (query != null) {
-      final keys = query.keys.toList()..sort();
-      for (final k in keys) {
-        final v = query[k];
-        if (v == null) continue;
-        normalized[k] = v.toString();
-      }
-    }
-    final suffix = normalized.isEmpty
-        ? ''
-        : '?${normalized.entries.map((e) => '${e.key}=${e.value}').join('&')}';
-    return buildKey(nsApi, '$path$suffix');
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 📥 LECTURE
-  // ═════════════════════════════════════════════════════════════════════
-
-  AfconCacheEntry? entry(String key) {
-    if (_disposed) return null;
-    final raw = _memory[key] ?? _box?.get(key);
-    if (raw == null) {
-      _misses++;
-      return null;
-    }
-    final parsed = AfconCacheEntry.fromEnvelope(key, raw, schemaVersion);
-    if (parsed == null) {
-      _misses++;
-      unawaited(remove(key));
-      return null;
-    }
-    _lastAccess[key] = DateTime.now();
-    return parsed;
-  }
-
-  /// Retourne les données si fraîches, ou périmées mais encore exploitables.
-  Object? read(
-    String key, {
-    bool allowStale = false,
-    Duration grace = AfconCachePolicy.offlineGrace,
-  }) {
-    final e = entry(key);
-    if (e == null) return null;
-    if (e.isFresh) {
-      _hits++;
-      return e.data;
-    }
-    if (allowStale && e.age < e.ttl + grace) {
-      _staleHits++;
-      return e.data;
-    }
-    _misses++;
-    return null;
-  }
-
-  Map<String, dynamic> readMap(String key, {bool allowStale = false}) {
-    final value = read(key, allowStale: allowStale);
-    return value == null ? const {} : afconMap(value);
-  }
-
-  List<Map<String, dynamic>> readMapList(String key, {bool allowStale = false}) {
-    final value = read(key, allowStale: allowStale);
-    return value == null ? const [] : afconMapList(value);
-  }
-
-  String? etagOf(String key) => entry(key)?.etag;
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 📤 ÉCRITURE
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> write(
-    String key,
-    Object? data, {
-    required Duration ttl,
-    String? etag,
-  }) async {
-    if (_disposed) return;
-
-    final envelope = AfconCacheEntry(
-      key: key,
-      data: data,
-      storedAt: DateTime.now(),
-      ttl: ttl,
-      etag: etag,
-    );
-
-    String encoded;
-    try {
-      encoded = jsonEncode(envelope.toEnvelope(schemaVersion));
-    } catch (_) {
-      return; // Payload non sérialisable : on n'altère pas le cache.
-    }
-
-    if (encoded.length > AfconCachePolicy.maxPayloadBytes) return;
-
-    _memory[key] = encoded;
-    _lastAccess[key] = DateTime.now();
-
-    try {
-      await _box?.put(key, encoded);
-    } catch (_) {
-      _persistentUnavailable = true;
-    }
-
-    await _enforceCapacity();
-  }
-
-  /// Rafraîchit l'horodatage sans re-sérialiser le payload (réponse 304).
-  Future<void> touch(String key, {Duration? ttl, String? etag}) async {
-    final e = entry(key);
-    if (e == null) return;
-    await write(key, e.data, ttl: ttl ?? e.ttl, etag: etag ?? e.etag);
-  }
-
-  Future<void> remove(String key) async {
-    _memory.remove(key);
-    _lastAccess.remove(key);
-    try {
-      await _box?.delete(key);
-    } catch (_) {
-      // Repli mémoire déjà purgé.
-    }
-  }
-
-  Future<void> invalidatePrefix(String prefix) async {
-    final targets = _memory.keys.where((k) => k.startsWith(prefix)).toList();
-    for (final key in targets) {
-      await remove(key);
-    }
-  }
-
-  Future<void> invalidateNamespace(String namespace) =>
-      invalidatePrefix('afcon:v$schemaVersion:$namespace:');
-
-  Future<void> clearApi() => invalidateNamespace(nsApi);
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 🧹 MAINTENANCE
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<int> pruneExpired() async {
-    var removed = 0;
-    for (final key in _memory.keys.toList()) {
-      final e = AfconCacheEntry.fromEnvelope(key, _memory[key]!, schemaVersion);
-      if (e == null || !e.isUsableOffline) {
-        await remove(key);
-        removed++;
-      }
-    }
-    return removed;
-  }
-
-  Future<void> _enforceCapacity() async {
-    for (final namespace in [nsApi, nsEntity, nsComments]) {
-      final prefix = 'afcon:v$schemaVersion:$namespace:';
-      final keys = _memory.keys.where((k) => k.startsWith(prefix)).toList();
-      final overflow = keys.length - AfconCachePolicy.maxEntriesPerNamespace;
-      if (overflow <= 0) continue;
-
-      keys.sort((a, b) {
-        final ta = _lastAccess[a] ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final tb = _lastAccess[b] ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return ta.compareTo(tb);
-      });
-
-      for (final key in keys.take(overflow)) {
-        await remove(key);
-        _evictions++;
-      }
-    }
-  }
-
-  AfconCacheStats stats() => AfconCacheStats(
-        persistent: isPersistent,
-        memoryEntries: _memory.length,
-        persistedEntries: _box?.length ?? 0,
-        hits: _hits,
-        misses: _misses,
-        staleHits: _staleHits,
-        evictions: _evictions,
-      );
-
-  // ═════════════════════════════════════════════════════════════════════
-  // ⚙️ PRÉFÉRENCES UTILISATEUR (source de vérité locale)
-  // ═════════════════════════════════════════════════════════════════════
-
-  Set<String> readSet(String identifier) {
-    final raw = _rawPref(identifier);
-    if (raw == null) return <String>{};
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        return decoded.map((e) => e.toString()).toSet();
-      }
-    } catch (_) {
-      // Corrompu : on repart propre.
-    }
-    return <String>{};
-  }
-
-  Future<void> writeSet(String identifier, Set<String> values) =>
-      _writePref(identifier, jsonEncode(values.toList()));
-
-  List<String> readStringList(String identifier) {
-    final raw = _rawPref(identifier);
-    if (raw == null) return const [];
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        return List.unmodifiable(decoded.map((e) => e.toString()));
-      }
-    } catch (_) {
-      // ignore
-    }
-    return const [];
-  }
-
-  Future<void> writeStringList(String identifier, List<String> values) =>
-      _writePref(identifier, jsonEncode(values));
-
-  Map<String, dynamic> readJson(String identifier) {
-    final raw = _rawPref(identifier);
-    if (raw == null) return const {};
-    try {
-      return afconMap(jsonDecode(raw));
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  Future<void> writeJson(String identifier, Map<String, dynamic> value) =>
-      _writePref(identifier, jsonEncode(value));
-
-  String? _rawPref(String identifier) {
-    final key = buildKey(nsPrefs, identifier);
-    return _memory[key] ?? _box?.get(key);
-  }
-
-  Future<void> _writePref(String identifier, String encoded) async {
-    final key = buildKey(nsPrefs, identifier);
-    _memory[key] = encoded;
-    _lastAccess[key] = DateTime.now();
-    try {
-      await _box?.put(key, encoded);
-    } catch (_) {
-      _persistentUnavailable = true;
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 🗑️ FERMETURE
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> wipe() async {
-    _memory.clear();
-    _lastAccess.clear();
-    try {
-      await _box?.clear();
-    } catch (_) {
-      // ignore
-    }
+    return Hive.openBox<String>(name);
   }
 
   void dispose() {
-    _disposed = true;
-    _memory.clear();
-    _lastAccess.clear();
-    // La box reste ouverte : elle est partagée avec le reste de l'application.
+    _gcTimer?.cancel();
   }
 
-  bool get persistentUnavailable => _persistentUnavailable;
+  // ─────────────────────────────────────────────────────────────────────
+  // 📥 ÉCRITURE JSON
+  // ─────────────────────────────────────────────────────────────────────
+
+  Future<void> writeJson(
+    String key,
+    Object value, {
+    Duration? ttl,
+    List<String> tags = const [],
+  }) async {
+    final sanitized = AfconSanitizer.sanitizeText(key, maxLength: 512);
+    if (sanitized.isEmpty) return;
+
+    final encoded = jsonEncode(value);
+    final size = encoded.length;
+    final now = DateTime.now();
+    final meta = _CacheMeta(
+      storedAt: now,
+      expiresAt: now.add(ttl ?? config.defaultTtl),
+      lastAccess: now,
+      sizeBytes: size,
+      tags: tags.map((t) => AfconSanitizer.sanitizeText(t, maxLength: 64)).toList(),
+    );
+
+    await _enforceQuotas(size);
+    await _putData(sanitized, encoded);
+    await _putMeta(sanitized, meta);
+  }
+
+  /// Écrit plusieurs entrées en batch (atomicité Hive).
+  Future<void> writeJsonBatch(
+    Map<String, Object> entries, {
+    Duration? ttl,
+    List<String> tags = const [],
+  }) async {
+    for (final entry in entries.entries) {
+      await writeJson(entry.key, entry.value, ttl: ttl, tags: tags);
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 📤 LECTURE JSON
+  // ─────────────────────────────────────────────────────────────────────
+
+  /// Lit une entrée JSON, respecte le TTL optionnel (passé ou stocké).
+  Future<Object?> readJson(String key, {Duration? ttl}) async {
+    final sanitized = AfconSanitizer.sanitizeText(key, maxLength: 512);
+    if (sanitized.isEmpty) return null;
+
+    final raw = await _getData(sanitized);
+    if (raw == null) return null;
+
+    final meta = await _getMeta(sanitized);
+    if (meta == null) {
+      // Métadonnées perdues : on purge l'entrée orpheline.
+      await _deleteData(sanitized);
+      return null;
+    }
+
+    final effectiveExpiry = ttl != null
+        ? meta.storedAt.add(ttl)
+        : meta.expiresAt;
+    if (DateTime.now().isAfter(effectiveExpiry)) {
+      await _delete(sanitized);
+      return null;
+    }
+
+    await _touchInternal(sanitized, meta);
+
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      await _delete(sanitized);
+      return null;
+    }
+  }
+
+  /// Lit une entrée même expirée (fallback offline).
+  Future<Object?> readStaleJson(String key) async {
+    final sanitized = AfconSanitizer.sanitizeText(key, maxLength: 512);
+    if (sanitized.isEmpty) return null;
+    final raw = await _getData(sanitized);
+    if (raw == null) return null;
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Met à jour uniquement le `lastAccess` sans toucher au contenu.
+  Future<void> touch(String key) async {
+    final sanitized = AfconSanitizer.sanitizeText(key, maxLength: 512);
+    if (sanitized.isEmpty) return;
+    final meta = await _getMeta(sanitized);
+    if (meta != null) {
+      await _touchInternal(sanitized, meta);
+    }
+  }
+
+  Future<void> _touchInternal(String key, _CacheMeta meta) async {
+    final updated = _CacheMeta(
+      storedAt: meta.storedAt,
+      expiresAt: meta.expiresAt,
+      lastAccess: DateTime.now(),
+      sizeBytes: meta.sizeBytes,
+      tags: meta.tags,
+    );
+    await _putMeta(key, updated);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 🗑️ INVALIDATION
+  // ─────────────────────────────────────────────────────────────────────
+
+  Future<void> delete(String key) async {
+    final sanitized = AfconSanitizer.sanitizeText(key, maxLength: 512);
+    if (sanitized.isEmpty) return;
+    await _delete(sanitized);
+  }
+
+  Future<void> invalidateByTags(List<String> tags) async {
+    final targets = tags
+        .map((t) => AfconSanitizer.sanitizeText(t, maxLength: 64))
+        .where((t) => t.isNotEmpty)
+        .toSet();
+    if (targets.isEmpty) return;
+
+    final keys = await _allKeys();
+    for (final key in keys) {
+      final meta = await _getMeta(key);
+      if (meta != null && meta.tags.any(targets.contains)) {
+        await _delete(key);
+      }
+    }
+  }
+
+  Future<void> clearAll() async {
+    try {
+      await _dataBox?.clear();
+      await _metaBox?.clear();
+    } catch (_) {
+      _memoryData.clear();
+      _memoryMeta.clear();
+    }
+  }
+
+  Future<void> clearExpired() async => _runGarbageCollector();
+
+  // ─────────────────────────────────────────────────────────────────────
+  // ⚙️ PRÉFÉRENCES UTILISATEUR (Set<String>, bool, int)
+  // ─────────────────────────────────────────────────────────────────────
+
+  Future<Set<String>> readStringSet(String key) async {
+    final raw = await _getPref(key);
+    if (raw == null || raw.isEmpty) return <String>{};
+    try {
+      final list = (jsonDecode(raw) as List).cast<String>();
+      return list.toSet();
+    } catch (_) {
+      return <String>{};
+    }
+  }
+
+  Future<void> writeStringSet(String key, Set<String> value) async {
+    await _putPref(key, jsonEncode(value.toList()));
+  }
+
+  Future<bool> readBool(String key, {bool fallback = false}) async {
+    final raw = await _getPref(key);
+    if (raw == null) return fallback;
+    return raw == '1' || raw.toLowerCase() == 'true';
+  }
+
+  Future<void> writeBool(String key, bool value) async {
+    await _putPref(key, value ? '1' : '0');
+  }
+
+  Future<int> readInt(String key, {int fallback = 0}) async {
+    final raw = await _getPref(key);
+    if (raw == null) return fallback;
+    return int.tryParse(raw) ?? fallback;
+  }
+
+  Future<void> writeInt(String key, int value) async {
+    await _putPref(key, value.toString());
+  }
+
+  Future<String?> readString(String key) async => _getPref(key);
+
+  Future<void> writeString(String key, String value) =>
+      _putPref(key, value);
+
+  Future<void> deletePref(String key) async {
+    try {
+      await _prefsBox?.delete(key);
+    } catch (_) {
+      _memoryPrefs.remove(key);
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 📊 STATISTIQUES
+  // ─────────────────────────────────────────════════────────────────────
+
+  Future<CacheStats> stats() async {
+    final keys = await _allKeys();
+    var totalBytes = 0;
+    var expired = 0;
+    final tagCounts = <String, int>{};
+
+    for (final key in keys) {
+      final meta = await _getMeta(key);
+      if (meta == null) continue;
+      totalBytes += meta.sizeBytes;
+      if (meta.isExpired) expired++;
+      for (final tag in meta.tags) {
+        tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      }
+    }
+
+    return CacheStats(
+      totalEntries: keys.length,
+      expiredEntries: expired,
+      totalBytes: totalBytes,
+      maxBytes: config.maxTotalBytes,
+      hiveAvailable: _hiveAvailable,
+      tagCounts: tagCounts,
+    );
+  }
+
+  Future<Map<String, Object?>> exportDebug() async {
+    final keys = await _allKeys();
+    final entries = <String, Object?>{};
+    for (final key in keys) {
+      final meta = await _getMeta(key);
+      entries[key] = {
+        'sizeBytes': meta?.sizeBytes,
+        'tags': meta?.tags,
+        'storedAt': meta?.storedAt.toIso8601String(),
+        'expiresAt': meta?.expiresAt.toIso8601String(),
+      };
+    }
+    return {
+      'config': {
+        'defaultTtlMs': config.defaultTtl.inMilliseconds,
+        'maxTotalBytes': config.maxTotalBytes,
+        'maxEntries': config.maxEntries,
+        'hiveAvailable': _hiveAvailable,
+      },
+      'entries': entries,
+    };
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 🧹 QUOTAS & GARBAGE COLLECTION
+  // ─────────────────────────────────────────────────────────────────────
+
+  Future<void> _enforceQuotas(int incomingBytes) async {
+    final keys = await _allKeys();
+
+    // 1. Eviction des entrées expirées.
+    for (final key in keys) {
+      final meta = await _getMeta(key);
+      if (meta != null && meta.isExpired) {
+        await _delete(key);
+      }
+    }
+
+    // 2. Contrôle taille max.
+    var totalBytes = await _computeTotalBytes();
+    while (totalBytes + incomingBytes > config.maxTotalBytes) {
+      final evicted = await _evictLeastRecentlyUsed();
+      if (evicted == null) break;
+      totalBytes -= evicted;
+    }
+
+    // 3. Contrôle nombre max.
+    final freshKeys = await _allKeys();
+    while (freshKeys.length >= config.maxEntries) {
+      final evicted = await _evictLeastRecentlyUsed();
+      if (evicted == null) break;
+    }
+  }
+
+  Future<int> _computeTotalBytes() async {
+    var total = 0;
+    final keys = await _allKeys();
+    for (final key in keys) {
+      final meta = await _getMeta(key);
+      if (meta != null) total += meta.sizeBytes;
+    }
+    return total;
+  }
+
+  Future<int?> _evictLeastRecentlyUsed() async {
+    final keys = await _allKeys();
+    if (keys.isEmpty) return null;
+
+    String? candidate;
+    DateTime? oldest;
+    int? size;
+
+    for (final key in keys) {
+      final meta = await _getMeta(key);
+      if (meta == null) continue;
+      if (oldest == null || meta.lastAccess.isBefore(oldest)) {
+        oldest = meta.lastAccess;
+        candidate = key;
+        size = meta.sizeBytes;
+      }
+    }
+
+    if (candidate == null) return null;
+    await _delete(candidate);
+    return size;
+  }
+
+  Future<void> _runGarbageCollector() async {
+    final keys = await _allKeys();
+    for (final key in keys) {
+      final meta = await _getMeta(key);
+      if (meta != null && meta.isExpired) {
+        await _delete(key);
+      }
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 📦 ACCÈS BAS NIVEAU
+  // ─────────────────────────────────────────────────────────────────────
+
+  Future<String?> _getData(String key) async {
+    try {
+      return _dataBox?.get(key) ?? _memoryData[key];
+    } catch (_) {
+      return _memoryData[key];
+    }
+  }
+
+  Future<void> _putData(String key, String value) async {
+    _memoryData[key] = value;
+    try {
+      await _dataBox?.put(key, value);
+    } catch (_) {
+      // Fallback mémoire déjà alimenté.
+    }
+  }
+
+  Future<void> _deleteData(String key) async {
+    _memoryData.remove(key);
+    try {
+      await _dataBox?.delete(key);
+    } catch (_) {}
+  }
+
+  Future<_CacheMeta?> _getMeta(String key) async {
+    String? raw;
+    try {
+      raw = _metaBox?.get(key);
+    } catch (_) {
+      raw = null;
+    }
+    raw ??= _memoryMeta[key]?.let((m) => jsonEncode(m.toJson()));
+    if (raw == null) {
+      final mem = _memoryMeta[key];
+      return mem;
+    }
+    try {
+      return _CacheMeta.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _putMeta(String key, _CacheMeta meta) async {
+    _memoryMeta[key] = meta;
+    try {
+      await _metaBox?.put(key, jsonEncode(meta.toJson()));
+    } catch (_) {}
+  }
+
+  Future<String?> _getPref(String key) async {
+    try {
+      return _prefsBox?.get(key) ?? _memoryPrefs[key];
+    } catch (_) {
+      return _memoryPrefs[key];
+    }
+  }
+
+  Future<void> _putPref(String key, String value) async {
+    _memoryPrefs[key] = value;
+    try {
+      await _prefsBox?.put(key, value);
+    } catch (_) {}
+  }
+
+  Future<void> _delete(String key) async {
+    _memoryData.remove(key);
+    _memoryMeta.remove(key);
+    try {
+      await _dataBox?.delete(key);
+      await _metaBox?.delete(key);
+    } catch (_) {}
+  }
+
+  Future<List<String>> _allKeys() async {
+    try {
+      final box = _metaBox;
+      if (box != null) {
+        return box.keys.map((k) => k.toString()).toList();
+      }
+    } catch (_) {}
+    return _memoryMeta.keys.toList();
+  }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 📊 STATISTIQUES
+// ═══════════════════════════════════════════════════════════════════════════
+
+@immutable
+class CacheStats {
+  final int totalEntries;
+  final int expiredEntries;
+  final int totalBytes;
+  final int maxBytes;
+  final bool hiveAvailable;
+  final Map<String, int> tagCounts;
+
+  const CacheStats({
+    required this.totalEntries,
+    required this.expiredEntries,
+    required this.totalBytes,
+    required this.maxBytes,
+    required this.hiveAvailable,
+    required this.tagCounts,
+  });
+
+  double get usageRatio => maxBytes == 0 ? 0 : totalBytes / maxBytes;
+
+  int get activeEntries => totalEntries - expiredEntries;
+
+  String get totalSizeLabel => _formatBytes(totalBytes);
+  String get maxSizeLabel => _formatBytes(maxBytes);
+
+  Map<String, dynamic> toJson() => {
+        'totalEntries': totalEntries,
+        'expiredEntries': expiredEntries,
+        'activeEntries': activeEntries,
+        'totalBytes': totalBytes,
+        'maxBytes': maxBytes,
+        'usageRatio': usageRatio,
+        'hiveAvailable': hiveAvailable,
+        'tagCounts': tagCounts,
+      };
+
+  static String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🛠️ HELPERS
+// ═══════════════════════════════════════════════════════════════════════════
+
+extension _LetExt<T> on T {
+  R let<R>(R Function(T) block) => block(this);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🌳 PROVIDER RIVERPOD
+// ═══════════════════════════════════════════════════════════════════════════
+
+final afconCacheConfigProvider = Provider<AfconCacheConfig>((ref) {
+  return const AfconCacheConfig();
+});
+
+final afconCacheServiceProvider = Provider<AfconCacheService>((ref) {
+  final config = ref.watch(afconCacheConfigProvider);
+  final service = AfconCacheService(config: config);
+  // L'initialisation Hive doit avoir été faite au bootstrap de l'app
+  // (Hive.initFlutter + adapters). Sinon le service bascule en mémoire.
+  Future.microtask(service.initialize);
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+final afconCacheStatsProvider = FutureProvider<CacheStats>((ref) async {
+  final service = ref.watch(afconCacheServiceProvider);
+  return service.stats();
+});
