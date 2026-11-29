@@ -4,6 +4,8 @@
 //    BUSINESS ET LEURS NOMS avec suggestions (autocomplete).
 // 🆕 OTA : double canal de mise à jour — patch Dart Shorebird (prioritaire,
 //    appliqué au redémarrage) + release native Play Store (existant).
+// 🎨 THIX HUB : icônes du haut SANS cadre (juste l'icône + halo), couleur
+//    suivant le voile de l'accueil (HubTone) pour rester lisibles partout.
 import 'dart:async';
 import 'dart:ui';
 
@@ -32,6 +34,7 @@ import 'package:thix_id/presentation/thix_portfolio/data/business_repository.dar
 import 'app_update_sheet.dart';
 import 'app_update_strings.dart';
 import 'ota_update_sheet.dart'; // 🆕 OTA
+import 'home_hub_settings.dart'; // 🎨 HubSettings / HubTone
 import 'home_theme.dart';
 
 const double _kHeaderHeight = 58.0;
@@ -76,6 +79,12 @@ int _calculateTotalNotifications(SectionBadgeCounts c) {
       c.monPays +
       c.reservation;
 }
+
+/// Halo dans la couleur du voile : lisible sur photo claire comme sombre.
+List<Shadow> _halo(HubSettings tone) => [
+      Shadow(color: tone.veilColor.withOpacity(0.9), blurRadius: 6),
+      Shadow(color: tone.veilColor.withOpacity(0.7), blurRadius: 12),
+    ];
 
 // ============================================================================
 // DELEGATE
@@ -135,13 +144,17 @@ class HomeHeaderDelegate extends SliverPersistentHeaderDelegate {
       child: ClipRect(
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.72),
-              border: Border(
-                  bottom: BorderSide(color: HomeTheme.line.withOpacity(0.9))),
+          child: ValueListenableBuilder<HubSettings>(
+            valueListenable: HubTone.current,
+            builder: (_, tone, __) => Container(
+              decoration: BoxDecoration(
+                // 🎨 Fond de l'en-tête au scroll : couleur du voile (pas blanc fixe)
+                color: tone.veilColor.withOpacity(0.72),
+                border: Border(
+                    bottom: BorderSide(color: HomeTheme.line.withOpacity(0.9))),
+              ),
+              child: content,
             ),
-            child: content,
           ),
         ),
       ),
@@ -290,9 +303,9 @@ class _PremiumHeaderState extends State<_PremiumHeader> {
   // ✅ GESTION DE L'AUTOCOMPLETE
   void _onTextChanged() {
     if (!_searchOpen || widget.searchController == null) return;
-    
+
     final query = widget.searchController!.text.trim();
-    
+
     if (query.isEmpty) {
       _hideSuggestions();
       return;
@@ -437,30 +450,36 @@ class _PremiumHeaderState extends State<_PremiumHeader> {
         context.select<LocaleController, String>((c) => c.locale.languageCode);
     final canSearch = widget.searchController != null;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-          ThixPolicy.s16, widget.safeTop + 8, ThixPolicy.s16, 8),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
-        switchInCurve: Curves.easeOut,
-        switchOutCurve: Curves.easeIn,
-        transitionBuilder: (child, anim) => FadeTransition(
-          opacity: anim,
-          child: SlideTransition(
-            position: Tween<Offset>(begin: const Offset(0.08, 0), end: Offset.zero)
-                .animate(anim),
-            child: child,
+    return ValueListenableBuilder<HubSettings>(
+      valueListenable: HubTone.current,
+      builder: (context, tone, _) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+              ThixPolicy.s16, widget.safeTop + 8, ThixPolicy.s16, 8),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOut,
+            switchOutCurve: Curves.easeIn,
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: SlideTransition(
+                position:
+                    Tween<Offset>(begin: const Offset(0.08, 0), end: Offset.zero)
+                        .animate(anim),
+                child: child,
+              ),
+            ),
+            child: (_searchOpen && canSearch)
+                ? _buildSearchRow(tone)
+                : _buildIdleRow(localeCode, canSearch, tone),
           ),
-        ),
-        child: (_searchOpen && canSearch)
-            ? _buildSearchRow()
-            : _buildIdleRow(localeCode, canSearch),
-      ),
+        );
+      },
     );
   }
 
   // ── ÉTAT REPLIÉ ──────
-  Widget _buildIdleRow(String localeCode, bool canSearch) {
+  Widget _buildIdleRow(String localeCode, bool canSearch, HubSettings tone) {
     return Row(
       key: const ValueKey('header_idle'),
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -483,10 +502,11 @@ class _PremiumHeaderState extends State<_PremiumHeader> {
                     child: Text(
                       widget.displayName.isEmpty ? '—' : widget.displayName,
                       style: ThixPolicy.labelStyle.copyWith(
-                        color: HomeTheme.ink,
+                        color: tone.textColor,
                         fontSize: 14,
                         fontWeight: ThixPolicy.bold,
                         letterSpacing: -0.3,
+                        shadows: _halo(tone),
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -506,17 +526,21 @@ class _PremiumHeaderState extends State<_PremiumHeader> {
               _HeaderIconButton(
                 icon: Icons.search_rounded,
                 semantics: 'Rechercher',
+                tone: tone,
                 onTap: _openSearch,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
             ],
             _LanguageButton(
-                localeCode: localeCode,
-                onTap: () => _openLanguageSheet(context)),
-            const SizedBox(width: 8),
+              localeCode: localeCode,
+              tone: tone,
+              onTap: () => _openLanguageSheet(context),
+            ),
+            const SizedBox(width: 4),
             _NotificationsButton(
               badgeCountsStream: widget.badgeCountsStream,
               isAuthenticated: widget.isAuthenticated,
+              tone: tone,
               onTap: () => _handleNotificationsTap(context),
             ),
           ],
@@ -526,7 +550,7 @@ class _PremiumHeaderState extends State<_PremiumHeader> {
   }
 
   // ── ÉTAT DÉPLOYÉ (Barre de recherche) ─────────────────────────────────────
-  Widget _buildSearchRow() {
+  Widget _buildSearchRow(HubSettings tone) {
     final l10n = AppLocalizations.of(context);
     return Row(
       key: const ValueKey('header_search'),
@@ -534,6 +558,7 @@ class _PremiumHeaderState extends State<_PremiumHeader> {
         _HeaderIconButton(
           icon: Icons.arrow_back_rounded,
           semantics: l10n.t('common_close'),
+          tone: tone,
           onTap: _closeSearch,
         ),
         const SizedBox(width: 8),
@@ -742,19 +767,18 @@ class _OtaHintStrings {
       : 'Update ready. Restart to apply.';
 }
 
-BoxDecoration _circleDeco() => BoxDecoration(
-      color: Colors.white.withOpacity(0.85),
-      shape: BoxShape.circle,
-      border: Border.all(color: HomeTheme.line, width: 1.0),
-      boxShadow: HomeTheme.softShadow(0.07),
-    );
-
+/// 🎨 Bouton d'en-tête SANS cadre : juste l'icône + halo (zone tactile 36×36).
 class _HeaderIconButton extends StatelessWidget {
   final IconData icon;
   final String semantics;
+  final HubSettings tone;
   final VoidCallback onTap;
-  const _HeaderIconButton(
-      {required this.icon, required this.semantics, required this.onTap});
+  const _HeaderIconButton({
+    required this.icon,
+    required this.semantics,
+    required this.tone,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -763,11 +787,11 @@ class _HeaderIconButton extends StatelessWidget {
       label: semantics,
       child: GestureDetector(
         onTap: onTap,
-        child: Container(
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
           width: 36,
           height: 36,
-          decoration: _circleDeco(),
-          child: Icon(icon, size: 18, color: HomeTheme.ink),
+          child: Icon(icon, size: 21, color: tone.textColor, shadows: _halo(tone)),
         ),
       ),
     );
@@ -823,8 +847,13 @@ class _HeaderVerifyButton extends StatelessWidget {
 
 class _LanguageButton extends StatelessWidget {
   final String localeCode;
+  final HubSettings tone;
   final VoidCallback onTap;
-  const _LanguageButton({required this.localeCode, required this.onTap});
+  const _LanguageButton({
+    required this.localeCode,
+    required this.tone,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -834,25 +863,26 @@ class _LanguageButton extends StatelessWidget {
       label: '${l10n.t('header_language_button')}: ${localeCode.toUpperCase()}',
       child: GestureDetector(
         onTap: onTap,
-        child: Container(
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
           width: 36,
           height: 36,
-          decoration: _circleDeco(),
           child: Stack(
             alignment: Alignment.center,
             clipBehavior: Clip.none,
             children: [
-              const Icon(Icons.language_rounded, size: 17, color: HomeTheme.ink),
+              Icon(Icons.language_rounded,
+                  size: 21, color: tone.textColor, shadows: _halo(tone)),
               Positioned(
-                right: -3,
-                bottom: -3,
+                right: -2,
+                bottom: -2,
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
                   decoration: BoxDecoration(
                     color: HomeTheme.skyDeep,
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.white, width: 1.2),
+                    // ❌ plus de contour blanc
                   ),
                   child: Text(
                     localeCode.toUpperCase(),
@@ -874,11 +904,14 @@ class _LanguageButton extends StatelessWidget {
 class _NotificationsButton extends StatelessWidget {
   final Stream<SectionBadgeCounts> badgeCountsStream;
   final bool isAuthenticated;
+  final HubSettings tone;
   final VoidCallback onTap;
-  const _NotificationsButton(
-      {required this.badgeCountsStream,
-      required this.isAuthenticated,
-      required this.onTap});
+  const _NotificationsButton({
+    required this.badgeCountsStream,
+    required this.isAuthenticated,
+    required this.tone,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -897,20 +930,20 @@ class _NotificationsButton extends StatelessWidget {
               : l10n.t('header_notifications_button'),
           child: GestureDetector(
             onTap: onTap,
-            child: Container(
+            behavior: HitTestBehavior.opaque,
+            child: SizedBox(
               width: 36,
               height: 36,
-              decoration: _circleDeco(),
               child: Stack(
                 alignment: Alignment.center,
                 clipBehavior: Clip.none,
                 children: [
-                  const Icon(Icons.notifications_none_rounded,
-                      size: 19, color: HomeTheme.ink),
+                  Icon(Icons.notifications_none_rounded,
+                      size: 22, color: tone.textColor, shadows: _halo(tone)),
                   if (total > 0)
                     Positioned(
-                      right: -3,
-                      top: -3,
+                      right: -1,
+                      top: -1,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 4, vertical: 1.5),
@@ -919,7 +952,7 @@ class _NotificationsButton extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: HomeTheme.alert,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.white, width: 1.5),
+                          // ❌ plus de contour blanc
                         ),
                         child: Text(
                           badgeText,
