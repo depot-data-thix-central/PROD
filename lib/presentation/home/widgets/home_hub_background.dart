@@ -2,9 +2,11 @@
 //
 // Fond THIX HUB : photos en défilement automatique, fondu enchaîné NET
 // (aucun zoom / rééchantillonnage → qualité d'origine conservée),
-// voile dégradé dans la couleur choisie par l'admin (blanc par défaut).
-// Sans photo : dégradé teinté.
+// voile dégradé dans la couleur choisie par l'admin (0 % = aucun voile).
+// Mode « photo entière » : image intacte au centre + version floutée derrière.
+// Publie sa teinte dans HubTone pour l'en-tête.
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +33,7 @@ class _HomeHubBackgroundState extends State<HomeHubBackground>
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onChanged);
     _restartTimer();
+    _publishTone();
   }
 
   @override
@@ -47,9 +50,16 @@ class _HomeHubBackgroundState extends State<HomeHubBackground>
     _restartTimer();
   }
 
+  void _publishTone() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      HubTone.current.value = widget.controller.settings;
+    });
+  }
+
   void _onChanged() {
     if (!mounted) return;
     _restartTimer();
+    _publishTone();
     setState(() {});
   }
 
@@ -89,10 +99,12 @@ class _HomeHubBackgroundState extends State<HomeHubBackground>
     final i = imgs.isEmpty ? 0 : _index % imgs.length;
     final tone = s.veilColor; // couleur du voile (modifiable par l'admin)
 
-    final a0 = (0.35 + s.veil * 0.60).clamp(0.0, 0.97);
+    // Tout le voile suit le curseur : 0 % = photo sans aucun voile.
+    final a0 = (s.veil * 0.95).clamp(0.0, 1.0);
     final a1 = (s.veil * 0.35).clamp(0.0, 1.0);
     final a2 = (s.veil * 0.12).clamp(0.0, 1.0);
     final a3 = (s.veil * 0.45).clamp(0.0, 1.0);
+    final a4 = (s.veil * 0.96).clamp(0.0, 1.0);
 
     return RepaintBoundary(
       child: Stack(
@@ -116,8 +128,9 @@ class _HomeHubBackgroundState extends State<HomeHubBackground>
               duration: const Duration(milliseconds: 1100),
               switchInCurve: Curves.easeOut,
               child: _Slide(
-                key: ValueKey<String>('${i}_${imgs[i]}'),
+                key: ValueKey<String>('${i}_${imgs[i]}_${s.fitContain}'),
                 url: imgs[i],
+                contain: s.fitContain,
               ),
             ),
           IgnorePointer(
@@ -132,7 +145,7 @@ class _HomeHubBackgroundState extends State<HomeHubBackground>
                     tone.withOpacity(a1),
                     tone.withOpacity(a2),
                     tone.withOpacity(a3),
-                    tone.withOpacity(0.96),
+                    tone.withOpacity(a4),
                   ],
                 ),
               ),
@@ -144,23 +157,41 @@ class _HomeHubBackgroundState extends State<HomeHubBackground>
   }
 }
 
-/// Photo affichée à sa résolution d'origine (aucun redimensionnement mémoire,
-/// aucun zoom) avec le meilleur filtre de rendu.
+/// Photo à sa résolution d'origine : aucun zoom, aucun redimensionnement
+/// mémoire, meilleur filtre de rendu.
 class _Slide extends StatelessWidget {
   final String url;
-  const _Slide({super.key, required this.url});
+  final bool contain;
+  const _Slide({super.key, required this.url, required this.contain});
 
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.expand(
-      child: CachedNetworkImage(
+  Widget _img(BoxFit fit) => CachedNetworkImage(
         imageUrl: url,
-        fit: BoxFit.cover,
+        fit: fit,
         alignment: Alignment.center,
         filterQuality: FilterQuality.high,
         fadeInDuration: const Duration(milliseconds: 350),
         placeholder: (_, __) => const SizedBox.shrink(),
         errorWidget: (_, __, ___) => const SizedBox.shrink(),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!contain) return SizedBox.expand(child: _img(BoxFit.cover));
+
+    // Photo entière : version floutée en fond, image intacte au centre.
+    return SizedBox.expand(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Transform.scale(
+            scale: 1.12,
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+              child: _img(BoxFit.cover),
+            ),
+          ),
+          _img(BoxFit.contain),
+        ],
       ),
     );
   }
