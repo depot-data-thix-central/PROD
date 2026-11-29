@@ -1,8 +1,9 @@
 // lib/presentation/home/widgets/home_hub_customize_sheet.dart
 //
 // Panneau de personnalisation (ADMIN uniquement) :
-// photos de fond (ORIGINAUX, sans compression), défilement auto, vitesse,
-// intensité + couleur du voile, couleur principale et couleur d'accent.
+// photos de fond (ORIGINAUX via sélecteur de fichiers, sans compression),
+// mode « photo entière », défilement auto, vitesse, intensité + couleur du
+// voile, couleur principale et couleur d'accent.
 // Aperçu en direct ; rien n'est publié avant « Enregistrer ».
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -81,6 +82,7 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
   bool _saving = false;
   String? _error;
   String? _warning;
+  String? _info;
 
   void _apply(HubSettings s) {
     if (!mounted) return;
@@ -102,6 +104,8 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
     }
   }
 
+  String _mb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
+
   Future<void> _pickImages() async {
     if (_uploading) return;
     final room = kHubMaxImages - _draft.images.length;
@@ -110,12 +114,13 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
       return;
     }
     try {
+      // ✅ FileType.custom = sélecteur de FICHIERS : renvoie l'original, sans
+      //    copie réduite ni compression (contrairement à la galerie système).
       final result = await FilePicker.platform.pickFiles(
-        type: FileType.image,
+        type: FileType.custom,
+        allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
         allowMultiple: true,
         withData: true,
-        // ✅ 0 = AUCUNE compression : le fichier original est envoyé tel quel.
-        compressionQuality: 0,
       );
       if (result == null || result.files.isEmpty) return;
 
@@ -123,11 +128,13 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
         _uploading = true;
         _error = null;
         _warning = null;
+        _info = null;
       });
 
       final urls = <String>[];
       final errors = <String>[];
       final warnings = <String>[];
+      final infos = <String>[];
 
       for (final f in result.files.take(room)) {
         final ext = (f.extension ?? '').toLowerCase();
@@ -150,12 +157,18 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
         if (size != null && size.height < _kMinRecommendedHeight) {
           warnings.add(
             '${f.name} : ${size.width.toInt()}×${size.height.toInt()} px '
-            '— risque de flou en plein écran (idéal 1080×2400, portrait).',
+            '— risque de flou en plein écran (active « Photo entière » ou '
+            'utilise une image 1080×2400).',
           );
         }
 
         try {
           urls.add(await widget.controller.uploadImage(bytes, ext));
+          // Preuve de non-compression : dimensions + poids du fichier envoyé.
+          final dims = size == null
+              ? ''
+              : '${size.width.toInt()}×${size.height.toInt()} px · ';
+          infos.add('${f.name} : $dims${_mb(bytes.length)} Mo envoyés tels quels');
         } catch (e) {
           debugPrint('[HubCustomize] upload error: $e');
           errors.add('${f.name} : échec de l\'envoi');
@@ -169,6 +182,7 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
         setState(() {
           _error = errors.isEmpty ? null : errors.join('\n');
           _warning = warnings.isEmpty ? null : warnings.join('\n');
+          _info = infos.isEmpty ? null : infos.join('\n');
         });
       }
     } catch (e) {
@@ -217,7 +231,7 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
         setState(() {
           _saving = false;
           _error =
-              'Enregistrement refusé. Vérifie le rôle admin et le SQL home_hub_settings (colonne veil_color).';
+              'Enregistrement refusé. Vérifie le rôle admin et le SQL home_hub_settings (colonnes veil_color et fit_contain).';
         });
       }
     }
@@ -281,9 +295,8 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
                   _title('Photos de fond (${_draft.images.length}/$kHubMaxImages)'),
                   const SizedBox(height: 4),
                   const Text(
-                    'Les photos sont envoyées en qualité d\'origine, sans compression. '
-                    'Idéal : portrait 1080 × 2400 px (plein écran téléphone), '
-                    'JPG / PNG / WebP, 20 Mo max.',
+                    'Les photos sont envoyées telles quelles, sans compression '
+                    '(JPG / PNG / WebP, 20 Mo max). Idéal : portrait 1080 × 2400 px.',
                     style: TextStyle(color: HomeTheme.inkSoft, fontSize: 11.5, height: 1.35),
                   ),
                   const SizedBox(height: 10),
@@ -297,6 +310,18 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
                       ],
                     ),
                   ),
+                  if (_info != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _info!,
+                      style: const TextStyle(
+                        color: Color(0xFF15803D),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
                   if (_warning != null) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -309,6 +334,41 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Photo entière (sans recadrage)',
+                              style: TextStyle(
+                                color: HomeTheme.ink,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Aucun zoom ni agrandissement : la photo reste nette, '
+                              'une version floutée remplit les bords.',
+                              style: TextStyle(
+                                color: HomeTheme.inkSoft,
+                                fontSize: 11.5,
+                                height: 1.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch.adaptive(
+                        value: _draft.fitContain,
+                        activeColor: p,
+                        onChanged: (v) => _apply(_draft.copyWith(fitContain: v)),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 20),
 
                   // ── DÉFILEMENT ──
@@ -350,8 +410,8 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
                     label: 'Voile',
                     valueText: '${(_draft.veil * 100).round()} %',
                     slider: Slider(
-                      value: _draft.veil,
-                      min: 0.2,
+                      value: _draft.veil.clamp(0.0, 0.9),
+                      min: 0.0,
                       max: 0.9,
                       activeColor: p,
                       onChanged: (v) => _apply(_draft.copyWith(veil: v)),
@@ -363,7 +423,7 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
                   _title('Couleur du voile (le blanc)'),
                   const SizedBox(height: 4),
                   const Text(
-                    'Un voile plus léger laisse voir la photo plus nette. '
+                    '0 % = aucune couche sur la photo (qualité maximale). '
                     'Sur un voile sombre, les textes passent en blanc automatiquement.',
                     style: TextStyle(color: HomeTheme.inkSoft, fontSize: 11.5, height: 1.35),
                   ),
