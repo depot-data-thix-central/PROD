@@ -5,6 +5,7 @@
 //    • Couleur du voile (le blanc), couleurs principale/accent : réglables admin.
 //    • Bouton de personnalisation visible UNIQUEMENT pour le rôle admin (flottant droite).
 //    • Bouton Profil flottant en bas au centre.
+//    • 🏆 CAN 2027 : tuile publique au centre de la ligne 1, au-dessus de THIX Chat.
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
@@ -52,6 +53,9 @@ const int _kWeakLatencyMs = 1500;
 
 const String _kBusinessRoute = '/thix-business';
 const String _kWeddingRoute = '/thix-weeding';
+
+/// 🏆 Module CAN 2027 — route publique (déclarée dans AfconRouter.routes).
+const String _kAfconRoute = '/afcon';
 
 const Set<String> _kSuspended = {'thixSante', 'thixMoney'};
 
@@ -292,6 +296,12 @@ class _HomePagePremiumState extends State<HomePagePremium> {
     context.push(auth.isAuthenticated ? '/thix-ia' : AppRoutes.login);
   }
 
+  /// 🏆 CAN 2027 — module public, accessible sans connexion.
+  void _openAfcon() {
+    HapticFeedback.selectionClick();
+    context.push(_kAfconRoute);
+  }
+
   Future<void> _openThixChat() async {
     HapticFeedback.selectionClick();
     final auth = context.read<AuthController>();
@@ -349,7 +359,10 @@ class _HomePagePremiumState extends State<HomePagePremium> {
 
   void _onHubTile(String key) {
     switch (key) {
-      case 'thidia': 
+      case 'afcon':
+        _openAfcon();
+        break;
+      case 'thidia':
         _handleServiceTap('thixMedia');
         break;
       case 'chat':
@@ -358,7 +371,7 @@ class _HomePagePremiumState extends State<HomePagePremium> {
       case 'pro':
         _handleServiceTap('reseauPro');
         break;
-      case 'sos': 
+      case 'sos':
         _openEmergency();
         break;
       case 'market':
@@ -475,6 +488,8 @@ class _HomePagePremiumState extends State<HomePagePremium> {
         return _kWeddingRoute;
       case 'thixRetrouve':
         return '/home-swipe';
+      case 'afcon':
+        return _kAfconRoute;
       default:
         return null;
     }
@@ -548,12 +563,12 @@ class _HomePagePremiumState extends State<HomePagePremium> {
             onTileTap: _onHubTile,
             onMoreAction: _handleMoreAction,
           ),
-          
+
           // ✅ Pastille qualité réseau (laisser juste au-dessus du bouton profil)
           Positioned(
             left: 20,
             right: 20,
-            bottom: 110, 
+            bottom: 110,
             child: IgnorePointer(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 250),
@@ -632,7 +647,7 @@ class _HomePagePremiumState extends State<HomePagePremium> {
               ),
             ),
           ),
-          
+
           if (_searching) const _SearchingOverlay(),
           const NoConnectionOverlay(),
         ],
@@ -734,7 +749,8 @@ class _HomeContent extends StatelessWidget {
             ),
           ),
         ),
-        const SliverToBoxAdapter(child: SizedBox(height: 110)),
+        // ⬇️ était 110 — la grille compte désormais 3 lignes pleines (CAN 2027 ajouté).
+        const SliverToBoxAdapter(child: SizedBox(height: 150)),
       ],
     );
   }
