@@ -1,7 +1,9 @@
 // lib/presentation/home/widgets/home_hub_grid.dart
 //
-// Grille THIX HUB : 3 + 3 + 2 — SANS cadre, juste l'icône + le libellé.
+// Grille THIX HUB : 3 + 3 + 3 — SANS cadre, juste l'icône + le libellé.
 // Halo dans la couleur du voile pour rester lisible sur la photo.
+//
+// ✅ CAN 2027 (afcon) : centre ligne 1, directement au-dessus de THIX Chat.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,6 +19,7 @@ const double _kTileLabelSize = 10.5;
 const double _kTileHeight = 70.0;
 const double _kGap = 14.0;
 const int _kMaxBadge = 99;
+const int _kColumns = 3;
 
 class _TileData {
   final String key;
@@ -30,7 +33,7 @@ class HomeHubGrid extends StatelessWidget {
   final SectionBadgeCounts counts;
   final HubSettings settings;
 
-  /// Clés : pro, chat, thidia, sos, market, events, sona
+  /// Clés : pro, afcon, thidia, sos, chat, market, events, sona, more
   final ValueChanged<String> onTap;
 
   final ValueChanged<String> onMoreAction;
@@ -58,17 +61,18 @@ class HomeHubGrid extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
 
     final items = <_TileData>[
-      // ✅ MODIFIÉ : THIX Pro prend la place n°1 et l'icône "groups_rounded" (ancien social)
+      // ─── LIGNE 1 ───
       _TileData('pro', Icons.groups_rounded, 'THIX Pro', counts.network),
-      
-      _TileData('chat', Icons.chat_bubble_rounded, 'THIX Chat', counts.messages),
-      
-      // ✅ MODIFIÉ : Thidia prend la place n°3 (à droite) et garde son icône vidéo
+      // ✅ NOUVEAU : CAN 2027 au centre, juste au-dessus de THIX Chat.
+      const _TileData('afcon', Icons.sports_soccer_rounded, 'CAN 2027', 0),
       _TileData('thidia', Icons.video_library_rounded, 'Thidia', counts.media),
-      
-      // Reste inchangé
+
+      // ─── LIGNE 2 ───
       _TileData('sos', Icons.emergency_rounded, 'THIX SOS', 0),
+      _TileData('chat', Icons.chat_bubble_rounded, 'THIX Chat', counts.messages),
       _TileData('market', Icons.shopping_cart_rounded, 'THIX Market', counts.market),
+
+      // ─── LIGNE 3 ───
       _TileData('events', Icons.calendar_month_rounded, 'THIX Events', counts.events),
       const _TileData('sona', Icons.memory_rounded, 'SONA AI', 0),
       _TileData('more', Icons.more_horiz_rounded,
@@ -77,7 +81,7 @@ class HomeHubGrid extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, c) {
-        final w = (c.maxWidth - _kGap * 2) / 3;
+        final w = (c.maxWidth - _kGap * (_kColumns - 1)) / _kColumns;
 
         Widget tile(int i) => _Reveal(
               index: i,
@@ -101,24 +105,32 @@ class HomeHubGrid extends StatelessWidget {
               ),
             );
 
+        // Découpage automatique en lignes de 3 — robuste si on ajoute un module.
+        final rows = <List<int>>[];
+        for (var i = 0; i < items.length; i += _kColumns) {
+          rows.add([
+            for (var j = i; j < i + _kColumns && j < items.length; j++) j,
+          ]);
+        }
+
         return RepaintBoundary(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(children: [tile(0), tile(1), tile(2)]
-                  .expand((w) => [w, const SizedBox(width: _kGap)])
-                  .toList()
-                ..removeLast()),
-              const SizedBox(height: _kGap),
-              Row(children: [tile(3), tile(4), tile(5)]
-                  .expand((w) => [w, const SizedBox(width: _kGap)])
-                  .toList()
-                ..removeLast()),
-              const SizedBox(height: _kGap),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [tile(6), const SizedBox(width: _kGap), tile(7)],
-              ),
+              for (var r = 0; r < rows.length; r++) ...[
+                if (r > 0) const SizedBox(height: _kGap),
+                Row(
+                  mainAxisAlignment: rows[r].length == _kColumns
+                      ? MainAxisAlignment.start
+                      : MainAxisAlignment.center,
+                  children: [
+                    for (var k = 0; k < rows[r].length; k++) ...[
+                      if (k > 0) const SizedBox(width: _kGap),
+                      tile(rows[r][k]),
+                    ],
+                  ],
+                ),
+              ],
             ],
           ),
         );
