@@ -1,8 +1,9 @@
 // lib/presentation/home/widgets/home_hub_settings.dart
 //
 // THIX HUB — réglages globaux de l'accueil (photos de fond, couleurs, vitesse,
-// couleur du voile). Table : home_hub_settings (1 ligne, id = 1)
-// Bucket : hub_backgrounds · Lecture : tout le monde · Écriture : admin (RLS).
+// couleur du voile, mode « photo entière »). Table : home_hub_settings
+// (1 ligne, id = 1) · Bucket : hub_backgrounds
+// Lecture : tout le monde · Écriture : admin (RLS).
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -43,8 +44,9 @@ class HubSettings {
   final Color accent;
   final Color veilColor; // couleur du voile (blanc par défaut)
   final int intervalSeconds;
-  final double veil; // 0..1 : intensité du voile sur la photo
+  final double veil; // 0..1 : intensité du voile sur la photo (0 = aucun)
   final bool autoScroll;
+  final bool fitContain; // true = photo entière, sans recadrage ni zoom
 
   const HubSettings({
     required this.images,
@@ -54,6 +56,7 @@ class HubSettings {
     required this.intervalSeconds,
     required this.veil,
     required this.autoScroll,
+    required this.fitContain,
   });
 
   static const HubSettings defaults = HubSettings(
@@ -64,6 +67,7 @@ class HubSettings {
     intervalSeconds: 6,
     veil: 0.55,
     autoScroll: true,
+    fitContain: false,
   );
 
   /// Voile sombre → les textes passent en blanc automatiquement.
@@ -80,6 +84,7 @@ class HubSettings {
     int? intervalSeconds,
     double? veil,
     bool? autoScroll,
+    bool? fitContain,
   }) {
     return HubSettings(
       images: images ?? this.images,
@@ -89,6 +94,7 @@ class HubSettings {
       intervalSeconds: intervalSeconds ?? this.intervalSeconds,
       veil: veil ?? this.veil,
       autoScroll: autoScroll ?? this.autoScroll,
+      fitContain: fitContain ?? this.fitContain,
     );
   }
 
@@ -116,6 +122,7 @@ class HubSettings {
       intervalSeconds: interval,
       veil: veil,
       autoScroll: (m['auto_scroll'] as bool?) ?? true,
+      fitContain: (m['fit_contain'] as bool?) ?? false,
     );
   }
 
@@ -128,8 +135,18 @@ class HubSettings {
         'interval_seconds': intervalSeconds,
         'veil': double.parse(veil.toStringAsFixed(2)),
         'auto_scroll': autoScroll,
+        'fit_contain': fitContain,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
+}
+
+/// Teinte courante de l'accueil, publiée par le fond (HomeHubBackground) et
+/// écoutée par l'en-tête (icônes du haut) pour rester lisibles sur n'importe
+/// quel voile — sans changer l'API de home_page.dart.
+class HubTone {
+  HubTone._();
+  static final ValueNotifier<HubSettings> current =
+      ValueNotifier<HubSettings>(HubSettings.defaults);
 }
 
 class HomeHubController extends ChangeNotifier {
