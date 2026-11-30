@@ -1312,7 +1312,8 @@ class _PhotoSlide extends StatelessWidget {
         if (contain) ...[
           Transform.scale(
             scale: 1.12,
-            child: ui.ImageFiltered(
+            // ✅ FIX : ImageFiltered est un WIDGET Flutter (pas dans dart:ui)
+            child: ImageFiltered(
               imageFilter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
               child: _img(BoxFit.cover),
             ),
@@ -1334,7 +1335,11 @@ class _DefaultSlide extends StatelessWidget {
   final int index;
   const _DefaultSlide({required this.index});
 
-  static const _titles = <String>['Nairobi · Kenya', 'Dar es Salaam · Tanzanie', 'Kampala · Ouganda'];
+  static const _titles = <String>[
+    'Nairobi · Kenya',
+    'Dar es Salaam · Tanzanie',
+    'Kampala · Ouganda',
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -1368,7 +1373,8 @@ class _FlagArtPainter extends CustomPainter {
       // 🇰🇪 Kenya : vert profond / rouge / vert, liserés blancs, bouclier masaï
       canvas.drawRect(Rect.fromLTWH(0, 0, w, h * 0.34), p(_kGreenDeep));
       canvas.drawRect(Rect.fromLTWH(0, h * 0.34, w, h * 0.32), p(_kRed));
-      canvas.drawRect(Rect.fromLTWH(0, h * 0.66, w, h * 0.34), p(const Color(0xFF00A650)));
+      canvas.drawRect(
+          Rect.fromLTWH(0, h * 0.66, w, h * 0.34), p(const Color(0xFF00A650)));
       canvas.drawRect(Rect.fromLTWH(0, h * 0.325, w, h * 0.02), p(Colors.white));
       canvas.drawRect(Rect.fromLTWH(0, h * 0.655, w, h * 0.02), p(Colors.white));
       final c = Offset(w * 0.74, h * 0.45);
@@ -1435,13 +1441,16 @@ class _FlagArtPainter extends CustomPainter {
       // tête de grue
       final bird = Path()
         ..moveTo(c.dx - h * 0.10, c.dy + h * 0.12)
-        ..quadraticBezierTo(c.dx - h * 0.12, c.dy - h * 0.14, c.dx + h * 0.02, c.dy - h * 0.12)
+        ..quadraticBezierTo(
+            c.dx - h * 0.12, c.dy - h * 0.14, c.dx + h * 0.02, c.dy - h * 0.12)
         ..lineTo(c.dx + h * 0.16, c.dy - h * 0.04)
         ..lineTo(c.dx + h * 0.02, c.dy - h * 0.02)
-        ..quadraticBezierTo(c.dx + h * 0.04, c.dy + h * 0.08, c.dx + h * 0.02, c.dy + h * 0.16)
+        ..quadraticBezierTo(
+            c.dx + h * 0.04, c.dy + h * 0.08, c.dx + h * 0.02, c.dy + h * 0.16)
         ..close();
       canvas.drawPath(bird, p(_kGreenDeep));
-      canvas.drawCircle(Offset(c.dx + h * 0.0, c.dy - h * 0.08), h * 0.014, p(Colors.white));
+      canvas.drawCircle(
+          Offset(c.dx + h * 0.0, c.dy - h * 0.08), h * 0.014, p(Colors.white));
     }
   }
 
@@ -1514,8 +1523,8 @@ class _HostsStrip extends StatelessWidget {
                           width: 46,
                           height: 30,
                           fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(
-                              width: 46, height: 30, color: _kLine),
+                          placeholder: (_, __) =>
+                              Container(width: 46, height: 30, color: _kLine),
                           errorWidget: (_, __, ___) => SizedBox(
                             width: 46,
                             height: 30,
