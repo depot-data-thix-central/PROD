@@ -1,4 +1,3 @@
-
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/pages/afcon_home_page.dart
 // 🏠 HUB CAN 2027 « THIX HUB — PAMOJA » — fidèle maquette (light)
@@ -95,6 +94,34 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     );
   }
 
+  // ✅ FIX void : un VoidCallback retourne void → jamais de `??` dessus.
+  void _openSos() {
+    final cb = widget.onOpenSos;
+    if (cb != null) {
+      cb();
+    } else {
+      _comingSoon('SOS');
+    }
+  }
+
+  void _openMedical() {
+    final cb = widget.onOpenSos;
+    if (cb != null) {
+      cb();
+    } else {
+      _comingSoon('Centre Médical & Urgences');
+    }
+  }
+
+  void _openTranslator() {
+    final cb = widget.onOpenTranslator;
+    if (cb != null) {
+      cb();
+    } else {
+      _comingSoon('Traducteur');
+    }
+  }
+
   void _showSearch() {
     showModalBottomSheet(
       context: context,
@@ -186,9 +213,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                       _ServicesGrid(
                         onMatchs: _openSchedule,
                         onNavette: () => _push(const StadiumMapPage()),
-                        onMedical: () =>
-                            widget.onOpenSos?.call() ??
-                            _comingSoon('Centre Médical & Urgences'),
+                        onMedical: _openMedical, // ✅ FIX void
                         onAlertInfo: _showNewsSheet,
                         comingSoon: _comingSoon,
                       ),
@@ -199,9 +224,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                       ),
                       const SizedBox(height: 16),
                       _TranslatorBar(
-                        onTap: () =>
-                            widget.onOpenTranslator?.call() ??
-                            _comingSoon('Traducteur'),
+                        onTap: _openTranslator, // ✅ FIX void
                       ),
                       const SizedBox(height: 110), // place pour la bottom nav
                     ],
@@ -305,7 +328,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
           borderRadius: BorderRadius.circular(22),
           child: InkWell(
             borderRadius: BorderRadius.circular(22),
-            onTap: () => widget.onOpenSos?.call() ?? _comingSoon('SOS'),
+            onTap: _openSos, // ✅ FIX void
             child: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 11, vertical: 7),
               child: Row(
@@ -563,7 +586,6 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     );
   }
 }
-
 // ═══════════════════════════════════════════════════════════════════════════
 // 🖼️ HERO + PAYS HÔTES (chevauchement comme la maquette)
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1332,7 +1354,6 @@ class _TeamFlagCircle extends StatelessWidget {
     );
   }
 }
-
 // ═══════════════════════════════════════════════════════════════════════════
 // 🧩 SERVICES ESSENTIELS
 // ═══════════════════════════════════════════════════════════════════════════
