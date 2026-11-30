@@ -1,8 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/providers/fanzone_provider.dart
-// 🎉 PROVIDER FAN ZONE — ZÉRO MOCK · GATING ADMIN STRICT  (✴️ CORRIGÉ)
+// 🎉 PROVIDER FAN ZONE — ZÉRO MOCK · GATING ADMIN STRICT  (✴️ BUILD‑FIX)
 // ─ Auth : afconAuthProvider (rôle depuis Supabase user_metadata.role)
-// ─ isAdminProvider / fanCurrentUserIdProvider : identité LIVE (réactif login/logout)
+//   ✴️ fromUser(User?) au lieu de fromSession(AuthSession?) → compile toutes versions
+// ─ isAdminProvider / fanCurrentUserIdProvider : identité LIVE (login/logout)
 // ─ USER : createPost · toggleLikePost · addComment · loadComments · deletePost
 //          votePoll · votePrediction · registerEvent · participateChallenge
 // ─ ADMIN : adminCreatePoll/Prediction/Event/Challenge/FanZone (rejet si !admin)
@@ -54,8 +55,9 @@ class AfconAuth {
         role: role,
       );
 
-  static AfconAuth fromSession(AuthSession? session) {
-    final u = session?.user;
+  // ✴️ FIX BUILD — accepte un User? (exporté dans TOUTES les versions de
+  //    supabase_flutter) au lieu d'AuthSession? (introuvable selon la version).
+  static AfconAuth fromUser(User? u) {
     if (u == null) return const AfconAuth();
     final meta = u.userMetadata ?? const <String, dynamic>{};
     return AfconAuth(
@@ -75,19 +77,19 @@ class AfconAuthNotifier extends StateNotifier<AfconAuth> {
     _bootstrap();
   }
 
-  // ✴️ FIX #1 — typage dynamic = compatible supabase_flutter 1.x (AuthState)
-  //    ET 2.x (record (AuthState, AuthSession?)). On ne dépend jamais du
-  //    payload : on relit currentSession, garanti présent dans toutes les versions.
+  // dynamic = compatible supabase_flutter 1.x (émet AuthState) ET 2.x
+  // (émet le record (AuthState, AuthSession?)). On ne dépend jamais du payload.
   StreamSubscription<dynamic>? _sub;
 
   void _bootstrap() {
     try {
       final client = Supabase.instance.client;
-      state = AfconAuth.fromSession(client.auth.currentSession);
+      // ✴️ FIX BUILD — currentUser (User?) au lieu de currentSession (AuthSession?)
+      state = AfconAuth.fromUser(client.auth.currentUser);
       _sub = client.auth.onAuthStateChange.listen(
         (_) {
-          // Ignoré volontairement : on relit la session courante.
-          state = AfconAuth.fromSession(client.auth.currentSession);
+          // On relit la session courante, indépendant du type émis.
+          state = AfconAuth.fromUser(client.auth.currentUser);
         },
         onError: (e) => dev.log('auth stream: $e', name: 'afcon.auth'),
       );
@@ -127,11 +129,9 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
   AfconAuth get _me => _auth.state;
   bool get _isAdmin => _me.isAdmin;
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // ✴️ FIX #2 — identité SYNC réelle (remplace l'ancienne extension no-op).
-  //    copyWith ne peut PAS mettre myUserId à null (null ?? ancien = ancien),
-  //    donc à la déconnexion il FAUT reconstruire l'état pour clear l'uid.
-  // ═══════════════════════════════════════════════════════════════════════
+  // Identité SYNC réelle (remplace l'ancienne extension no-op).
+  // copyWith ne peut PAS mettre myUserId à null (null ?? ancien = ancien),
+  // donc à la déconnexion il FAUT reconstruire l'état pour clear l'uid.
   void syncIdentity() {
     if (!mounted) return;
     final s = state;
@@ -176,7 +176,6 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     try {
       final client = _client();
       if (client == null) {
-        // Backend non configuré → état VIDE + message, PAS de mock.
         state = state.copyWith(
           isLoading: false,
           errorMessage: 'Backend Supabase non configuré.',
@@ -296,8 +295,6 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
       );
     } catch (e) {
       dev.log('fanzone refresh: $e', name: 'afcon.fanzone');
-      // Erreur réseau → on garde les données déjà chargées si présentes,
-      // sinon état vide + message. JAMAIS de mock.
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Connexion impossible. Contenu indisponible.',
@@ -418,11 +415,14 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
 
     final client = _client();
     if (client == null || !_me.isSignedIn) return;
+    // ✴️ FIX BUILD — uid non-nul pour .eq(...) (String? n'est pas un Object)
+    final uid = _me.uid;
+    if (uid == null) return;
     try {
       if (liking) {
         await client.from('fan_post_likes').upsert({
           'post_id': postId,
-          'user_id': _me.uid,
+          'user_id': uid,
           'created_at': DateTime.now().toIso8601String(),
         });
       } else {
@@ -430,7 +430,7 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
             .from('fan_post_likes')
             .delete()
             .eq('post_id', postId)
-            .eq('user_id', _me.uid);
+            .eq('user_id', uid);
       }
     } catch (e) {
       dev.log('toggle like: $e', name: 'afcon.fanzone');
@@ -669,11 +669,14 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     );
     final client = _client();
     if (client == null || !_me.isSignedIn) return true;
+    // ✴️ FIX BUILD — uid non-nul pour .eq(...)
+    final uid = _me.uid;
+    if (uid == null) return true;
     try {
       if (registering) {
         await client.from('fan_event_registrations').upsert({
           'event_id': eventId,
-          'user_id': _me.uid,
+          'user_id': uid,
           'created_at': DateTime.now().toIso8601String(),
         });
       } else {
@@ -681,7 +684,7 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
             .from('fan_event_registrations')
             .delete()
             .eq('event_id', eventId)
-            .eq('user_id', _me.uid);
+            .eq('user_id', uid);
       }
     } catch (e) {
       dev.log('event registration: $e', name: 'afcon.fanzone');
@@ -689,7 +692,7 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     return true;
   }
 
-  /// Participation user à un challenge (upload photo / validation).
+  /// Participation user à un challenge (upsert idempotent).
   Future<bool> participateChallenge(
     String challengeId, {
     String? mediaUrl,
@@ -716,8 +719,6 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     final client = _client();
     if (client == null) return true;
     try {
-      // ✴️ FIX #3 — upsert (idempotent) au lieu de insert : la PK
-      // (challenge_id,user_id) ne peut plus rejeter une re-participation.
       await client.from('fan_challenge_participations').upsert({
         'challenge_id': challengeId,
         'user_id': _me.uid,
@@ -829,7 +830,7 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     required String homeFlag,
     required String awayLabel,
     required String awayFlag,
-    required List<String> scoreOptions, // ex: ["2-1","1-1","0-2"]
+    required List<String> scoreOptions,
     String? matchId,
     DateTime? endsAt,
     String? zoneIso,
@@ -1049,13 +1050,13 @@ final fanZoneProvider =
     StateNotifierProvider<FanZoneNotifier, FanZoneState>((ref) {
   final auth = ref.watch(afconAuthProvider.notifier);
   final notifier = FanZoneNotifier(auth);
-  // ✴️ FIX #2 — re-sync identité à chaque changement auth (login/logout/rôle).
+  // Re-sync identité à chaque changement auth (login/logout/rôle).
   ref.listen(afconAuthProvider, (_, __) => notifier.syncIdentity());
   Future.microtask(notifier.ensureLoaded);
   return notifier;
 });
 
-// ✴️ FIX #4 — identité LIVE (ne dépend pas du miroir state, toujours à jour).
+/// Identité LIVE (ne dépend pas du miroir state, toujours à jour).
 final fanCurrentUserIdProvider =
     Provider<String?>((ref) => ref.watch(afconAuthProvider).uid);
 
