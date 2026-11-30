@@ -1,13 +1,5 @@
-// ═══════════════════════════════════════════════════════════════════════════
-// 📁 ROUTE : lib/presentation/afcon/core/afcon_match_theme.dart
-// ═══════════════════════════════════════════════════════════════════════════
 // 🎨 CHARTE « MATCHS & CALENDRIER » — miroir exact de afcon_home_page.dart
-// ─ Mêmes noms, mêmes hex que la classe AfconTheme du home (source : AfconPalette)
-// ─ Centralisée ici pour éviter les imports circulaires page ↔ widgets
-// ─ Tokens ajoutés : statuts, phases, rayons, espacements, typo, ombres, anims
-// ─ Aucun codegen, aucune dépendance supplémentaire
-// ═══════════════════════════════════════════════════════════════════════════
-
+// Tokens centralisés (aucun import circulaire page ↔ widgets).
 import 'package:flutter/material.dart';
 
 import '../models/afcon_models.dart'
@@ -15,8 +7,6 @@ import '../models/afcon_models.dart'
 import 'afcon_colors.dart'
     show AfconPalette, AfconGradients, AfconStageColors, AfconGroupColors;
 
-/// Charte du module Matchs. Utilisation : `AfconMatchTheme.primaryGold`,
-/// `AfconMatchTheme.card(isLive: true)`, `AfconMatchTheme.forStatus(status)`…
 abstract final class AfconMatchTheme {
   // ─── Identité (valeurs EXACTES du home) ───
   static const Color primaryGold = AfconPalette.gold; // 0xFFFFB800
@@ -24,20 +14,23 @@ abstract final class AfconMatchTheme {
   static const Color passionateRed = AfconPalette.red; // 0xFFE30613
   static const Color midnightBlack = AfconPalette.dark; // 0xFF0A0E21
   static const Color softGray = Color(0xFFF5F7FA);
-  static const Color liveRed = Color(0xFFFF3B30); // rouge "pulse" du home
+  static const Color liveRed = Color(0xFFFF3B30);
+
+  /// Alias court (compat widgets).
+  static const Color red = passionateRed;
 
   // ─── Surfaces sombres ───
-  static const Color cardBg = AfconPalette.cardBg; // 0xFF1A1F3A
-  static const Color surface = AfconPalette.surface; // 0xFF232A4D
-  static const Color surfaceLight = AfconPalette.surfaceLight; // 0xFF2D3561
+  static const Color cardBg = AfconPalette.cardBg;
+  static const Color surface = AfconPalette.surface;
+  static const Color surfaceLight = AfconPalette.surfaceLight;
 
   // ─── Accents sémantiques ───
-  static const Color greenLight = AfconPalette.greenLight; // 0xFF00A86B
-  static const Color amber = AfconPalette.amber; // 0xFFF59E0B
-  static const Color blue = AfconPalette.blue; // 0xFF2E9BFF
-  static const Color violet = AfconPalette.violet; // 0xFF9333EA
+  static const Color greenLight = AfconPalette.greenLight;
+  static const Color amber = AfconPalette.amber;
+  static const Color blue = AfconPalette.blue;
+  static const Color violet = AfconPalette.violet;
 
-  // ─── Texte & contours (conventions du home) ───
+  // ─── Texte & contours ───
   static const Color textPrimary = Colors.white;
   static const Color textSecondary = Colors.white70;
   static const Color textFaint = Colors.white54;
@@ -58,24 +51,14 @@ abstract final class AfconMatchTheme {
     colors: [cardBg, surfaceLight],
   );
 
-  /// Halo rouge des cartes LIVE (délègue à la source chromatique).
   static LinearGradient get liveCardGradient => AfconGradients.liveCard;
-
-  /// CTA principal (or clair → or → or foncé).
   static LinearGradient get ctaGradient => AfconGradients.cta;
-
-  /// Skeleton / shimmer.
   static List<Color> get shimmerColors => AfconGradients.shimmer;
 
-  // ─── Groupes A → H (liste du home, ordre identique) ───
+  // ─── Groupes A → H ───
   static const List<Color> groupColors = AfconGroupColors.ordered;
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // ⏱️ STATUTS & PHASES
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /// Couleur d'un statut. Famille live = [liveRed] (charte home),
-  /// terminé = vert lisible sur fond sombre, reporté = ambre.
+  // ─── Statuts & phases ───
   static Color forStatus(MatchStatus status) {
     switch (status) {
       case MatchStatus.live:
@@ -95,7 +78,6 @@ abstract final class AfconMatchTheme {
     }
   }
 
-  /// Libellé court pour badges (UI uniquement, pas de logique métier).
   static String statusLabel(MatchStatus status) {
     switch (status) {
       case MatchStatus.live:
@@ -140,10 +122,7 @@ abstract final class AfconMatchTheme {
 
   static Color forGroup(GroupLetter letter) => AfconGroupColors.of(letter);
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // 📐 RAYONS, ESPACEMENTS, DURÉES (valeurs observées dans le home)
-  // ═══════════════════════════════════════════════════════════════════════
-
+  // ─── Rayons, espacements, durées ───
   static const double rBadge = 6;
   static const double rCard = 12;
   static const double rCardLarge = 16;
@@ -165,17 +144,11 @@ abstract final class AfconMatchTheme {
   static const Duration animFast = Duration(milliseconds: 200);
   static const Duration animNormal = Duration(milliseconds: 300);
   static const Duration animSlow = Duration(milliseconds: 500);
-
-  /// Durée d'un cycle du pulse LIVE (badge, point, FAB).
   static const Duration livePulse = Duration(milliseconds: 1200);
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // ✍️ TYPOGRAPHIE (Inter — même police que le design system)
-  // ═══════════════════════════════════════════════════════════════════════
-
+  // ─── Typographie (Inter) ───
   static const String fontFamily = 'Inter';
 
-  /// Score central des héros (42 / bold / letterSpacing 4 — charte home).
   static const TextStyle score = TextStyle(
     color: textPrimary,
     fontSize: 42,
@@ -232,11 +205,7 @@ abstract final class AfconMatchTheme {
     fontFamily: fontFamily,
   );
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // 🧱 DÉCORATIONS & OMBRES PRÊTES À L'EMPLOI
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /// Carte standard du module. LIVE → halo rouge, vedette → liseré or.
+  // ─── Décorations & ombres ───
   static BoxDecoration card({bool isLive = false, bool isFeatured = false}) {
     return BoxDecoration(
       gradient: isLive ? liveCardGradient : cardGradient,
@@ -251,7 +220,6 @@ abstract final class AfconMatchTheme {
     );
   }
 
-  /// Badge de statut (fond teinté 15 %, texte plein — convention home).
   static BoxDecoration statusBadge(MatchStatus status) {
     final color = forStatus(status);
     return BoxDecoration(
@@ -260,7 +228,6 @@ abstract final class AfconMatchTheme {
     );
   }
 
-  /// Pastille générique (compteur, chip, tag).
   static BoxDecoration pill(Color color, {double opacity = 0.15}) {
     return BoxDecoration(
       color: color.withOpacity(opacity),
@@ -268,7 +235,6 @@ abstract final class AfconMatchTheme {
     );
   }
 
-  /// Lueur rouge pour les éléments live (FAB, point pulsant).
   static List<BoxShadow> liveGlow({double intensity = 0.25}) => [
         BoxShadow(
           color: liveRed.withOpacity(intensity),
@@ -277,7 +243,6 @@ abstract final class AfconMatchTheme {
         ),
       ];
 
-  /// Lueur or pour les éléments vedettes / CTA.
   static List<BoxShadow> goldGlow({double intensity = 0.25}) => [
         BoxShadow(
           color: primaryGold.withOpacity(intensity),
