@@ -9,6 +9,7 @@
 // ─ Légende intégrée, thème AfconMatchTheme, aucune logique métier
 // ═══════════════════════════════════════════════════════════════════════════
 
+      // 🗓️ VUE MOIS CAN 2027 — table_calendar 3.2 (pastilles + compteurs).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -38,15 +39,13 @@ class AfconMonthCalendar extends ConsumerWidget {
   final void Function(DateTime selected, DateTime focused) onDaySelected;
   final ValueChanged<DateTime>? onPageChanged;
 
-  /// Les cellules table_calendar sont des dates pures (minuit UTC).
-  /// On compare les champs y/m/d tels quels — jamais de conversion fuseau.
+  /// Cellules = dates pures (minuit UTC) : comparaison y/m/d sans fuseau.
   static DateTime _cellKey(DateTime d) => DateTime.utc(d.year, d.month, d.day);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(afconTimezoneProvider).mode;
 
-    // Un seul regroupement par build (52 matchs → trivial).
     final byDay = <DateTime, List<AfconMatch>>{};
     for (final m in matches) {
       byDay
@@ -73,11 +72,12 @@ class AfconMonthCalendar extends ConsumerWidget {
             onDaySelected: onDaySelected,
             onPageChanged: onPageChanged,
             eventLoader: (d) => byDay[_cellKey(d)] ?? const [],
-            headerTitleFormatter: _monthTitle,
+            // ✅ FIX CI : le formateur de titre vit dans HeaderStyle (3.2).
             headerStyle: HeaderStyle(
               titleCentered: true,
               formatButtonVisible: false,
               titleTextStyle: AfconMatchTheme.sectionTitle,
+              titleTextFormatter: (date, locale) => _monthTitle(date),
               headerPadding: const EdgeInsets.symmetric(vertical: 12),
               leftChevronIcon: const Icon(Icons.chevron_left,
                   color: AfconMatchTheme.primaryGold),
@@ -140,18 +140,13 @@ class AfconMonthCalendar extends ConsumerWidget {
 
   static String _dow(DateTime day) {
     try {
-      final s =
-          DateFormat('EEE', 'fr_FR').format(day).replaceAll('.', '');
+      final s = DateFormat('EEE', 'fr_FR').format(day).replaceAll('.', '');
       return s[0].toUpperCase() + s.substring(1);
     } catch (_) {
       return DateFormat('EEE').format(day);
     }
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 🔴🟡🟢 PASTILLES + COMPTEUR (priorité : live > à venir > terminé)
-// ═══════════════════════════════════════════════════════════════════════════
 
 class _DayMarkers extends StatelessWidget {
   const _DayMarkers({required this.events});
@@ -208,7 +203,8 @@ class _Legend extends StatelessWidget {
             Container(
                 width: 6,
                 height: 6,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                decoration:
+                    BoxDecoration(color: color, shape: BoxShape.circle)),
             const SizedBox(width: 4),
             Text(label, style: AfconMatchTheme.caption),
           ],
