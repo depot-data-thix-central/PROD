@@ -46,8 +46,8 @@ abstract final class AfconIcsService {
           if (away != null) away.id: away,
         },
         stadiums: {if (stadium != null) stadium.id: stadium},
-        calendarName: 'CAN 2027 — ${home?.shortName ?? '?'} vs '
-            '${away?.shortName ?? '?'}',
+        calendarName:
+            'CAN 2027 — ${home?.shortName ?? '?'} vs ${away?.shortName ?? '?'}',
         alarmOffsets: alarmOffsets,
       );
 
@@ -128,8 +128,8 @@ abstract final class AfconIcsService {
     final stadium = stadiums[match.stadiumId];
     final homeLabel = home?.shortName ?? 'À définir';
     final awayLabel = away?.shortName ?? 'À définir';
-    final flags = '${home?.country.flagEmoji ?? '🏳️'} '
-        '${away?.country.flagEmoji ?? '🏳️'}';
+    final flags =
+        '${home?.country.flagEmoji ?? '🏳️'} ${away?.country.flagEmoji ?? '🏳️'}';
 
     // Durée : 2 h en groupes, 3 h en knockout (prolongations + TAB possibles).
     final duration = match.stage == CompetitionStage.groupStage
@@ -145,16 +145,24 @@ abstract final class AfconIcsService {
     final summary = '$flags $homeLabel vs $awayLabel — CAN 2027$groupSuffix';
 
     final link = '$webBaseUrl/afcon/match/${match.id}';
+
+    // ✅ FIX CI : les `if` sont des instructions, pas des arguments d'appel.
     final description = StringBuffer()
       ..writeln('🏆 $stageLabel$groupSuffix')
       ..writeln('🕐 ${AfconTimezoneService.hourLabel(
-            match.scheduledAt,
-            const AfconTimezonePrefs(),
-          )}')
-      ..writeln(if (stadium != null) '🏟️ ${stadium.name}, ${stadium.city}')
-      ..writeln(if (match.broadcastChannel != null)
-          '📺 ${match.broadcastChannel}')
-      ..writeln(if (match.refereeName != null) '🧑‍⚖️ ${match.refereeName}')
+        match.scheduledAt,
+        const AfconTimezonePrefs(),
+      )}');
+    if (stadium != null) {
+      description.writeln('🏟️ ${stadium.name}, ${stadium.city}');
+    }
+    if (match.broadcastChannel != null) {
+      description.writeln('📺 ${match.broadcastChannel}');
+    }
+    if (match.refereeName != null) {
+      description.writeln('🧑‍⚖️ ${match.refereeName}');
+    }
+    description
       ..writeln('🔗 $link')
       ..write('Généré par THIX Central — CAN 2027');
 
@@ -247,16 +255,23 @@ abstract final class AfconIcsService {
     List<int> alarmOffsets = defaultOffsets,
     Rect? sharePositionOrigin,
   }) {
-    final ics = buildMatchIcs(match,
-        home: home, away: away, stadium: stadium, alarmOffsets: alarmOffsets);
-    final name =
-        'CAN2027_${home?.shortName ?? 'HOME'}_${away?.shortName ?? 'AWAY'}'
-            .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
-    return shareIcs(ics,
-        filename: name,
-        subject: 'CAN 2027 — ${home?.shortName ?? '?'} vs '
-            '${away?.shortName ?? '?'}',
-        sharePositionOrigin: sharePositionOrigin);
+    final ics = buildMatchIcs(
+      match,
+      home: home,
+      away: away,
+      stadium: stadium,
+      alarmOffsets: alarmOffsets,
+    );
+    final rawName =
+        'CAN2027_${home?.shortName ?? 'HOME'}_${away?.shortName ?? 'AWAY'}';
+    final name = rawName.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
+    return shareIcs(
+      ics,
+      filename: name,
+      subject:
+          'CAN 2027 — ${home?.shortName ?? '?'} vs ${away?.shortName ?? '?'}',
+      sharePositionOrigin: sharePositionOrigin,
+    );
   }
 
   /// Lien « Ajouter à Google Calendar » (ouverture laissée à l'appelant).
@@ -272,7 +287,8 @@ abstract final class AfconIcsService {
         : const Duration(hours: 3));
     return Uri.https('calendar.google.com', '/calendar/render', {
       'action': 'TEMPLATE',
-      'text': '${home?.shortName ?? '?'} vs ${away?.shortName ?? '?'} — CAN 2027',
+      'text':
+          '${home?.shortName ?? '?'} vs ${away?.shortName ?? '?'} — CAN 2027',
       'dates': '${_date(start)}/${_date(end)}',
       'details': 'Suivi live : $webBaseUrl/afcon/match/${match.id}',
       if (stadium != null) 'location': '${stadium.name}, ${stadium.city}',
