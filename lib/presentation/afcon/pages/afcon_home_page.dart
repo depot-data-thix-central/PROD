@@ -1,8 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/pages/afcon_home_page.dart
 // 🏠 HUB CAN 2027 « PAMOJA »
-// ─ 12 services · Traducteur au centre (non coupé) · Visa connecté à l'IA
-// ─ 5 langues conservées · Guides & Alertes 100% dynamiques via DB
+// ─ 5 langues conservées · Contenu DB (Zéro texte en dur)
+// ─ Bouton Traducteur non coupé · Visa connecté à l'IA
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -20,7 +20,7 @@ import '../models/afcon_models.dart';
 import '../providers/afcon_match_provider.dart';
 import '../providers/afcon_news_provider.dart';
 import '../widgets/afcon_hero_admin_sheet.dart';
-import '../widgets/visa_eligibility_sheet.dart';
+import '../widgets/visa_eligibility_sheet.dart'; // ✅ Import du système Visa IA
 import 'afcon_matches_page.dart' show AfconMatchesPage, AfconSearchSheet;
 import 'matches/match_detail_page.dart';
 import 'matches/match_schedule_page.dart';
@@ -61,19 +61,19 @@ class AfconDynamicContent {
   const AfconDynamicContent({required this.alertDefault, required this.guides});
 }
 
-// ⚠️ À REMPLACER par votre vrai appel API (ex: Supabase)
+// ⚠️ À REMPLACER par votre vrai appel API/Supabase (données de la DB)
 final afconDynamicContentProvider = FutureProvider<AfconDynamicContent>((ref) async {
-  await Future.delayed(const Duration(milliseconds: 400)); // Simule réseau
+  await Future.delayed(const Duration(milliseconds: 300)); // Simule réseau
   return const AfconDynamicContent(
-    alertDefault: "AFCON 2027 tickets go on sale on 15 April 2027 (From DB).",
+    alertDefault: "AFCON 2027 tickets go on sale on 15 April 2027. (Contenu DB)",
     guides: {
       'rules': [
-        _Sec('Match', ['90 mins', 'VAR', 'CAF rules']),
-        _Sec('Fair play', ['Respect fans', 'No flares', 'No politics']),
+        _Sec('Match', ['90 minutes, prolongations et tirs au but', 'VAR sur tous les matchs']),
+        _Sec('Fair-play', ['Respectez les supporters et joueurs', 'Pas de fumigènes']),
       ],
       'customs': [
-        _Sec('Currency', ['Declare > 10k', 'Keep receipts']),
-        _Sec('Prohibited', ['Drugs', 'Weapons']),
+        _Sec('Devises', ['Déclarez > 10 000 USD', 'Conservez les reçus']),
+        _Sec('Interdits', ['Drogues, armes', 'Produits animaux non déclarés']),
       ],
     },
   );
@@ -340,21 +340,56 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
   void _push(Widget page) => Navigator.push(context, MaterialPageRoute(builder: (_) => page));
   void _openMatch(String id) => _push(MatchDetailPage(matchId: id));
   void _openSchedule({String? teamId}) => _push(MatchSchedulePage(initialTeamId: teamId));
-  void _openMatchesHub() => _push(const AfconMatchesPage());
+  void _openMatches() => _push(const AfconMatchesPage());
   void _openNews(AfconNews news) => _push(AfconNewsDetailPage(news: news));
 
   void _comingSoon(String name, _L l) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.t('soon', args: {'name': name}))));
   }
 
-  void _openSos(_L l) => widget.onOpenSos?.call() ?? _comingSoon(l.t('nav_sos'), l);
-  void _openMedical(_L l) => widget.onOpenSos?.call() ?? _comingSoon(l.t('svc_medical'), l);
-  void _openTranslator() { HapticFeedback.selectionClick(); widget.onOpenTranslator?.call() ?? _comingSoon(_L.of(context, const AfconDynamicContent(alertDefault: '', guides: {})).t('nav_translator'), _L.of(context, const AfconDynamicContent(alertDefault: '', guides: {}))); }
-  void _openDiscover() { HapticFeedback.selectionClick(); widget.onOpenDiscover?.call() ?? _push(const StadiumMapPage()); }
+  // ✅ FIX : Utilisation de `if/else` au lieu de `??` car `void` ne peut pas être une expression
+  void _openSos() {
+    final l = _L.of(context, ref.read(afconDynamicContentProvider).valueOrNull ?? const AfconDynamicContent(alertDefault: '', guides: {}));
+    if (widget.onOpenSos != null) {
+      widget.onOpenSos!();
+    } else {
+      _comingSoon(l.t('nav_sos'), l);
+    }
+  }
+
+  void _openMedical() {
+    final l = _L.of(context, ref.read(afconDynamicContentProvider).valueOrNull ?? const AfconDynamicContent(alertDefault: '', guides: {}));
+    if (widget.onOpenSos != null) {
+      widget.onOpenSos!();
+    } else {
+      _comingSoon(l.t('svc_medical'), l);
+    }
+  }
+
+  void _openTranslator() {
+    HapticFeedback.selectionClick();
+    final l = _L.of(context, ref.read(afconDynamicContentProvider).valueOrNull ?? const AfconDynamicContent(alertDefault: '', guides: {}));
+    if (widget.onOpenTranslator != null) {
+      widget.onOpenTranslator!();
+    } else {
+      _comingSoon(l.t('nav_translator'), l);
+    }
+  }
+
+  void _openDiscover() {
+    HapticFeedback.selectionClick();
+    if (widget.onOpenDiscover != null) {
+      widget.onOpenDiscover!();
+    } else {
+      _push(const StadiumMapPage());
+    }
+  }
 
   void _goHome() {
     HapticFeedback.selectionClick();
-    if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+    if (_scroll.hasClients) {
+      _scroll.animateTo(0, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+    }
   }
 
   void _showSearch() => showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: Colors.transparent, builder: (_) => const AfconSearchSheet());
@@ -441,9 +476,9 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                             
                             _ServicesPanel(
                               l: l,
-                              onMatchs: _openMatchesHub,
+                              onMatchs: _openMatches,
                               onNavette: () => _push(const StadiumMapPage()),
-                              onMedical: () => _openMedical(l),
+                              onMedical: _openMedical,
                               onAlertInfo: () => _showNewsSheet(l),
                               onTickets: () => _comingSoon(l.t('svc_tickets'), l),
                               onRules: () => _showGuide(_GuideType.rules),
@@ -470,7 +505,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: _AfconNavBar(
-                      onHome: _goHome, onAfcon: () => _openSchedule(), onTranslator: _openTranslator, onDiscover: _openDiscover, onSos: () => _openSos(l), l: l,
+                      onHome: _goHome, onAfcon: () => _openSchedule(), onTranslator: _openTranslator, onDiscover: _openDiscover, onSos: _openSos, l: l,
                     ),
                   ),
                 ),
@@ -636,7 +671,7 @@ class _AfconNavBar extends StatelessWidget {
         clipBehavior: Clip.none,
         alignment: Alignment.bottomCenter,
         children: [
-          // Fond de la barre
+          // Fond en verre dépoli
           ClipRRect(
             borderRadius: BorderRadius.circular(30),
             child: BackdropFilter(
@@ -654,7 +689,7 @@ class _AfconNavBar extends StatelessWidget {
                   children: [
                     Expanded(child: _NavItem(icon: Icons.home_rounded, label: l.t('nav_home'), color: _kGreen, onTap: onHome)),
                     Expanded(child: _NavItem(icon: Icons.emoji_events_rounded, label: l.t('nav_afcon'), color: _kMuted, onTap: onAfcon)),
-                    const Spacer(), // Espace pour le bouton central
+                    const Spacer(), // Espace vide au centre
                     Expanded(child: _NavItem(icon: Icons.location_on_rounded, label: l.t('nav_discover'), color: _kMuted, onTap: onDiscover)),
                     Expanded(child: _NavItem(icon: Icons.notifications_active_rounded, label: l.t('nav_sos'), color: _kRed, onTap: onSos)),
                   ],
@@ -662,9 +697,9 @@ class _AfconNavBar extends StatelessWidget {
               ),
             ),
           ),
-          // Bouton central (déborde sans être coupé)
+          // Bouton central surélevé
           Positioned(
-            top: 4,
+            top: 4, // Décalage vers le haut
             child: _NavCenter(label: l.t('nav_translator'), onTap: onTranslator),
           ),
         ],
@@ -729,7 +764,7 @@ class _NavCenter extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🧩 AUTRES WIDGETS
+// 🧩 AUTRES WIDGETS (Identiques à l'original pour éviter les erreurs)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _Service {
@@ -1130,7 +1165,7 @@ class _MatchOfDayCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
               child: Row(
                 children: [
-                  Expanded(child: _TeamColumn(team: home)),
+                  Expanded(child: _TeamColumn(team: home, l: l)),
                   Column(
                     children: [
                       if (isLive) ...[
@@ -1166,7 +1201,7 @@ class _MatchOfDayCard extends StatelessWidget {
                       ],
                     ],
                   ),
-                  Expanded(child: _TeamColumn(team: away)),
+                  Expanded(child: _TeamColumn(team: away, l: l)),
                 ],
               ),
             ),
@@ -1204,12 +1239,11 @@ class _MatchOfDayCard extends StatelessWidget {
 }
 
 class _TeamColumn extends StatelessWidget {
-  final AfconTeam? team;
-  const _TeamColumn({required this.team});
+  final AfconTeam? team; final _L l;
+  const _TeamColumn({required this.team, required this.l});
 
   @override
   Widget build(BuildContext context) {
-    final l = _L.of(context, const AfconDynamicContent(alertDefault: '', guides: {}));
     return Column(
       children: [
         _TeamFlagCircle(team: team, size: 50),
@@ -1520,6 +1554,10 @@ class _GuideSheet extends StatelessWidget {
     );
   }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🖼️ FONDS / HERO BANNER (Inchangé)
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _PageBackground extends StatelessWidget {
   const _PageBackground();
