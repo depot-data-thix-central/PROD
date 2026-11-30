@@ -1,8 +1,10 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/widgets/fanzone_post_card.dart
-// 📰 CARTE POST FAN ZONE — like · commenter · supprimer (auteur/admin)
+// 📰 CARTE POST FAN ZONE — like · commenter · supprimer (auteur/admin)  (✴️ CORRIGÉ)
 // ─ Zéro mock · données réelles via fanZoneProvider
 // ─ author.initial (pas de package:characters) · suppression via isMyPost/isAdmin
+// ─ 5 langues (EN·FR·SW·PT·AR) : temps relatif + dialog traduits (plus de FR en dur)
+// ─ didUpdateWidget : reset des commentaires quand le post change (liste sans Key)
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
@@ -37,6 +39,20 @@ class _FanPostCardState extends ConsumerState<FanPostCard> {
   List<FanComment>? _comments;
   bool _loadingComments = false;
 
+  // ✴️ FIX #5 — quand la liste des posts se réordonne (nouveau post en tête),
+  // Flutter réutilise ce State par position SANS Key : on doit réinitialiser
+  // l'état local des commentaires si le post change, sinon les commentaires
+  // de l'ancien post s'affichent sur le nouveau.
+  @override
+  void didUpdateWidget(covariant FanPostCard old) {
+    super.didUpdateWidget(old);
+    if (old.post.id != widget.post.id) {
+      _showComments = false;
+      _comments = null;
+      _loadingComments = false;
+    }
+  }
+
   Future<void> _toggleComments() async {
     final next = !_showComments;
     setState(() => _showComments = next);
@@ -55,7 +71,8 @@ class _FanPostCardState extends ConsumerState<FanPostCard> {
   Future<void> _addComment(String text) async {
     final t = text.trim();
     if (t.isEmpty) return;
-    final c = await ref.read(fanzoneProviderCompat).addComment(
+    // ✴️ FIX #1 — fanzoneProviderCompat n'existe pas → fanZoneProvider
+    final c = await ref.read(fanZoneProvider.notifier).addComment(
           postId: widget.post.id,
           text: t,
         );
@@ -65,24 +82,28 @@ class _FanPostCardState extends ConsumerState<FanPostCard> {
   }
 
   Future<void> _delete() async {
+    // ✴️ FIX #3 — dialog traduit (plus de français en dur)
+    final l = _FL.of(context);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Supprimer ce post ?'),
-        content: const Text('Cette action est définitive.'),
+        title: Text(l.t('delete_confirm_title')),
+        content: Text(l.t('delete_confirm_body')),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Annuler')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.t('cancel')),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Supprimer',
-                style: TextStyle(color: _kRed)),
+            child: Text(l.t('confirm'),
+                style: const TextStyle(color: _kRed)),
           ),
         ],
       ),
     );
-    if (ok == true) {
+    if (ok == true && mounted) {
+      // ✴️ FIX #5 — guard mounted avant d'utiliser ref après un await
       await ref.read(fanZoneProvider.notifier).deletePost(widget.post.id);
     }
   }
@@ -143,7 +164,8 @@ class _FanPostCardState extends ConsumerState<FanPostCard> {
                       ),
                       Row(
                         children: [
-                          Text(_relative(p.createdAt),
+                          // ✴️ FIX #2 — temps relatif traduit (plus de FR en dur)
+                          Text(_relTime(l, p.createdAt),
                               style: const TextStyle(
                                   color: _kFaint, fontSize: 10)),
                           if (p.zoneIso != null && p.zoneIso!.isNotEmpty) ...[
@@ -384,7 +406,8 @@ class _FanPostCardState extends ConsumerState<FanPostCard> {
                                                 color: _kText)),
                                       ),
                                       const SizedBox(width: 6),
-                                      Text(_relative(c.createdAt),
+                                      // ✴️ FIX #2 — temps relatif traduit
+                                      Text(_relTime(l, c.createdAt),
                                           style: const TextStyle(
                                               fontSize: 9, color: _kFaint)),
                                     ],
@@ -436,9 +459,13 @@ class _FanPostCardState extends ConsumerState<FanPostCard> {
   }
 
   Future<void> _share(FanPost p) async {
-    // Partage natif via channel (best-effort, sans dépendance supplémentaire)
+    // Partage best-effort : texte + hashtags (sans dépendance supplémentaire)
     try {
-      await Clipboard.setData(ClipboardData(text: p.text));
+      final payload = [
+        p.text,
+        ...p.hashtags.map((h) => '#$h'),
+      ].join(' ').trim();
+      await Clipboard.setData(ClipboardData(text: payload));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(_FL.of(context).t('copied')),
@@ -447,12 +474,17 @@ class _FanPostCardState extends ConsumerState<FanPostCard> {
     } catch (_) {}
   }
 
-  static String _relative(DateTime d) {
+  // ✴️ FIX #2 — temps relatif multilingue (remplace l'ancien _relative FR en dur)
+  static String _relTime(_FL l, DateTime d) {
     final diff = DateTime.now().difference(d);
-    if (diff.inMinutes < 1) return 'maintenant';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} min';
-    if (diff.inHours < 24) return '${diff.inHours} h';
-    return '${diff.inDays} j';
+    if (diff.inMinutes < 1) return l.t('ago_now');
+    if (diff.inMinutes < 60) {
+      return l.t('ago_min', args: {'n': '${diff.inMinutes}'});
+    }
+    if (diff.inHours < 24) {
+      return l.t('ago_h', args: {'n': '${diff.inHours}'});
+    }
+    return l.t('ago_d', args: {'n': '${diff.inDays}'});
   }
 
   static String _fmt(int n) {
@@ -565,7 +597,11 @@ class _CommentInputState extends State<_CommentInput> {
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _send(),
               maxLength: 500,
-              buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+              buildCounter: (_,
+                      {required currentLength,
+                      required isFocused,
+                      maxLength}) =>
+                  null,
               decoration: InputDecoration(
                 hintText: _FL.of(context).t('add_comment_hint'),
                 hintStyle: const TextStyle(color: _kFaint, fontSize: 12),
@@ -592,7 +628,7 @@ class _CommentInputState extends State<_CommentInput> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🌍 TRADUCTIONS CARTES (partagées avec la page via _FL) — repli EN
+// 🌍 TRADUCTIONS CARTES (5 langues · repli EN)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _FL {
@@ -601,47 +637,93 @@ class _FL {
   static const _supported = {'en', 'fr', 'sw', 'pt', 'ar'};
   factory _FL.of(BuildContext c) {
     final loc = Localizations.localeOf(c);
-    return _FL._(_supported.contains(loc.languageCode) ? loc.languageCode : 'en');
+    return _FL._(
+        _supported.contains(loc.languageCode) ? loc.languageCode : 'en');
   }
   bool get isRtl => code == 'ar';
-  String t(String key) =>
-      _kFStrings[code]?[key] ?? _kFStrings['en']?[key] ?? key;
+
+  // ✴️ FIX #4 — support des args {n} (aligné sur la page)
+  String t(String key, {Map<String, String> args = const {}}) {
+    var v = _kFStrings[code]?[key] ?? _kFStrings['en']?[key] ?? key;
+    args.forEach((k, val) => v = v.replaceAll('{$k}', val));
+    return v;
+  }
 }
 
 const Map<String, Map<String, String>> _kFStrings = {
   'en': {
     'official_badge': 'OFFICIAL',
     'delete_post': 'Delete',
+    'delete_confirm_title': 'Delete this post?',
+    'delete_confirm_body': 'This action is permanent.',
+    'cancel': 'Cancel',
+    'confirm': 'Delete',
     'no_comments_yet': 'No comments yet. Be the first!',
     'add_comment_hint': 'Add a comment…',
     'copied': 'Copied to clipboard',
+    'ago_now': 'Just now',
+    'ago_min': '{n} min ago',
+    'ago_h': '{n} h ago',
+    'ago_d': '{n} d ago',
   },
   'fr': {
     'official_badge': 'OFFICIEL',
     'delete_post': 'Supprimer',
+    'delete_confirm_title': 'Supprimer ce post ?',
+    'delete_confirm_body': 'Cette action est définitive.',
+    'cancel': 'Annuler',
+    'confirm': 'Supprimer',
     'no_comments_yet': 'Aucun commentaire. Soyez le premier !',
     'add_comment_hint': 'Ajouter un commentaire…',
     'copied': 'Copié dans le presse-papiers',
+    'ago_now': 'À l\'instant',
+    'ago_min': 'Il y a {n} min',
+    'ago_h': 'Il y a {n} h',
+    'ago_d': 'Il y a {n} j',
   },
   'sw': {
     'official_badge': 'RASMI',
     'delete_post': 'Futa',
+    'delete_confirm_title': 'Futa chapisho hili?',
+    'delete_confirm_body': 'Kitendo hiki ni cha mwisho.',
+    'cancel': 'Ghairi',
+    'confirm': 'Futa',
     'no_comments_yet': 'Hakuna maoni bado. Kuwa wa kwanza!',
     'add_comment_hint': 'Ongeza maoni…',
     'copied': 'Imenakiliwa',
+    'ago_now': 'Sasa hivi',
+    'ago_min': 'Dakika {n} zilizopita',
+    'ago_h': 'Saa {n} zilizopita',
+    'ago_d': 'Siku {n} zilizopita',
   },
   'pt': {
     'official_badge': 'OFICIAL',
     'delete_post': 'Eliminar',
+    'delete_confirm_title': 'Eliminar esta publicação?',
+    'delete_confirm_body': 'Esta ação é permanente.',
+    'cancel': 'Cancelar',
+    'confirm': 'Eliminar',
     'no_comments_yet': 'Sem comentários. Seja o primeiro!',
     'add_comment_hint': 'Adicionar comentário…',
     'copied': 'Copiado',
+    'ago_now': 'Agora mesmo',
+    'ago_min': 'Há {n} min',
+    'ago_h': 'Há {n} h',
+    'ago_d': 'Há {n} d',
   },
   'ar': {
     'official_badge': 'رسمي',
     'delete_post': 'حذف',
+    'delete_confirm_title': 'حذف هذا المنشور؟',
+    'delete_confirm_body': 'هذا الإجراء نهائي.',
+    'cancel': 'إلغاء',
+    'confirm': 'حذف',
     'no_comments_yet': 'لا توجد تعليقات بعد. كن الأول!',
-    'add_comment_hint': 'أضف تعليقاً…',
+    'add_comment_hint': 'أضف تعليقا…',
     'copied': 'تم النسخ',
+    'ago_now': 'الآن',
+    'ago_min': 'منذ {n} دقيقة',
+    'ago_h': 'منذ {n} ساعة',
+    'ago_d': 'منذ {n} يوم',
   },
 };
