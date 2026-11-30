@@ -9,7 +9,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
-
+import '../widgets/team_flag_chip.dart' show QualificationStatus;
 import '../models/afcon_models.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
