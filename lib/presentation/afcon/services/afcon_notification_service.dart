@@ -1,19 +1,7 @@
-// ═══════════════════════════════════════════════════════════════════════════
-// 📁 ROUTE : lib/presentation/afcon/services/afcon_notification_service.dart
-// ═══════════════════════════════════════════════════════════════════════════
-// 🔔 NOTIFICATIONS CAN 2027 — hybride FCM + locales
-// ─ Rappels pré-match planifiés (zonedSchedule, exact → inexact en fallback)
-// ─ Topics FCM synchronisés avec les favoris (match_{id} / team_{id})
-// ─ Alertes live : buts, cartons rouges, VAR, MT / FT / prolongations / TAB
-// ─ Filtres : AfconNotifPrefs + heures silencieuses + déduplication (600 ids)
-// ─ Deep links : payload 'match:{id}' → /afcon/match/{id} (router injectable)
-// ─ IDs stables FNV-1a (survivent aux redémarrages / mises à jour OTA)
-// ─ Web : no-op propre (l'export .ics prend le relais côté calendrier)
-// ─ Prérequis pubspec : timezone (déjà présent dans pubspec.lock via FLN)
-// ═══════════════════════════════════════════════════════════════════════════
-
+// 🔔 NOTIFICATIONS CAN 2027 — hybride FCM + locales (FLN 18 compatible).
 import 'dart:async';
 import 'dart:developer' as dev;
+import 'dart:ui' show Color; // ✅ FIX CI : Color n'est pas dans foundation.
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -33,31 +21,35 @@ class AfconNotificationService {
 
   final Ref _ref;
 
-  // ─── Canaux Android ───
   static const String _channelReminders = 'afcon_reminders';
   static const String _channelLive = 'afcon_live';
 
-  static const AndroidNotificationDetails _androidReminders =
+  // ✅ FIX CI : AndroidNotificationDetails n'a pas copyWith en FLN 18 →
+  // fabriques dédiées avec styleInformation.
+  static AndroidNotificationDetails _reminderAndroid(String body) =>
       AndroidNotificationDetails(
-    _channelReminders,
-    'Rappels de match',
-    channelDescription: 'Rappels avant le coup d\'envoi des matchs suivis',
-    importance: Importance.high,
-    priority: Priority.high,
-    category: AndroidNotificationCategory.reminder,
-    color: Color(0xFFFFB800),
-  );
+        _channelReminders,
+        'Rappels de match',
+        channelDescription:
+            'Rappels avant le coup d\'envoi des matchs suivis',
+        importance: Importance.high,
+        priority: Priority.high,
+        category: AndroidNotificationCategory.reminder,
+        color: const Color(0xFFFFB800),
+        styleInformation: BigTextStyleInformation(body),
+      );
 
-  static const AndroidNotificationDetails _androidLive =
+  static AndroidNotificationDetails _liveAndroid(String body) =>
       AndroidNotificationDetails(
-    _channelLive,
-    'Événements en direct',
-    channelDescription: 'Buts, cartons rouges et décisions VAR',
-    importance: Importance.max,
-    priority: Priority.high,
-    category: AndroidNotificationCategory.event,
-    color: Color(0xFFE30613),
-  );
+        _channelLive,
+        'Événements en direct',
+        channelDescription: 'Buts, cartons rouges et décisions VAR',
+        importance: Importance.max,
+        priority: Priority.high,
+        category: AndroidNotificationCategory.event,
+        color: const Color(0xFFE30613),
+        styleInformation: BigTextStyleInformation(body),
+      );
 
   static const DarwinNotificationDetails _iosDetails =
       DarwinNotificationDetails(
@@ -74,13 +66,8 @@ class AfconNotificationService {
   bool _exactAlarms = true;
   String? fcmToken;
 
-  /// IDs planifiés → date de tir (pour diffing annulation / replanification).
   final Map<int, DateTime> _scheduled = {};
-
-  /// Topics FCM actuellement souscrits.
   final Set<String> _topics = {};
-
-  /// Déduplication des événements live (cap 600, FIFO).
   final Set<String> _seenEvents = {};
   final List<String> _seenQueue = [];
 
@@ -88,12 +75,9 @@ class AfconNotificationService {
   StreamSubscription<RemoteMessage>? _fcmSub;
   StreamSubscription<RemoteMessage>? _fcmOpenSub;
 
-  // ─── Navigation (router injecté par afcon_routes / app_router) ───
-
-  /// Branchée par l'app hôte : `AfconNotificationService.navigate = (loc) => router.go(loc);`
+  /// Branchée par l'app hôte : `(loc) => router.go(loc)`.
   static void Function(String location)? navigate;
 
-  /// Route en attente (cold start) — consommée par le hub au 1ᵉʳ frame.
   static String? _pendingRoute;
   static String? consumePendingRoute() {
     final r = _pendingRoute;
@@ -102,10 +86,6 @@ class AfconNotificationService {
   }
 
   static String routeForMatch(String matchId) => '/afcon/match/$matchId';
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // 🚀 INIT (idempotente — appelée par AfconScope.bootstrap / le hub)
-  // ═══════════════════════════════════════════════════════════════════════
 
   Future<void> init() async {
     if (_ready || kIsWeb) return;
@@ -122,18 +102,19 @@ class AfconNotificationService {
             _handlePayload(response.payload),
       );
 
-      final android = _plugin
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
       await android?.requestNotificationsPermission();
       _exactAlarms = await android?.canScheduleExactNotifications() ?? true;
-      await android?.createNotificationChannel(const AndroidNotificationChannel(
+      await android?.createNotificationChannel(
+          const AndroidNotificationChannel(
         _channelReminders,
         'Rappels de match',
         description: 'Rappels avant le coup d\'envoi des matchs suivis',
         importance: Importance.high,
       ));
-      await android?.createNotificationChannel(const AndroidNotificationChannel(
+      await android?.createNotificationChannel(
+          const AndroidNotificationChannel(
         _channelLive,
         'Événements en direct',
         description: 'Buts, cartons rouges et décisions VAR',
@@ -146,7 +127,6 @@ class AfconNotificationService {
 
       await _initFcm();
 
-      // Source unique : toute mutation des favoris resynchronise tout.
       _favSub = _ref.listen<AfconFavoritesState>(
         afconFavoritesProvider,
         (_, next) => unawaited(_syncAll(next)),
@@ -158,7 +138,6 @@ class AfconNotificationService {
   }
 
   Future<void> _initFcm() async {
-    // Le host initialise Firebase ; on ne touche à rien s'il n'est pas prêt.
     if (Firebase.apps.isEmpty) return;
     try {
       final messaging = FirebaseMessaging.instance;
@@ -166,10 +145,8 @@ class AfconNotificationService {
       fcmToken = await messaging.getToken();
       dev.log('token: ${fcmToken ?? 'indisponible'}', name: 'afcon.notif');
 
-      // Foreground : on affiche nous-mêmes (filtres prefs + heures silencieuses).
       _fcmSub = FirebaseMessaging.onMessage.listen(_onFcmMessage);
-      _fcmOpenSub =
-          FirebaseMessaging.onMessageOpenedApp.listen(_onFcmOpened);
+      _fcmOpenSub = FirebaseMessaging.onMessageOpenedApp.listen(_onFcmOpened);
 
       final initial = await messaging.getInitialMessage();
       if (initial != null) _onFcmOpened(initial);
@@ -184,7 +161,6 @@ class AfconNotificationService {
     unawaited(_fcmOpenSub?.cancel());
   }
 
-  /// Forçage (resume app, changement de fuseau, retour paramètres).
   Future<void> resync() async {
     if (!_ready || kIsWeb) return;
     await _syncAll(_ref.read(afconFavoritesProvider));
@@ -194,10 +170,6 @@ class AfconNotificationService {
     await _syncTopics(fav);
     await _rescheduleReminders(fav);
   }
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // 📡 TOPICS FCM (diffing abonner / désabonner)
-  // ═══════════════════════════════════════════════════════════════════════
 
   static String _topicSafe(String raw) =>
       raw.replaceAll(RegExp(r'[^a-zA-Z0-9\-_.~%]'), '_');
@@ -225,11 +197,7 @@ class AfconNotificationService {
     }
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // ⏰ RAPPELS PRÉ-MATCH (planifiés en UTC → justes dans tous les fuseaux)
-  // ═══════════════════════════════════════════════════════════════════════
-
-  /// FNV-1a 32 bits : ID stable entre runs, unlike String.hashCode.
+  /// FNV-1a 32 bits : ID stable entre runs.
   static int _stableId(String key) {
     var hash = 0x811c9dc5;
     for (final byte in key.codeUnits) {
@@ -286,7 +254,6 @@ class AfconNotificationService {
           final id = _stableId('$matchId:$offset');
           desired[id] = fireUtc;
 
-          // Déjà planifié à la même date → on ne touche à rien.
           if (_scheduled[id] == fireUtc) continue;
           await _plugin.cancel(id);
 
@@ -301,9 +268,7 @@ class AfconNotificationService {
             tz.TZDateTime.fromMillisecondsSinceEpoch(
                 tz.UTC, fireUtc.millisecondsSinceEpoch),
             NotificationDetails(
-              android: _androidReminders.copyWith(
-                styleInformation: BigTextStyleInformation(body),
-              ),
+              android: _reminderAndroid(body),
               iOS: _iosDetails,
             ),
             androidScheduleMode: _exactAlarms
@@ -316,7 +281,6 @@ class AfconNotificationService {
         }
       }
 
-      // Annule tout ce qui n'est plus désiré (unfollow, offset retiré, passé).
       for (final id in _scheduled.keys.toList()) {
         if (!desired.containsKey(id)) {
           await _plugin.cancel(id);
@@ -328,10 +292,6 @@ class AfconNotificationService {
       dev.log('reschedule: $e', name: 'afcon.notif');
     }
   }
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // ⚡ ALERTES LIVE (appelées par le provider matchs à chaque nouvel événement)
-  // ═══════════════════════════════════════════════════════════════════════
 
   bool _concernsUser(AfconFavoritesState fav, AfconMatch match) =>
       fav.isFollowed(match.id) || fav.involvesFavoriteTeam(match);
@@ -376,19 +336,16 @@ class AfconNotificationService {
                 : 'BUT';
         title = '$icon $verb ! ${event.playerName ?? ''} '
             "${event.minute}'${event.addedTime != null ? '+${event.addedTime}' : ''}";
-        break;
       case MatchEventType.redCard:
       case MatchEventType.secondYellow:
         if (!prefs.redCards) return;
         title = '🟥 Carton rouge — ${event.playerName ?? ''} ${event.minute}\'';
-        break;
       case MatchEventType.varDecision:
         if (!prefs.varDecisions) return;
         title = '📺 Décision VAR ${event.minute}\''
             '${event.varDecision != null ? ' : ${event.varDecision}' : ''}';
-        break;
       default:
-        return; // substitutions, blessures, VAR check : trop bruité
+        return;
     }
 
     final state = _ref.read(afconNotifierProvider);
@@ -445,29 +402,21 @@ class AfconNotificationService {
       title,
       body,
       NotificationDetails(
-        android: _androidLive.copyWith(
-          styleInformation: BigTextStyleInformation(body),
-        ),
+        android: _liveAndroid(body),
         iOS: _iosDetails,
       ),
       payload: 'match:$matchId',
     );
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // 📨 FCM FOREGROUND + DEEP LINKS
-  // ═══════════════════════════════════════════════════════════════════════
-
   void _onFcmMessage(RemoteMessage message) {
     final data = message.data;
     final matchId = data['matchId'] as String?;
 
-    // 1) Refresh immédiat du live (push → pull, quasi temps réel).
     if (data['type'] != null) {
       unawaited(_ref.read(afconNotifierProvider.notifier).refreshMatches());
     }
 
-    // 2) Affichage local filtré (le foreground FCM n'affiche rien par défaut).
     final title = message.notification?.title ?? data['title'] as String?;
     final body = message.notification?.body ?? data['body'] as String?;
     if (title == null || matchId == null) return;
@@ -478,9 +427,8 @@ class AfconNotificationService {
         .matches
         .where((m) => m.id == matchId)
         .firstOrNull;
-    final concerned = match != null
-        ? _concernsUser(fav, match)
-        : fav.isFollowed(matchId);
+    final concerned =
+        match != null ? _concernsUser(fav, match) : fav.isFollowed(matchId);
     if (!concerned) return;
     if (fav.quietHours.covers(DateTime.now())) return;
     if (!_dedupe('fcm:${message.messageId}')) return;
@@ -500,14 +448,10 @@ class AfconNotificationService {
     if (navigate != null) {
       navigate!(location);
     } else {
-      _pendingRoute = location; // cold start : le hub consommera.
+      _pendingRoute = location;
     }
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 🧭 PROVIDER
-// ═══════════════════════════════════════════════════════════════════════════
 
 final afconNotificationServiceProvider =
     Provider<AfconNotificationService>((ref) {
