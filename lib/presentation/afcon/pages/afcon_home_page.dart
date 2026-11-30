@@ -13,7 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart' hide TextDirection;
-
+import 'fanzone/fan_zone_page.dart'; // ✅ Fan Zone CAN 2027
 import '../core/afcon_hero_settings.dart';
 import '../core/afcon_hub_theme.dart';
 import '../models/afcon_models.dart';
@@ -342,7 +342,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
   void _openSchedule({String? teamId}) => _push(MatchSchedulePage(initialTeamId: teamId));
   void _openMatches() => _push(const AfconMatchesPage());
   void _openNews(AfconNews news) => _push(AfconNewsDetailPage(news: news));
-
+void _openFanZone(int tab) => _push(FanZonePage(initialTab: tab));
   void _comingSoon(String name, _L l) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.t('soon', args: {'name': name}))));
   }
@@ -491,7 +491,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
 ),
                             
                             const SizedBox(height: 14),
-                            _FanZoneBanner(onPronostics: () => _showPredictionSheet(state, l), comingSoon: (s) => _comingSoon(s, l), l: l),
+                            _FanZoneBanner(onOpen: _openFanZone, l: l),
                             const SizedBox(height: 130), 
                           ],
                         ),
@@ -875,16 +875,18 @@ class _ServiceItem extends StatelessWidget {
 }
 
 class _FanZoneBanner extends StatelessWidget {
-  final VoidCallback onPronostics;
-  final void Function(String) comingSoon;
+  final void Function(int tab) onOpen;
   final _L l;
-  const _FanZoneBanner({required this.onPronostics, required this.comingSoon, required this.l});
+  const _FanZoneBanner({required this.onOpen, required this.l});
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       borderRadius: BorderRadius.circular(24),
-      onTap: () => comingSoon(l.t('fan_title')),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onOpen(0); // Accueil (feed)
+      },
       child: _Glass(
         radius: 24,
         border: _kGreen.withOpacity(0.30),
@@ -920,9 +922,12 @@ class _FanZoneBanner extends StatelessWidget {
             Wrap(
               spacing: 6, runSpacing: 6,
               children: [
-                _FanChip(icon: Icons.emoji_events_rounded, label: l.t('fan_predictions'), onTap: onPronostics),
-                _FanChip(icon: Icons.photo_camera_rounded, label: l.t('fan_photos'), onTap: () => comingSoon(l.t('fan_photos'))),
-                _FanChip(icon: Icons.chat_bubble_rounded, label: l.t('fan_chat'), onTap: () => comingSoon(l.t('fan_chat'))),
+                // ✅ Pronostics → onglet 2
+                _FanChip(icon: Icons.emoji_events_rounded, label: l.t('fan_predictions'), onTap: () { HapticFeedback.selectionClick(); onOpen(2); }),
+                // ✅ Photos → feed (onglet 0)
+                _FanChip(icon: Icons.photo_camera_rounded, label: l.t('fan_photos'), onTap: () { HapticFeedback.selectionClick(); onOpen(0); }),
+                // ✅ Chat → feed/commentaires (onglet 0)
+                _FanChip(icon: Icons.chat_bubble_rounded, label: l.t('fan_chat'), onTap: () { HapticFeedback.selectionClick(); onOpen(0); }),
               ],
             ),
           ],
