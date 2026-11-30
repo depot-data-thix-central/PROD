@@ -1,10 +1,12 @@
-// lib/presentation/afcon/pages/afcon_home_page.dart
-// HUB CAN 2027 THIX HUB PAMOJA - Design institutionnel 【entity-CAF¦canonical_name=CAF】 / AFCON 2027
-// Header navy + SOS - Hero institutionnel - Pays hotes - Alerte
-// Match du jour - Services Essentiels 12 tuiles - Formalites Regles Visa Douane
-// Fan Zone - Traducteur - Footer institutionnel
-// Icones Material uniquement, zero sticker emoji
-// Zero Timer local : le notifier gere deja la loop live 15s
+// ═══════════════════════════════════════════════════════════════════════════
+// 📁 lib/presentation/afcon/pages/afcon_home_page.dart
+// 🏠 HUB CAN 2027 « THIX HUB — PAMOJA » — Premium Institutionnel GLASS
+// ─ Verre dépoli (BackdropFilter) · Or / Rouge / Navy · Typo compacte
+// ─ Chaque élément dans un panneau glass · Zéro chevauchement
+// ─ Tuiles sans blur (perf) · Zéro Timer local (loop live du notifier)
+// ═══════════════════════════════════════════════════════════════════════════
+
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,24 +24,26 @@ import 'matches/match_schedule_page.dart';
 import 'news/afcon_news_detail_page.dart';
 import 'stadiums/stadium_map_page.dart';
 
-// Charte institutionnelle locale, compatible avec AfconHub existant
-const _kNavy = Color(0xFF071530);
-const _kNavy2 = Color(0xFF0A2342);
-const _kGreen = Color(0xFF0A5C3F);
-const _kGreenDark = Color(0xFF063E2B);
-const _kGreenSoft = Color(0xFFE6F2EC);
+// ─── Palette institutionnelle glass ───
+const _kNavy = Color(0xFF0A1F44);
+const _kNavyDeep = Color(0xFF060D1F);
+const _kNavyPanel = Color(0xF20A1428);
 const _kGold = Color(0xFFF2B705);
-const _kGoldDeep = Color(0xFFB77900);
-const _kGoldSoft = Color(0xFFFFF3C4);
-const _kBg = Color(0xFFF2F4F7);
-const _kLine = Color(0xFFE4E7EC);
-const _kText = Color(0xFF101828);
-const _kMuted = Color(0xFF667085);
+const _kGoldSoft = Color(0xFFFFD75E);
+const _kSos = Color(0xFFFF2D4D);
+const _kLive = Color(0xFFE5484D);
+const _kGreen = Color(0xFF0A5C3F);
+const _kGlass = Color(0x12FFFFFF); // verre 7%
+const _kGlassBorder = Color(0x24FFFFFF); // bordure 14%
+const _kText = Color(0xFFF5F7FA);
+const _kMuted = Color(0x99FFFFFF); // 60%
+const _kFaint = Color(0x61FFFFFF); // 38%
 
-// Types de guides formalites
 enum _GuideType { rules, visa, customs }
 
-// PAGE
+// ═══════════════════════════════════════════════════════════════════════════
+// 🏠 PAGE
+// ═══════════════════════════════════════════════════════════════════════════
 
 class AfconHomePage extends ConsumerStatefulWidget {
   const AfconHomePage({
@@ -91,7 +95,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     }
   }
 
-  // Navigation helpers
+  // ─── Navigation ───
 
   void _push(Widget page) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => page));
@@ -103,7 +107,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
 
   void _comingSoon(String name) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$name - bientot disponible')),
+      SnackBar(content: Text('$name — bientôt disponible')),
     );
   }
 
@@ -121,7 +125,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     if (cb != null) {
       cb();
     } else {
-      _comingSoon('Centre Medical & Urgences');
+      _comingSoon('Centre Médical & Urgences');
     }
   }
 
@@ -152,7 +156,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     );
   }
 
-  // Match du jour : live > a venir aujourd hui > joue aujourd hui > prochain
+  // ─── Match du jour : live > à venir auj. > joué auj. > prochain ───
 
   AfconMatch? _pickMatchOfDay(AfconState state) {
     final now = DateTime.now();
@@ -169,7 +173,9 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     return null;
   }
 
+  // ═════════════════════════════════════════════════════════════════════
   // BUILD
+  // ═════════════════════════════════════════════════════════════════════
 
   @override
   Widget build(BuildContext context) {
@@ -181,109 +187,118 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
-        systemNavigationBarColor: Colors.white,
-        systemNavigationBarIconBrightness: Brightness.dark,
+        systemNavigationBarColor: _kNavyDeep,
+        systemNavigationBarIconBrightness: Brightness.light,
       ),
       child: Scaffold(
-        backgroundColor: _kBg,
-        body: RefreshIndicator(
-          color: _kGoldDeep,
-          onRefresh: () =>
-              ref.read(afconNotifierProvider.notifier).refreshMatches(),
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              _buildAppBar(unread),
-              SliverToBoxAdapter(child: _HeroSection(state: state)),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (state.errorMessage != null) ...[
-                        _ErrorBanner(
-                          message: state.errorMessage!,
-                          onDismiss: () => ref
-                              .read(afconNotifierProvider.notifier)
-                              .clearError(),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      _AlertBanner(
-                        news: breaking.isNotEmpty ? breaking.first : null,
-                        onTap: () => breaking.isNotEmpty
-                            ? _openNews(breaking.first)
-                            : _showAboutSheet(state),
+        backgroundColor: _kNavyDeep,
+        body: Stack(
+          children: [
+            const Positioned.fill(child: _PageBackground()),
+            RefreshIndicator(
+              color: _kGold,
+              backgroundColor: _kNavy,
+              onRefresh: () =>
+                  ref.read(afconNotifierProvider.notifier).refreshMatches(),
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  _buildAppBar(unread),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _HeroSection(state: state),
+                          const SizedBox(height: 12),
+                          if (state.errorMessage != null) ...[
+                            _ErrorBanner(
+                              message: state.errorMessage!,
+                              onDismiss: () => ref
+                                  .read(afconNotifierProvider.notifier)
+                                  .clearError(),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          _AlertBanner(
+                            news: breaking.isNotEmpty ? breaking.first : null,
+                            onTap: () => breaking.isNotEmpty
+                                ? _openNews(breaking.first)
+                                : _showAboutSheet(state),
+                          ),
+                          const SizedBox(height: 16),
+                          _SectionHeader(
+                            title: 'Match du Jour',
+                            subtitle: 'Compétition officielle CAF',
+                            actionLabel: 'Calendrier',
+                            onAction: _openSchedule,
+                          ),
+                          const SizedBox(height: 8),
+                          _MatchOfDayCard(
+                            state: state,
+                            match: match,
+                            livePulse: _livePulse,
+                            onOpen: _openMatch,
+                            onOpenSchedule: _openSchedule,
+                          ),
+                          const SizedBox(height: 16),
+                          _ServicesGrid(
+                            onMatchs: _openSchedule,
+                            onNavette: () => _push(const StadiumMapPage()),
+                            onMedical: _openMedical,
+                            onAlertInfo: _showNewsSheet,
+                            onRules: () => _showGuide(_GuideType.rules),
+                            onVisa: () => _showGuide(_GuideType.visa),
+                            onCustoms: () => _showGuide(_GuideType.customs),
+                            onTickets: () =>
+                                _comingSoon('Billetterie Officielle'),
+                            comingSoon: _comingSoon,
+                          ),
+                          const SizedBox(height: 12),
+                          _FormalitiesSection(
+                            onRules: () => _showGuide(_GuideType.rules),
+                            onVisa: () => _showGuide(_GuideType.visa),
+                            onCustoms: () => _showGuide(_GuideType.customs),
+                          ),
+                          const SizedBox(height: 12),
+                          _FanZoneBanner(
+                            onPronostics: () => _showPredictionSheet(state),
+                            comingSoon: _comingSoon,
+                          ),
+                          const SizedBox(height: 12),
+                          _TranslatorBar(onTap: _openTranslator),
+                          const SizedBox(height: 12),
+                          const _InstitutionalFooter(),
+                          const SizedBox(height: 110),
+                        ],
                       ),
-                      const SizedBox(height: 20),
-                      _SectionHeader(
-                        title: 'Match du Jour',
-                        subtitle: 'Competition officielle CAF',
-                        actionLabel: 'Calendrier',
-                        onAction: _openSchedule,
-                      ),
-                      const SizedBox(height: 12),
-                      _MatchOfDayCard(
-                        state: state,
-                        match: match,
-                        livePulse: _livePulse,
-                        onOpen: _openMatch,
-                        onOpenSchedule: _openSchedule,
-                      ),
-                      const SizedBox(height: 20),
-                      _ServicesGrid(
-                        onMatchs: _openSchedule,
-                        onNavette: () => _push(const StadiumMapPage()),
-                        onMedical: _openMedical,
-                        onAlertInfo: _showNewsSheet,
-                        onRules: () => _showGuide(_GuideType.rules),
-                        onVisa: () => _showGuide(_GuideType.visa),
-                        onCustoms: () => _showGuide(_GuideType.customs),
-                        onTickets: () =>
-                            _comingSoon('Billetterie Officielle'),
-                        comingSoon: _comingSoon,
-                      ),
-                      const SizedBox(height: 16),
-                      _FormalitiesSection(
-                        onRules: () => _showGuide(_GuideType.rules),
-                        onVisa: () => _showGuide(_GuideType.visa),
-                        onCustoms: () => _showGuide(_GuideType.customs),
-                      ),
-                      const SizedBox(height: 16),
-                      _FanZoneBanner(
-                        onPronostics: () => _showPredictionSheet(state),
-                        comingSoon: _comingSoon,
-                      ),
-                      const SizedBox(height: 16),
-                      _TranslatorBar(onTap: _openTranslator),
-                      const SizedBox(height: 16),
-                      const _InstitutionalFooter(),
-                      const SizedBox(height: 110),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  // HEADER NAVY INSTITUTIONNEL
+  // ═════════════════════════════════════════════════════════════════════
+  // 🎨 HEADER NAVY GLASS
+  // ═════════════════════════════════════════════════════════════════════
 
   SliverAppBar _buildAppBar(int unread) {
     return SliverAppBar(
       pinned: true,
       elevation: 0,
-      toolbarHeight: 64,
-      backgroundColor: _kNavy,
+      toolbarHeight: 56,
+      backgroundColor: const Color(0xE6081226),
       surfaceTintColor: Colors.transparent,
       automaticallyImplyLeading: false,
       titleSpacing: 0,
       leading: IconButton(
-        icon: const Icon(Icons.menu, color: Colors.white, size: 24),
+        icon: const Icon(Icons.menu, color: _kText, size: 21),
         onPressed: () {
           final scaffold = Scaffold.of(context);
           if (scaffold.hasDrawer) {
@@ -296,25 +311,26 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
       title: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 30,
+            height: 30,
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(9),
+              color: _kGlass,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: _kGlassBorder),
             ),
             child: const Center(
               child: Text(
                 'CAF',
                 style: TextStyle(
-                  color: _kGreen,
+                  color: _kGold,
                   fontWeight: FontWeight.w900,
-                  fontSize: 13,
+                  fontSize: 9.5,
                   letterSpacing: 0.5,
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 9),
+          const SizedBox(width: 8),
           const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -322,9 +338,9 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
               Text(
                 'THIX HUB',
                 style: TextStyle(
-                  color: Colors.white,
+                  color: _kText,
                   fontWeight: FontWeight.w900,
-                  fontSize: 16,
+                  fontSize: 13.5,
                   letterSpacing: 0.5,
                 ),
               ),
@@ -333,7 +349,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                 style: TextStyle(
                   color: _kGold,
                   fontWeight: FontWeight.w700,
-                  fontSize: 8.5,
+                  fontSize: 7.5,
                   letterSpacing: 1.1,
                 ),
               ),
@@ -343,45 +359,45 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
       ),
       actions: [
         IconButton(
-          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
           padding: EdgeInsets.zero,
-          icon: const Icon(Icons.search, color: Colors.white, size: 23),
+          icon: const Icon(Icons.search, color: _kText, size: 20),
           onPressed: _showSearch,
         ),
         Badge(
           isLabelVisible: unread > 0,
           label: Text('${unread > 99 ? '99+' : unread}'),
-          backgroundColor: AfconHub.sosRed,
+          backgroundColor: _kSos,
           child: IconButton(
-            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             padding: EdgeInsets.zero,
             icon: const Icon(
               Icons.notifications_none_rounded,
-              color: Colors.white,
-              size: 23,
+              color: _kText,
+              size: 20,
             ),
             onPressed: _showNewsSheet,
           ),
         ),
         const SizedBox(width: 6),
         Material(
-          color: AfconHub.sosRed,
-          borderRadius: BorderRadius.circular(22),
+          color: _kSos,
+          borderRadius: BorderRadius.circular(20),
           child: InkWell(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(20),
             onTap: _openSos,
             child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Row(
                 children: [
-                  Icon(Icons.error_outline, color: Colors.white, size: 15),
-                  SizedBox(width: 4),
+                  Icon(Icons.error_outline, color: Colors.white, size: 13),
+                  SizedBox(width: 3),
                   Text(
                     'SOS',
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
-                      fontSize: 12.5,
+                      fontSize: 11,
                     ),
                   ),
                 ],
@@ -389,24 +405,22 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
             ),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
       ],
     );
   }
 
-  // SHEET ALERT INFO / ACTUALITES
+  // ═════════════════════════════════════════════════════════════════════
+  // 📰 SHEET NEWS (glass sombre)
+  // ═════════════════════════════════════════════════════════════════════
 
   void _showNewsSheet() {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => Container(
-        height: MediaQuery.of(context).size.height * 0.7,
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
+      builder: (sheetContext) => _SheetShell(
+        heightFactor: 0.7,
         child: Consumer(
           builder: (context, ref, _) {
             final news = ref.watch(afconVisibleNewsProvider);
@@ -414,16 +428,16 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
               children: [
                 const _SheetHandle(),
                 const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  padding: EdgeInsets.fromLTRB(18, 4, 18, 10),
                   child: Row(
                     children: [
-                      Icon(Icons.campaign, color: _kGoldDeep),
+                      Icon(Icons.campaign, color: _kGold, size: 18),
                       SizedBox(width: 8),
                       Text(
-                        'Alert Info & Actualites',
+                        'Alert Info & Actualités',
                         style: TextStyle(
                           color: _kText,
-                          fontSize: 17,
+                          fontSize: 14,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -434,15 +448,15 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                   child: news.isEmpty
                       ? const Center(
                           child: Text(
-                            'Aucune actualite publiee pour le moment',
-                            style: TextStyle(color: _kMuted),
+                            'Aucune actualité publiée pour le moment',
+                            style: TextStyle(color: _kMuted, fontSize: 12),
                           ),
                         )
                       : ListView.separated(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           itemCount: news.length,
                           separatorBuilder: (_, __) =>
-                              const Divider(color: _kLine),
+                              const Divider(color: _kGlassBorder, height: 1),
                           itemBuilder: (_, i) {
                             final n = news[i];
                             return ListTile(
@@ -451,9 +465,8 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                                 n.isBreakingNews
                                     ? Icons.flash_on
                                     : Icons.article_outlined,
-                                color: n.isBreakingNews
-                                    ? AfconHub.liveRed
-                                    : _kGoldDeep,
+                                color: n.isBreakingNews ? _kLive : _kGold,
+                                size: 20,
                               ),
                               title: Text(
                                 n.sanitizedTitle,
@@ -461,16 +474,16 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: _kText,
-                                  fontSize: 13.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                               subtitle: Text(
-                                '${_relativeTime(n.publishedAt)} - '
+                                '${_relativeTime(n.publishedAt)} · '
                                 '${n.readingTimeMinutes} min de lecture',
                                 style: const TextStyle(
-                                  color: Color(0xFF98A2B3),
-                                  fontSize: 11,
+                                  color: _kFaint,
+                                  fontSize: 10,
                                 ),
                               ),
                               onTap: () {
@@ -489,103 +502,97 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     );
   }
 
-  // SHEET EN SAVOIR PLUS
+  // ═════════════════════════════════════════════════════════════════════
+  // ℹ️ SHEET « EN SAVOIR PLUS »
+  // ═════════════════════════════════════════════════════════════════════
 
   void _showAboutSheet(AfconState state) {
     final teams =
         state.teamsById.isEmpty ? '24' : '${state.teamsById.length}';
-    final stadiums = state.stadiumsById.isEmpty
-        ? '9'
-        : '${state.stadiumsById.length}';
+    final stadiums =
+        state.stadiumsById.isEmpty ? '9' : '${state.stadiumsById.length}';
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
+      builder: (sheetContext) => _SheetShell(
         child: SafeArea(
           top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const _SheetHandle(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _SheetHandle(),
+                const Text(
+                  '${AfconTournament.edition} — ${AfconTournament.slogan}',
+                  style: TextStyle(
+                    color: _kText,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  AfconTournament.tagline,
+                  style: TextStyle(
+                    color: _kGold,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
                   children: [
-                    Text(
-                      '${AfconTournament.edition} - ${AfconTournament.slogan}',
-                      style: const TextStyle(
-                        color: _kText,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      AfconTournament.tagline,
-                      style: TextStyle(
-                        color: _kGoldDeep,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        _AboutStat(value: teams, label: 'Equipes'),
-                        _AboutStat(value: '3', label: 'Pays hotes'),
-                        _AboutStat(value: stadiums, label: 'Stades'),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Kenya  -  Tanzanie  -  Ouganda\n'
-                      '19 juin - 18 juillet 2027\n'
-                      'Pamoja signifie Ensemble en swahili.',
-                      style: TextStyle(
-                        color: _kMuted,
-                        fontSize: 13,
-                        height: 1.6,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _kGold,
-                          foregroundColor: _kNavy,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        onPressed: () {
-                          Navigator.of(sheetContext).pop();
-                          _openSchedule();
-                        },
-                        icon: const Icon(Icons.calendar_month, size: 18),
-                        label: const Text(
-                          'Voir le calendrier complet',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ),
+                    _AboutStat(value: teams, label: 'Équipes'),
+                    _AboutStat(value: '3', label: 'Pays hôtes'),
+                    _AboutStat(value: stadiums, label: 'Stades'),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Kenya · Tanzanie · Ouganda\n'
+                  '19 juin – 18 juillet 2027\n'
+                  '« Pamoja » signifie « Ensemble » en swahili.',
+                  style: TextStyle(color: _kMuted, fontSize: 11, height: 1.6),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _kGold,
+                      foregroundColor: _kNavyDeep,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      _openSchedule();
+                    },
+                    icon: const Icon(Icons.calendar_month, size: 16),
+                    label: const Text(
+                      'Voir le calendrier complet',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  // SHEET PRONOSTIC REEL
+  // ═════════════════════════════════════════════════════════════════════
+  // 🎯 SHEET PRONOSTIC (réel)
+  // ═════════════════════════════════════════════════════════════════════
 
   void _showPredictionSheet(AfconState state) {
     AfconMatch? match;
@@ -620,8 +627,187 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     );
   }
 }
+// ═══════════════════════════════════════════════════════════════════════════
+// 🌌 FOND NAVY + HALOS (or / rouge / vert)
+// ═══════════════════════════════════════════════════════════════════════════
 
-// HERO + PAYS HOTES INSTITUTIONNEL
+class _PageBackground extends StatelessWidget {
+  const _PageBackground();
+
+  Widget _glow(double size, Color c) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(colors: [c, c.withOpacity(0)]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF081226), _kNavy, _kNavyDeep],
+                  stops: [0.0, 0.45, 1.0],
+                ),
+              ),
+            ),
+          ),
+          Positioned(top: -70, right: -60, child: _glow(240, _kGold.withOpacity(0.14))),
+          Positioned(top: 300, left: -90, child: _glow(220, _kSos.withOpacity(0.09))),
+          Positioned(bottom: -50, right: -40, child: _glow(200, _kGreen.withOpacity(0.14))),
+        ],
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🧊 VERRE DÉPOLI — panneau réutilisable (blur désactivable pour perf)
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _Glass extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final double blur;
+  final Color tint;
+  final Color border;
+  final Gradient? gradient;
+
+  const _Glass({
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+    this.radius = 18,
+    this.blur = 18,
+    this.tint = _kGlass,
+    this.border = _kGlassBorder,
+    this.gradient,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(radius);
+    final panel = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: gradient == null ? tint : null,
+        gradient: gradient,
+        borderRadius: r,
+        border: Border.all(color: border),
+      ),
+      child: child,
+    );
+    if (blur <= 0) return panel; // tuiles : glass sans blur (léger)
+    return ClipRRect(
+      borderRadius: r,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: panel,
+      ),
+    );
+  }
+}
+
+/// Coque glass sombre des bottom sheets.
+class _SheetShell extends StatelessWidget {
+  final Widget child;
+  final double? heightFactor;
+  const _SheetShell({required this.child, this.heightFactor});
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.of(context).size.height;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Container(
+          height: heightFactor != null ? h * heightFactor! : null,
+          decoration: const BoxDecoration(
+            color: _kNavyPanel,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+            border: Border(top: BorderSide(color: _kGlassBorder)),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String actionLabel;
+  final VoidCallback onAction;
+  const _SectionHeader({
+    required this.title,
+    required this.subtitle,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: _kText,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(
+                subtitle,
+                style: const TextStyle(color: _kFaint, fontSize: 9.5),
+              ),
+            ],
+          ),
+        ),
+        TextButton(
+          onPressed: onAction,
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                actionLabel,
+                style: const TextStyle(
+                  color: _kGold,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 11,
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: _kGold, size: 14),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🖼️ HERO GLASS — un seul panneau, zéro chevauchement
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _HeroSection extends ConsumerWidget {
   final AfconState state;
@@ -635,303 +821,209 @@ class _HeroSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return SizedBox(
-      height: 352,
-      child: Stack(
+    return _Glass(
+      blur: 22,
+      radius: 20,
+      padding: const EdgeInsets.all(14),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          _kGold.withOpacity(0.10),
+          Colors.white.withOpacity(0.05),
+          _kGreen.withOpacity(0.10),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 308,
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [_kNavy, _kNavy2, _kGreenDark],
+          // Badges institutionnels
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _kGlass,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: _kGold.withOpacity(0.45)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.verified, color: _kGold, size: 11),
+                    SizedBox(width: 4),
+                    Text(
+                      'OFFICIEL · CAF',
+                      style: TextStyle(
+                        color: _kText,
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Opacity(
-                      opacity: 0.28,
-                      child: Image.asset(
-                        'assets/images/afcon/hero_pamoja.jpg',
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            const SizedBox.shrink(),
-                      ),
-                    ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _kGold,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Text(
+                  'ÉDITION 36',
+                  style: TextStyle(
+                    color: _kNavyDeep,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.6,
                   ),
-                  Positioned(
-                    right: -40,
-                    top: -30,
-                    child: Container(
-                      width: 170,
-                      height: 170,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.08),
-                          width: 22,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: -10,
-                    top: 0,
-                    child: Container(
-                      width: 110,
-                      height: 110,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _kGold.withOpacity(0.18),
-                          width: 1,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 64),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: Colors.white.withOpacity(0.18),
-                                ),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.verified,
-                                    color: _kGold,
-                                    size: 13,
-                                  ),
-                                  SizedBox(width: 5),
-                                  Text(
-                                    'OFFICIEL  -  CAF',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.8,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _kGold,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: const Text(
-                                'EDITION 36',
-                                style: TextStyle(
-                                  color: _kNavy,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.6,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        const Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _CafBadge(),
-                            SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'AFCON 2027',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.w900,
-                                      fontStyle: FontStyle.italic,
-                                      height: 1.0,
-                                      letterSpacing: -0.5,
-                                    ),
-                                  ),
-                                  Text(
-                                    'PAMOJA',
-                                    style: TextStyle(
-                                      color: _kGold,
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.w900,
-                                      fontStyle: FontStyle.italic,
-                                      height: 1.0,
-                                      letterSpacing: -0.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          AfconTournament.tagline,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          '19 juin - 18 juillet 2027  -  Kenya - Tanzanie - Ouganda',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: _kGold,
-                                foregroundColor: _kNavy,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 10,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(24),
-                                ),
-                                textStyle: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                              onPressed: () => _about(context, ref),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text('En savoir plus'),
-                                  SizedBox(width: 2),
-                                  Icon(Icons.chevron_right, size: 17),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.white,
-                                side: const BorderSide(color: Colors.white70),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(24),
-                                ),
-                                textStyle: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                              onPressed: () => _about(context, ref),
-                              child: const Text('Pamoja - Ensemble'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Titre compact + badge CAN
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const _CafBadge(),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text(
+                      'AFCON 2027',
+                      style: TextStyle(
+                        color: _kText,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        fontStyle: FontStyle.italic,
+                        height: 1.05,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    Text(
+                      'PAMOJA',
+                      style: TextStyle(
+                        color: _kGold,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        fontStyle: FontStyle.italic,
+                        height: 1.05,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            AfconTournament.tagline,
+            style: TextStyle(
+              color: _kText,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 0,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: _kLine),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x1A071530),
-                    blurRadius: 18,
-                    offset: Offset(0, 8),
+          const SizedBox(height: 3),
+          const Text(
+            '19 juin – 18 juillet 2027 · Kenya · Tanzanie · Ouganda',
+            style: TextStyle(color: _kMuted, fontSize: 10),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _kGold,
+                  foregroundColor: _kNavyDeep,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                ],
+                  textStyle: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                  ),
+                ),
+                onPressed: () => _about(context, ref),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('En savoir plus'),
+                    SizedBox(width: 2),
+                    Icon(Icons.chevron_right, size: 14),
+                  ],
+                ),
               ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      for (final entry in _hostIso.entries)
-                        _HostFlag(
-                          country: entry.key,
-                          iso: entry.value,
-                          onTap: () {
-                            AfconTeam? hostTeam;
-                            for (final t in state.teamsById.values) {
-                              if (t.country == entry.key) {
-                                hostTeam = t;
-                                break;
-                              }
-                            }
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => MatchSchedulePage(
-                                  initialTeamId: hostTeam?.id,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                    ],
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _kText,
+                  side: const BorderSide(color: _kGlassBorder),
+                  backgroundColor: _kGlass,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                  const SizedBox(height: 10),
-                  Container(height: 1, color: _kLine),
-                  const SizedBox(height: 8),
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _HeroMiniStat(value: '24', label: 'Equipes'),
-                      _HeroMiniStat(value: '3', label: 'Pays hotes'),
-                      _HeroMiniStat(value: '9', label: 'Stades'),
-                      _HeroMiniStat(value: '52', label: 'Matchs'),
-                    ],
+                  textStyle: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
                   ),
-                ],
+                ),
+                onPressed: () => _about(context, ref),
+                child: const Text('Pamoja · Ensemble'),
               ),
-            ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(height: 1, color: _kGlassBorder),
+          const SizedBox(height: 10),
+          // Pays hôtes
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              for (final entry in _hostIso.entries)
+                _HostFlag(
+                  country: entry.key,
+                  iso: entry.value,
+                  onTap: () {
+                    AfconTeam? hostTeam;
+                    for (final t in state.teamsById.values) {
+                      if (t.country == entry.key) {
+                        hostTeam = t;
+                        break;
+                      }
+                    }
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            MatchSchedulePage(initialTeamId: hostTeam?.id),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(height: 1, color: _kGlassBorder),
+          const SizedBox(height: 8),
+          // Mini stats
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _HeroMiniStat(value: '24', label: 'Équipes'),
+              _HeroMiniStat(value: '3', label: 'Pays hôtes'),
+              _HeroMiniStat(value: '9', label: 'Stades'),
+              _HeroMiniStat(value: '52', label: 'Matchs'),
+            ],
           ),
         ],
       ),
@@ -948,6 +1040,7 @@ class _HeroMiniStat extends StatelessWidget {
   final String value;
   final String label;
   const _HeroMiniStat({required this.value, required this.label});
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -955,14 +1048,14 @@ class _HeroMiniStat extends StatelessWidget {
         Text(
           value,
           style: const TextStyle(
-            color: _kNavy,
-            fontSize: 15,
+            color: _kGold,
+            fontSize: 13,
             fontWeight: FontWeight.w900,
           ),
         ),
         Text(
           label,
-          style: const TextStyle(color: _kMuted, fontSize: 10),
+          style: const TextStyle(color: _kFaint, fontSize: 8.5),
         ),
       ],
     );
@@ -971,44 +1064,46 @@ class _HeroMiniStat extends StatelessWidget {
 
 class _CafBadge extends StatelessWidget {
   const _CafBadge();
+
   @override
   Widget build(BuildContext context) {
     return Image.asset(
       'assets/images/afcon/caf_can2027.png',
-      height: 96,
+      height: 72,
       errorBuilder: (_, __, ___) => Container(
-        width: 78,
-        height: 96,
+        width: 58,
+        height: 72,
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
+          color: _kGlass,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _kGold.withOpacity(0.4)),
         ),
         child: const Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.emoji_events, color: _kGreen, size: 28),
-            SizedBox(height: 3),
+            Icon(Icons.emoji_events, color: _kGold, size: 20),
+            SizedBox(height: 2),
             Text(
               'CAN',
               style: TextStyle(
-                color: _kGreen,
+                color: _kText,
                 fontWeight: FontWeight.w900,
-                fontSize: 15,
+                fontSize: 11,
               ),
             ),
             Text(
               '27',
               style: TextStyle(
-                color: _kGoldDeep,
+                color: _kGold,
                 fontWeight: FontWeight.w900,
-                fontSize: 13,
+                fontSize: 10,
               ),
             ),
             Text(
-              'KE - TZ - UG',
+              'KE·TZ·UG',
               style: TextStyle(
-                color: _kMuted,
-                fontSize: 7,
+                color: _kFaint,
+                fontSize: 6,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -1028,6 +1123,7 @@ class _HostFlag extends StatelessWidget {
     required this.iso,
     required this.onTap,
   });
+
   @override
   Widget build(BuildContext context) {
     return InkWell(
@@ -1038,35 +1134,32 @@ class _HostFlag extends StatelessWidget {
         child: Column(
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(5),
               child: CachedNetworkImage(
                 imageUrl: 'https://flagcdn.com/w160/$iso.png',
-                width: 52,
-                height: 34,
+                width: 44,
+                height: 29,
                 fit: BoxFit.cover,
-                placeholder: (_, __) => Container(
-                  width: 52,
-                  height: 34,
-                  color: _kBg,
-                ),
+                placeholder: (_, __) =>
+                    Container(width: 44, height: 29, color: _kGlass),
                 errorWidget: (_, __, ___) => SizedBox(
-                  width: 52,
-                  height: 34,
+                  width: 44,
+                  height: 29,
                   child: Center(
                     child: Text(
                       country.flagEmoji,
-                      style: const TextStyle(fontSize: 22),
+                      style: const TextStyle(fontSize: 18),
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Text(
               country.label,
               style: const TextStyle(
                 color: _kText,
-                fontSize: 11,
+                fontSize: 10,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -1076,7 +1169,7 @@ class _HostFlag extends StatelessWidget {
                   : country == AfconCountry.kenya
                       ? 'Nairobi'
                       : 'Kampala',
-              style: const TextStyle(color: _kMuted, fontSize: 9),
+              style: const TextStyle(color: _kFaint, fontSize: 8),
             ),
           ],
         ),
@@ -1085,35 +1178,35 @@ class _HostFlag extends StatelessWidget {
   }
 }
 
-// BANDEAU ALERT INFO INSTITUTIONNEL
+// ═══════════════════════════════════════════════════════════════════════════
+// 📢 ALERTE GLASS OR
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _AlertBanner extends StatelessWidget {
   final AfconNews? news;
   final VoidCallback onTap;
   const _AlertBanner({required this.news, required this.onTap});
+
   @override
   Widget build(BuildContext context) {
     final message = news?.sanitizedTitle ??
-        'Les billets AFCON 2027 sont disponibles des le 15 avril 2027.';
-    return Container(
+        'Les billets AFCON 2027 sont disponibles dès le 15 avril 2027.';
+    return _Glass(
+      blur: 16,
+      radius: 16,
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFFFF7E0), Color(0xFFFFF3C4)],
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _kGold.withOpacity(0.5)),
-      ),
+      tint: _kGold.withOpacity(0.10),
+      border: _kGold.withOpacity(0.40),
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
-              color: _kNavy,
+              color: _kGold,
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.campaign, color: _kGold, size: 22),
+            child: const Icon(Icons.campaign, color: _kNavyDeep, size: 18),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1127,33 +1220,32 @@ class _AlertBanner extends StatelessWidget {
                       style: TextStyle(
                         color: _kText,
                         fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
+                        fontSize: 11.5,
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     Container(
-                      width: 7,
-                      height: 7,
+                      width: 6,
+                      height: 6,
                       decoration: const BoxDecoration(
-                        color: AfconHub.liveRed,
+                        color: _kLive,
                         shape: BoxShape.circle,
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
+                          horizontal: 5, vertical: 2),
                       decoration: BoxDecoration(
-                        color: _kNavy,
-                        borderRadius: BorderRadius.circular(10),
+                        color: _kGlass,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: _kGlassBorder),
                       ),
                       child: const Text(
                         'OFFICIEL',
                         style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 8,
+                          color: _kGold,
+                          fontSize: 7,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.6,
                         ),
@@ -1167,8 +1259,8 @@ class _AlertBanner extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Color(0xFF344054),
-                    fontSize: 11.5,
+                    color: _kMuted,
+                    fontSize: 10,
                     height: 1.3,
                   ),
                 ),
@@ -1177,24 +1269,24 @@ class _AlertBanner extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Material(
-            color: _kNavy,
-            borderRadius: BorderRadius.circular(20),
+            color: _kGold,
+            borderRadius: BorderRadius.circular(16),
             child: InkWell(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(16),
               onTap: onTap,
               child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 child: Row(
                   children: [
                     Text(
                       'Voir plus',
                       style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
+                        color: _kNavyDeep,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Icon(Icons.chevron_right, color: Colors.white, size: 15),
+                    Icon(Icons.chevron_right, color: _kNavyDeep, size: 13),
                   ],
                 ),
               ),
@@ -1205,8 +1297,9 @@ class _AlertBanner extends StatelessWidget {
     );
   }
 }
-
-// MATCH DU JOUR INSTITUTIONNEL
+// ═══════════════════════════════════════════════════════════════════════════
+// ⚽ MATCH DU JOUR GLASS
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _MatchOfDayCard extends StatelessWidget {
   final AfconState state;
@@ -1234,44 +1327,32 @@ class _MatchOfDayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (match == null) {
-      if (state.isLoading && state.matches.isEmpty) {
-        return Container(
-          height: 168,
-          decoration: AfconHub.cardDecoration(),
-          child: const Center(
-            child: CircularProgressIndicator(color: _kGoldDeep),
-          ),
-        );
-      }
-      return Container(
-        padding: const EdgeInsets.all(20),
-        decoration: AfconHub.cardDecoration(),
+      return _Glass(
         child: Column(
           children: [
-            const Icon(
-              Icons.event_available,
-              color: Color(0xFF98A2B3),
-              size: 36,
-            ),
-            const SizedBox(height: 10),
+            const Icon(Icons.event_available, color: _kFaint, size: 28),
+            const SizedBox(height: 8),
             const Text(
               'Programme en cours de publication',
               style: TextStyle(
                 color: _kText,
                 fontWeight: FontWeight.w700,
+                fontSize: 12,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             const Text(
-              'Le calendrier officiel sera publie par la CAF.',
-              style: TextStyle(color: _kMuted, fontSize: 12),
+              'Le calendrier officiel sera publié par la CAF.',
+              style: TextStyle(color: _kFaint, fontSize: 10),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             OutlinedButton(
               onPressed: onOpenSchedule,
               style: OutlinedButton.styleFrom(
-                foregroundColor: _kNavy,
-                side: const BorderSide(color: _kLine),
+                foregroundColor: _kGold,
+                side: const BorderSide(color: _kGlassBorder),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
               ),
               child: const Text('Voir le calendrier'),
             ),
@@ -1279,6 +1360,7 @@ class _MatchOfDayCard extends StatelessWidget {
         ),
       );
     }
+
     final m = match!;
     final home = state.teamById(m.homeTeamId);
     final away = state.teamById(m.awayTeamId);
@@ -1288,41 +1370,34 @@ class _MatchOfDayCard extends StatelessWidget {
     final time = DateFormat('HH:mm').format(m.scheduledAt);
     final venue = stadium != null
         ? '${stadium.name}, ${stadium.city}'
-        : 'Stade a confirmer';
+        : 'Stade à confirmer';
+
     return InkWell(
       onTap: () => onOpen(m.id),
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _kLine),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A101828),
-              blurRadius: 16,
-              offset: Offset(0, 6),
-            ),
-          ],
-        ),
+      borderRadius: BorderRadius.circular(18),
+      child: _Glass(
+        radius: 18,
+        padding: EdgeInsets.zero,
         child: Column(
           children: [
+            // Bandeau compétition
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              decoration: const BoxDecoration(
-                color: _kNavy,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.05),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                border: const Border(bottom: BorderSide(color: _kGlassBorder)),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.sports_soccer, color: _kGold, size: 16),
+                  const Icon(Icons.sports_soccer, color: _kGold, size: 13),
                   const SizedBox(width: 6),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'CAN 2027  -  PHASE DE GROUPES',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 10.5,
+                      'CAN 2027 · ${m.stage.label.toUpperCase()}',
+                      style: const TextStyle(
+                        color: _kMuted,
+                        fontSize: 9,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.6,
                       ),
@@ -1330,19 +1405,16 @@ class _MatchOfDayCard extends StatelessWidget {
                   ),
                   if (isLive)
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(
-                        color: AfconHub.liveRed,
-                        borderRadius: BorderRadius.circular(12),
+                        color: _kLive,
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Text(
                         'LIVE',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 10,
+                          fontSize: 8.5,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -1351,7 +1423,7 @@ class _MatchOfDayCard extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
               child: Row(
                 children: [
                   Expanded(child: _TeamColumn(team: home)),
@@ -1364,41 +1436,41 @@ class _MatchOfDayCard extends StatelessWidget {
                             AnimatedBuilder(
                               animation: livePulse,
                               builder: (_, __) => Container(
-                                width: 8,
-                                height: 8,
+                                width: 7,
+                                height: 7,
                                 decoration: BoxDecoration(
-                                  color: AfconHub.liveRed.withOpacity(
+                                  color: _kLive.withOpacity(
                                     0.4 + livePulse.value * 0.6,
                                   ),
                                   shape: BoxShape.circle,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 5),
                             const Text(
                               'LIVE',
                               style: TextStyle(
-                                color: AfconHub.liveRed,
+                                color: _kLive,
                                 fontWeight: FontWeight.w900,
-                                fontSize: 17,
+                                fontSize: 14,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         Text(
                           m.displayScore,
                           style: const TextStyle(
                             color: _kText,
                             fontWeight: FontWeight.w900,
-                            fontSize: 20,
+                            fontSize: 17,
                           ),
                         ),
                         Text(
                           "${m.currentMinute ?? 0}'",
                           style: const TextStyle(
-                            color: AfconHub.liveRed,
-                            fontSize: 11.5,
+                            color: _kLive,
+                            fontSize: 10,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1408,15 +1480,15 @@ class _MatchOfDayCard extends StatelessWidget {
                           style: const TextStyle(
                             color: _kText,
                             fontWeight: FontWeight.w900,
-                            fontSize: 22,
+                            fontSize: 18,
                           ),
                         ),
                         const SizedBox(height: 2),
                         const Text(
-                          'Termine',
+                          'Terminé',
                           style: TextStyle(
-                            color: _kGreen,
-                            fontSize: 11,
+                            color: _kGoldSoft,
+                            fontSize: 9.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1424,19 +1496,15 @@ class _MatchOfDayCard extends StatelessWidget {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: const [
-                            Icon(
-                              Icons.schedule,
-                              color: Color(0xFF98A2B3),
-                              size: 17,
-                            ),
-                            SizedBox(width: 6),
+                            Icon(Icons.schedule, color: _kFaint, size: 14),
+                            SizedBox(width: 5),
                             Text(
                               'VS',
                               style: TextStyle(
-                                color: _kGoldDeep,
+                                color: _kGold,
                                 fontWeight: FontWeight.w900,
                                 fontStyle: FontStyle.italic,
-                                fontSize: 26,
+                                fontSize: 19,
                               ),
                             ),
                           ],
@@ -1446,7 +1514,7 @@ class _MatchOfDayCard extends StatelessWidget {
                           time,
                           style: const TextStyle(
                             color: _kMuted,
-                            fontSize: 13,
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -1457,53 +1525,48 @@ class _MatchOfDayCard extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(height: 1, color: _kLine),
+            const Divider(height: 1, color: _kGlassBorder),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+              padding: const EdgeInsets.fromLTRB(12, 9, 9, 10),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
-                      '${_dayLabel(m.scheduledAt)} - $time '
-                      '${AfconTournament.timeZone} - $venue',
+                      '${_dayLabel(m.scheduledAt)} · $time '
+                      '${AfconTournament.timeZone} · $venue',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        color: _kMuted,
-                        fontSize: 11,
+                        color: _kFaint,
+                        fontSize: 9.5,
                         height: 1.35,
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Material(
-                    color: isLive ? AfconHub.liveRed : _kNavy,
-                    borderRadius: BorderRadius.circular(22),
+                    color: isLive ? _kLive : _kGold,
+                    borderRadius: BorderRadius.circular(18),
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(18),
                       onTap: () => onOpen(m.id),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 9,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
                         child: Row(
                           children: [
                             Text(
-                              isFinished
-                                  ? 'Voir le match'
-                                  : 'Suivre en direct',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
+                              isFinished ? 'Voir le match' : 'Suivre en direct',
+                              style: TextStyle(
+                                color: isLive ? Colors.white : _kNavyDeep,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
-                            const SizedBox(width: 5),
-                            const Icon(
+                            const SizedBox(width: 4),
+                            Icon(
                               Icons.play_circle_fill,
-                              color: Colors.white,
-                              size: 16,
+                              color: isLive ? Colors.white : _kNavyDeep,
+                              size: 14,
                             ),
                           ],
                         ),
@@ -1523,29 +1586,30 @@ class _MatchOfDayCard extends StatelessWidget {
 class _TeamColumn extends StatelessWidget {
   final AfconTeam? team;
   const _TeamColumn({required this.team});
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        _TeamFlagCircle(team: team, size: 56),
-        const SizedBox(height: 8),
+        _TeamFlagCircle(team: team, size: 48),
+        const SizedBox(height: 6),
         Text(
-          (team?.shortName ?? '-').toUpperCase(),
+          (team?.shortName ?? '—').toUpperCase(),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
           style: const TextStyle(
             color: _kText,
             fontWeight: FontWeight.w800,
-            fontSize: 12.5,
+            fontSize: 11,
           ),
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 1),
         Text(
-          team?.name ?? 'A confirmer',
+          team?.name ?? 'À confirmer',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: _kMuted, fontSize: 10),
+          style: const TextStyle(color: _kFaint, fontSize: 8.5),
         ),
       ],
     );
@@ -1556,26 +1620,20 @@ class _TeamFlagCircle extends StatelessWidget {
   final AfconTeam? team;
   final double size;
   const _TeamFlagCircle({required this.team, required this.size});
+
   @override
   Widget build(BuildContext context) {
     final emoji = Text(
-      team?.country.flagEmoji ?? '',
-      style: TextStyle(fontSize: size * 0.45),
+      team?.country.flagEmoji ?? '🏳️',
+      style: TextStyle(fontSize: size * 0.42),
     );
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: Colors.white,
-        border: Border.all(color: _kLine, width: 2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0F101828),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
+        color: _kGlass,
+        border: Border.all(color: _kGlassBorder, width: 1.5),
       ),
       child: ClipOval(
         child: (team != null && team!.flagUrl.isNotEmpty)
@@ -1591,7 +1649,9 @@ class _TeamFlagCircle extends StatelessWidget {
   }
 }
 
-// SERVICES ESSENTIELS - 12 TUILES INSTITUTIONNELLES
+// ═══════════════════════════════════════════════════════════════════════════
+// 🧩 SERVICES ESSENTIELS — 12 tuiles glass compactes (sans blur = perf)
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _ServicesGrid extends StatelessWidget {
   final VoidCallback onMatchs;
@@ -1614,161 +1674,90 @@ class _ServicesGrid extends StatelessWidget {
     required this.onTickets,
     required this.comingSoon,
   });
+
   @override
   Widget build(BuildContext context) {
     final services = <_Service>[
-      _Service(
-        Icons.sports_soccer,
-        _kNavy,
-        _kBg,
-        'Matchs & Calendrier',
-        'Resultats & programme',
-        onMatchs,
-      ),
-      _Service(
-        Icons.confirmation_number_outlined,
-        _kGoldDeep,
-        _kGoldSoft,
-        'Billetterie',
-        'Billets officiels',
-        onTickets,
-        badge: 'Officiel',
-      ),
-      _Service(
-        Icons.apartment,
-        _kGreen,
-        _kGreenSoft,
-        'Logement & Hotels',
-        'Partenaires officiels',
-        () => comingSoon('Logement & Hotels'),
-      ),
-      _Service(
-        Icons.directions_bus_filled,
-        Color(0xFFB54708),
-        Color(0xFFFEF0C7),
-        'Navette & Itineraire',
-        'Stades & transports',
-        onNavette,
-      ),
-      _Service(
-        Icons.park_outlined,
-        _kGreen,
-        _kGreenSoft,
-        'Guide Tourisme',
-        'Safaris & Visites',
-        () => comingSoon('Guide Tourisme'),
-      ),
-      _Service(
-        Icons.medical_services_outlined,
-        Color(0xFFB42318),
-        Color(0xFFFEF3F2),
-        'Centre Medical',
-        'Urgences & soins',
-        onMedical,
-      ),
-      _Service(
-        Icons.restaurant_outlined,
-        Color(0xFF93370D),
-        Color(0xFFFFFAEB),
-        'Restaurants',
-        'Gastronomie locale',
-        () => comingSoon('Restaurants & Gastronomie'),
-      ),
-      _Service(
-        Icons.shopping_bag_outlined,
-        Color(0xFF6941C6),
-        Color(0xFFF4F3FF),
-        'AFCON Shop',
-        'Produits officiels',
-        () => comingSoon('AFCON Shop'),
-      ),
-      _Service(
-        Icons.gavel_outlined,
-        _kNavy,
-        _kBg,
-        'Regles du Tournoi',
-        'Regles & stade',
-        onRules,
-        badge: 'Nouveau',
-      ),
-      _Service(
-        Icons.travel_explore_outlined,
-        _kGreen,
-        _kGreenSoft,
-        'Visa & Entree',
-        'Conditions d entree',
-        onVisa,
-        badge: 'Nouveau',
-      ),
-      _Service(
-        Icons.luggage_outlined,
-        _kGoldDeep,
-        _kGoldSoft,
-        'Douane & Bagages',
-        'Limites & interdits',
-        onCustoms,
-        badge: 'Nouveau',
-      ),
-      _Service(
-        Icons.info_outline,
-        _kNavy,
-        Color(0xFFEFF8FF),
-        'Alert Info',
-        'Informations officielles',
-        onAlertInfo,
-      ),
+      _Service(Icons.sports_soccer, _kGold, 'Matchs & Calendrier',
+          'Résultats & programme', onMatchs),
+      _Service(Icons.confirmation_number_outlined, _kGold, 'Billetterie',
+          'Billets officiels', onTickets, badge: 'Officiel'),
+      _Service(Icons.apartment, _kGoldSoft, 'Logement & Hôtels',
+          'Partenaires officiels', () => comingSoon('Logement & Hôtels')),
+      _Service(Icons.directions_bus_filled, _kGoldSoft, 'Navette & Itinéraire',
+          'Stades & transports', onNavette),
+      _Service(Icons.park_outlined, _kGoldSoft, 'Guide Tourisme',
+          'Safaris & Visites', () => comingSoon('Guide Tourisme')),
+      _Service(Icons.medical_services_outlined, _kLive, 'Centre Médical',
+          'Urgences & soins', onMedical),
+      _Service(Icons.restaurant_outlined, _kGoldSoft, 'Restaurants',
+          'Gastronomie locale', () => comingSoon('Restaurants & Gastronomie')),
+      _Service(Icons.shopping_bag_outlined, _kGoldSoft, 'AFCON Shop',
+          'Produits officiels', () => comingSoon('AFCON Shop')),
+      _Service(Icons.gavel_outlined, _kGold, 'Règles du Tournoi',
+          'Règles & stade', onRules, badge: 'Nouveau'),
+      _Service(Icons.travel_explore_outlined, _kGold, 'Visa & Entrée',
+          'Conditions d\'entrée', onVisa, badge: 'Nouveau'),
+      _Service(Icons.luggage_outlined, _kGold, 'Douane & Bagages',
+          'Limites & interdits', onCustoms, badge: 'Nouveau'),
+      _Service(Icons.info_outline, _kGold, 'Alert Info',
+          'Informations officielles', onAlertInfo),
     ];
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _kLine),
-      ),
+
+    return _Glass(
+      radius: 20,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.grid_view_rounded, color: _kGoldDeep, size: 20),
-              SizedBox(width: 8),
-              Expanded(
+              const Icon(Icons.grid_view_rounded, color: _kGold, size: 16),
+              const SizedBox(width: 7),
+              const Expanded(
                 child: Text(
                   'Services Essentiels',
                   style: TextStyle(
                     color: _kText,
-                    fontSize: 19,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-              Text(
-                '12 SERVICES',
-                style: TextStyle(
-                  color: _kMuted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.6,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _kGlass,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _kGlassBorder),
+                ),
+                child: const Text(
+                  '12 SERVICES',
+                  style: TextStyle(
+                    color: _kFaint,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 2),
           const Padding(
-            padding: EdgeInsets.only(left: 28),
+            padding: EdgeInsets.only(left: 23),
             child: Text(
-              'Tout en un, pense pour vous',
-              style: TextStyle(color: _kMuted, fontSize: 12.5),
+              'Tout en un, pensé pour vous',
+              style: TextStyle(color: _kFaint, fontSize: 9.5),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           GridView.count(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             crossAxisCount: 3,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 0.88,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 0.85,
             children: [for (final s in services) _ServiceTile(service: s)],
           ),
         ],
@@ -1780,7 +1769,6 @@ class _ServicesGrid extends StatelessWidget {
 class _Service {
   final IconData icon;
   final Color iconColor;
-  final Color bg;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
@@ -1788,7 +1776,6 @@ class _Service {
   const _Service(
     this.icon,
     this.iconColor,
-    this.bg,
     this.title,
     this.subtitle,
     this.onTap, {
@@ -1799,41 +1786,39 @@ class _Service {
 class _ServiceTile extends StatelessWidget {
   final _Service service;
   const _ServiceTile({required this.service});
+
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      color: Colors.transparent,
       child: InkWell(
         onTap: service.onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: _kLine),
-          ),
+        borderRadius: BorderRadius.circular(12),
+        child: _Glass(
+          blur: 0, // ⚡ glass sans blur : 12 tuiles légères
+          radius: 12,
+          padding: const EdgeInsets.all(7),
+          tint: Colors.white.withOpacity(0.05),
+          border: Colors.white.withOpacity(0.10),
           child: Stack(
             children: [
-              Padding(
-                padding: const EdgeInsets.all(8),
+              Center(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Container(
-                      width: 44,
-                      height: 44,
+                      width: 32,
+                      height: 32,
                       decoration: BoxDecoration(
-                        color: service.bg,
+                        color: service.iconColor.withOpacity(0.14),
                         shape: BoxShape.circle,
-                        border: Border.all(color: _kLine),
+                        border: Border.all(
+                          color: service.iconColor.withOpacity(0.35),
+                        ),
                       ),
-                      child: Icon(
-                        service.icon,
-                        color: service.iconColor,
-                        size: 24,
-                      ),
+                      child: Icon(service.icon, color: service.iconColor, size: 17),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Text(
                       service.title,
                       maxLines: 2,
@@ -1841,45 +1826,38 @@ class _ServiceTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: _kText,
-                        fontSize: 11,
+                        fontSize: 9.5,
                         fontWeight: FontWeight.w700,
                         height: 1.15,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(
                       service.subtitle,
-                      maxLines: 2,
+                      maxLines: 1,
                       textAlign: TextAlign.center,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: _kMuted,
-                        fontSize: 9,
-                        height: 1.15,
-                      ),
+                      style: const TextStyle(color: _kFaint, fontSize: 8, height: 1.15),
                     ),
                   ],
                 ),
               ),
               if (service.badge != null)
                 Positioned(
-                  top: 6,
-                  right: 6,
+                  top: 0,
+                  right: 0,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 2,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
                     decoration: BoxDecoration(
-                      color: _kNavy,
-                      borderRadius: BorderRadius.circular(10),
+                      color: _kGold,
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       service.badge!,
                       style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 7.5,
-                        fontWeight: FontWeight.w800,
+                        color: _kNavyDeep,
+                        fontSize: 6.5,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
                   ),
@@ -1892,7 +1870,9 @@ class _ServiceTile extends StatelessWidget {
   }
 }
 
-// VOYAGE & FORMALITES - REGLES VISA DOUANE
+// ═══════════════════════════════════════════════════════════════════════════
+// 🛂 VOYAGE & FORMALITÉS
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _FormalitiesSection extends StatelessWidget {
   final VoidCallback onRules;
@@ -1903,76 +1883,81 @@ class _FormalitiesSection extends StatelessWidget {
     required this.onVisa,
     required this.onCustoms,
   });
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _kLine),
-      ),
+    return _Glass(
+      radius: 20,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.assignment_ind_outlined, color: _kGreen, size: 20),
-              SizedBox(width: 8),
-              Expanded(
+              const Icon(Icons.assignment_ind_outlined, color: _kGold, size: 16),
+              const SizedBox(width: 7),
+              const Expanded(
                 child: Text(
-                  'Voyage & Formalites',
+                  'Voyage & Formalités',
                   style: TextStyle(
                     color: _kText,
-                    fontSize: 19,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-              _PillInstitutionnel(label: 'GUIDE OFFICIEL'),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _kGold,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  'GUIDE OFFICIEL',
+                  style: TextStyle(
+                    color: _kNavyDeep,
+                    fontSize: 7.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           const Padding(
-            padding: EdgeInsets.only(left: 28),
+            padding: EdgeInsets.only(left: 23),
             child: Text(
-              'Preparez votre voyage en toute serenite',
-              style: TextStyle(color: _kMuted, fontSize: 12.5),
+              'Préparez votre voyage en toute sérénité',
+              style: TextStyle(color: _kFaint, fontSize: 9.5),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _FormalitiesCard(
             icon: Icons.gavel_outlined,
-            iconBg: _kBg,
-            iconColor: _kNavy,
-            title: 'Regles du Tournoi & du Stade',
-            desc:
-                'Duree des matchs, VAR, fair-play, objets interdits et acces au stade.',
-            chips: ['VAR', 'Fair-play', 'Objets interdits'],
-            cta: 'Lire les regles',
+            iconColor: _kGold,
+            title: 'Règles du Tournoi & du Stade',
+            desc: 'Durée des matchs, VAR, fair-play, objets interdits et accès au stade.',
+            chips: const ['VAR', 'Fair-play', 'Objets interdits'],
+            cta: 'Lire les règles',
             onTap: onRules,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           _FormalitiesCard(
             icon: Icons.travel_explore_outlined,
-            iconBg: _kGreenSoft,
-            iconColor: _kGreen,
-            title: 'Visa & Entree',
-            desc:
-                'eVisa Kenya, Tanzanie, Ouganda. Documents a preparer selon votre passeport.',
-            chips: ['eVisa KE', 'eVisa TZ', 'eVisa UG'],
-            cta: 'Verifier mon visa',
+            iconColor: _kGoldSoft,
+            title: 'Visa & Entrée',
+            desc: 'eVisa Kenya, Tanzanie, Ouganda. Documents à préparer selon votre passeport.',
+            chips: const ['eVisa KE', 'eVisa TZ', 'eVisa UG'],
+            cta: 'Vérifier mon visa',
             onTap: onVisa,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           _FormalitiesCard(
             icon: Icons.luggage_outlined,
-            iconBg: _kGoldSoft,
-            iconColor: _kGoldDeep,
+            iconColor: _kGold,
             title: 'Douane & Bagages',
-            desc:
-                'Devises a declarer, bagages autorises, medicaments et produits interdits.',
-            chips: ['Devises', 'Medicaments', 'Materiel'],
+            desc: 'Devises à déclarer, bagages autorisés, médicaments et produits interdits.',
+            chips: const ['Devises', 'Médicaments', 'Matériel'],
             cta: 'Voir les limites',
             onTap: onCustoms,
           ),
@@ -1984,7 +1969,6 @@ class _FormalitiesSection extends StatelessWidget {
 
 class _FormalitiesCard extends StatelessWidget {
   final IconData icon;
-  final Color iconBg;
   final Color iconColor;
   final String title;
   final String desc;
@@ -1993,7 +1977,6 @@ class _FormalitiesCard extends StatelessWidget {
   final VoidCallback onTap;
   const _FormalitiesCard({
     required this.icon,
-    required this.iconBg,
     required this.iconColor,
     required this.title,
     required this.desc,
@@ -2001,33 +1984,34 @@ class _FormalitiesCard extends StatelessWidget {
     required this.cta,
     required this.onTap,
   });
+
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: _kLine),
-          ),
+        borderRadius: BorderRadius.circular(12),
+        child: _Glass(
+          blur: 0,
+          radius: 12,
+          padding: const EdgeInsets.all(10),
+          tint: Colors.white.withOpacity(0.04),
+          border: Colors.white.withOpacity(0.10),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(12),
+                  color: iconColor.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: iconColor.withOpacity(0.35)),
                 ),
-                child: Icon(icon, color: iconColor, size: 26),
+                child: Icon(icon, color: iconColor, size: 19),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2036,62 +2020,54 @@ class _FormalitiesCard extends StatelessWidget {
                       title,
                       style: const TextStyle(
                         color: _kText,
-                        fontSize: 14,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(
                       desc,
-                      style: const TextStyle(
-                        color: _kMuted,
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _kMuted, fontSize: 10, height: 1.35),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+                      spacing: 5,
+                      runSpacing: 5,
                       children: [
                         for (final c in chips)
                           Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: _kBg,
-                              borderRadius: BorderRadius.circular(12),
+                              color: _kGlass,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: _kGlassBorder),
                             ),
                             child: Text(
                               c,
                               style: const TextStyle(
-                                color: _kText,
-                                fontSize: 10,
+                                color: _kMuted,
+                                fontSize: 8.5,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
                         Text(
                           cta,
                           style: const TextStyle(
-                            color: _kNavy,
-                            fontSize: 12,
+                            color: _kGold,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.arrow_forward,
-                          color: _kNavy,
-                          size: 14,
-                        ),
+                        const SizedBox(width: 3),
+                        const Icon(Icons.arrow_forward, color: _kGold, size: 12),
                       ],
                     ),
                   ],
@@ -2104,32 +2080,9 @@ class _FormalitiesCard extends StatelessWidget {
     );
   }
 }
-
-class _PillInstitutionnel extends StatelessWidget {
-  final String label;
-  const _PillInstitutionnel({required this.label});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: _kGold,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: _kNavy,
-          fontSize: 9,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.5,
-        ),
-      ),
-    );
-  }
-}
-
-// FAN ZONE INSTITUTIONNELLE VERT CAF
+// ═══════════════════════════════════════════════════════════════════════════
+// 💜 FAN ZONE GLASS
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _FanZoneBanner extends StatelessWidget {
   final VoidCallback onPronostics;
@@ -2138,23 +2091,26 @@ class _FanZoneBanner extends StatelessWidget {
     required this.onPronostics,
     required this.comingSoon,
   });
+
   @override
   Widget build(BuildContext context) {
     return Material(
-      borderRadius: BorderRadius.circular(20),
+      color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () => comingSoon('Fan Zone'),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [_kGreen, _kGreenDark, _kNavy],
-            ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: _kGold.withOpacity(0.4)),
+        child: _Glass(
+          radius: 20,
+          blur: 18,
+          border: _kGold.withOpacity(0.35),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              _kGreen.withOpacity(0.35),
+              _kNavy.withOpacity(0.40),
+              _kSos.withOpacity(0.12),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2162,71 +2118,62 @@ class _FanZoneBanner extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 32,
+                    height: 32,
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(12),
+                      color: _kGlass,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _kGlassBorder),
                     ),
-                    child: const Icon(
-                      Icons.groups_outlined,
-                      color: Colors.white,
-                      size: 24,
-                    ),
+                    child: const Icon(Icons.groups_outlined, color: _kText, size: 18),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   const Text(
                     'Fan Zone',
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
+                      color: _kText,
+                      fontSize: 15,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: _kGold,
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Text(
-                      'Communaute - Fun',
+                      'Communauté · Fun',
                       style: TextStyle(
-                        color: _kNavy,
-                        fontSize: 10,
+                        color: _kNavyDeep,
+                        fontSize: 8.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
                   const Spacer(),
-                  const Icon(Icons.chevron_right, color: Colors.white),
+                  const Icon(Icons.chevron_right, color: _kMuted, size: 18),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               const Text(
                 'Rejoignez les supporters',
                 style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
+                  color: _kText,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
+              const Text(
                 'Challenges, pronostics, jeux & photos live',
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.78),
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: _kMuted, fontSize: 10),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   _FanChip(
                     icon: Icons.emoji_events_outlined,
@@ -2262,26 +2209,31 @@ class _FanChip extends StatelessWidget {
     required this.label,
     required this.onTap,
   });
+
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white.withOpacity(0.16),
-      borderRadius: BorderRadius.circular(20),
+      color: _kGlass,
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _kGlassBorder),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: Colors.white, size: 13),
-              const SizedBox(width: 5),
+              Icon(icon, color: _kGold, size: 11),
+              const SizedBox(width: 4),
               Text(
                 label,
                 style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10.5,
+                  color: _kText,
+                  fontSize: 9.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -2293,57 +2245,57 @@ class _FanChip extends StatelessWidget {
   }
 }
 
-// BARRE TRADUCTEUR INSTITUTIONNELLE
+// ═══════════════════════════════════════════════════════════════════════════
+// 🎙️ TRADUCTEUR GLASS
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _TranslatorBar extends StatelessWidget {
   final VoidCallback onTap;
   const _TranslatorBar({required this.onTap});
+
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
+      color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: _kLine),
-          ),
+        child: _Glass(
+          radius: 18,
+          blur: 16,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           child: Row(
             children: [
-              const _MicButton(color: _kNavy, icon: Icons.mic_none_outlined),
-              const SizedBox(width: 12),
-              const Expanded(
+              const _MicButton(color: _kGlass, icon: Icons.mic_none_outlined, iconColor: _kText),
+              const SizedBox(width: 10),
+              Expanded(
                 child: Column(
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.translate, color: _kNavy, size: 16),
-                        SizedBox(width: 6),
+                      children: const [
+                        Icon(Icons.translate, color: _kGold, size: 13),
+                        SizedBox(width: 5),
                         Text(
                           'Traducteur',
                           style: TextStyle(
                             color: _kText,
-                            fontSize: 16,
+                            fontSize: 13,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                       ],
                     ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Traduction en direct - 45 langues - Parlez ou tapez',
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Traduction en direct · 45 langues · Parlez ou tapez',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: _kMuted, fontSize: 10.5),
+                      style: TextStyle(color: _kFaint, fontSize: 9),
                     ),
-                    SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
+                      children: const [
                         _LangChip(label: 'FR'),
                         SizedBox(width: 4),
                         _LangChip(label: 'EN'),
@@ -2358,8 +2310,8 @@ class _TranslatorBar extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              const _MicButton(color: _kGold, icon: Icons.mic),
+              const SizedBox(width: 10),
+              const _MicButton(color: _kGold, icon: Icons.mic, iconColor: _kNavyDeep),
             ],
           ),
         ),
@@ -2371,20 +2323,21 @@ class _TranslatorBar extends StatelessWidget {
 class _LangChip extends StatelessWidget {
   final String label;
   const _LangChip({required this.label});
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: _kBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _kLine),
+        color: _kGlass,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: _kGlassBorder),
       ),
       child: Text(
         label,
         style: const TextStyle(
-          color: _kText,
-          fontSize: 9,
+          color: _kMuted,
+          fontSize: 8,
           fontWeight: FontWeight.w800,
         ),
       ),
@@ -2395,19 +2348,31 @@ class _LangChip extends StatelessWidget {
 class _MicButton extends StatelessWidget {
   final Color color;
   final IconData icon;
-  const _MicButton({required this.color, required this.icon});
+  final Color iconColor;
+  const _MicButton({
+    required this.color,
+    required this.icon,
+    required this.iconColor,
+  });
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      child: Icon(icon, color: color == _kGold ? _kNavy : Colors.white, size: 20),
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(color: _kGlassBorder),
+      ),
+      child: Icon(icon, color: iconColor, size: 17),
     );
   }
 }
 
-// SHEET PRONOSTIC REEL
+// ═══════════════════════════════════════════════════════════════════════════
+// 🎯 SHEET PRONOSTIC GLASS
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _PredictionSheet extends ConsumerStatefulWidget {
   final AfconMatch match;
@@ -2418,6 +2383,7 @@ class _PredictionSheet extends ConsumerStatefulWidget {
     required this.home,
     required this.away,
   });
+
   @override
   ConsumerState<_PredictionSheet> createState() => _PredictionSheetState();
 }
@@ -2440,7 +2406,7 @@ class _PredictionSheetState extends ConsumerState<_PredictionSheet> {
       if (!mounted) return;
       nav.pop();
       messenger.showSnackBar(
-        const SnackBar(content: Text('Pronostic enregistre. Bonne chance !')),
+        const SnackBar(content: Text('Pronostic enregistré. Bonne chance !')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -2456,37 +2422,37 @@ class _PredictionSheetState extends ConsumerState<_PredictionSheet> {
   }) {
     return Column(
       children: [
-        _TeamFlagCircle(team: team, size: 46),
-        const SizedBox(height: 6),
+        _TeamFlagCircle(team: team, size: 42),
+        const SizedBox(height: 5),
         Text(
-          team?.shortName ?? '-',
+          team?.shortName ?? '—',
           style: const TextStyle(
             color: _kText,
             fontWeight: FontWeight.w700,
-            fontSize: 12.5,
+            fontSize: 11,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
               onPressed: value > 0 ? () => onChanged(value - 1) : null,
-              icon: const Icon(Icons.remove_circle_outline),
-              color: _kGoldDeep,
+              icon: const Icon(Icons.remove_circle_outline, size: 20),
+              color: _kGold,
             ),
             Text(
               '$value',
               style: const TextStyle(
                 color: _kText,
-                fontSize: 26,
+                fontSize: 22,
                 fontWeight: FontWeight.w900,
               ),
             ),
             IconButton(
               onPressed: value < 20 ? () => onChanged(value + 1) : null,
-              icon: const Icon(Icons.add_circle_outline),
-              color: _kGoldDeep,
+              icon: const Icon(Icons.add_circle_outline, size: 20),
+              color: _kGold,
             ),
           ],
         ),
@@ -2496,41 +2462,37 @@ class _PredictionSheetState extends ConsumerState<_PredictionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    return _SheetShell(
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const _SheetHandle(),
-              const Row(
+              Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.emoji_events_outlined, color: _kGoldDeep, size: 20),
+                children: const [
+                  Icon(Icons.emoji_events_outlined, color: _kGold, size: 16),
                   SizedBox(width: 6),
                   Text(
                     'Mon pronostic',
                     style: TextStyle(
                       color: _kText,
-                      fontSize: 18,
+                      fontSize: 14,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
-                DateFormat('EEE d MMM - HH:mm', 'fr_FR')
+                DateFormat('EEE d MMM · HH:mm', 'fr_FR')
                     .format(widget.match.scheduledAt),
-                style: const TextStyle(color: _kMuted, fontSize: 12),
+                style: const TextStyle(color: _kFaint, fontSize: 10.5),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(
@@ -2543,10 +2505,10 @@ class _PredictionSheetState extends ConsumerState<_PredictionSheet> {
                   const Text(
                     'VS',
                     style: TextStyle(
-                      color: _kGoldDeep,
+                      color: _kGold,
                       fontWeight: FontWeight.w900,
                       fontStyle: FontStyle.italic,
-                      fontSize: 20,
+                      fontSize: 16,
                     ),
                   ),
                   Expanded(
@@ -2558,38 +2520,41 @@ class _PredictionSheetState extends ConsumerState<_PredictionSheet> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: _kGold,
-                    foregroundColor: _kNavy,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    foregroundColor: _kNavyDeep,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   onPressed: _sending ? null : _submit,
                   child: _sending
                       ? const SizedBox(
-                          width: 20,
-                          height: 20,
+                          width: 18,
+                          height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: _kNavy,
+                            color: _kNavyDeep,
                           ),
                         )
                       : const Text(
                           'Valider mon pronostic',
-                          style: TextStyle(fontWeight: FontWeight.w800),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12.5,
+                          ),
                         ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               const Text(
                 'Fermeture des pronostics au coup d\'envoi',
-                style: TextStyle(color: Color(0xFF98A2B3), fontSize: 10.5),
+                style: TextStyle(color: _kFaint, fontSize: 9),
               ),
             ],
           ),
@@ -2599,7 +2564,9 @@ class _PredictionSheetState extends ConsumerState<_PredictionSheet> {
   }
 }
 
-// SHEET GUIDE REGLES / VISA / DOUANE
+// ═══════════════════════════════════════════════════════════════════════════
+// 🛂 SHEET GUIDE — RÈGLES / VISA / DOUANE
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _GuideSheet extends StatelessWidget {
   final _GuideType type;
@@ -2608,9 +2575,9 @@ class _GuideSheet extends StatelessWidget {
   String get _title {
     switch (type) {
       case _GuideType.rules:
-        return 'Regles du Tournoi & du Stade';
+        return 'Règles du Tournoi & du Stade';
       case _GuideType.visa:
-        return 'Visa & Entree';
+        return 'Visa & Entrée';
       case _GuideType.customs:
         return 'Douane & Bagages';
     }
@@ -2619,9 +2586,9 @@ class _GuideSheet extends StatelessWidget {
   String get _subtitle {
     switch (type) {
       case _GuideType.rules:
-        return 'A respecter pour profiter du tournoi';
+        return 'À respecter pour profiter du tournoi';
       case _GuideType.visa:
-        return 'Verifiez vos documents avant le depart';
+        return 'Vérifiez vos documents avant le départ';
       case _GuideType.customs:
         return 'Ce que vous pouvez apporter';
     }
@@ -2646,21 +2613,21 @@ class _GuideSheet extends StatelessWidget {
             'Match': [
               'Match de 90 minutes, prolongations et tirs au but en phase finale',
               'VAR en place sur tous les matchs',
-              'Remplacements selon le reglement CAF en vigueur',
+              'Remplacements selon le règlement CAF en vigueur',
             ]
           },
           {
-            'Fair-play & securite': [
+            'Fair-play & sécurité': [
               'Respect des supporters, des joueurs et des officiels',
-              'Pas de fumigenes, pas de lasers, pas de drones',
+              'Pas de fumigènes, pas de lasers, pas de drones',
               'Pas de banderoles haineuses ou politiques',
             ]
           },
           {
-            'Acces au stade': [
-              'Arrivee recommandee 2h avant le coup d envoi',
-              'Billet + piece d identite obligatoires',
-              'Sac transparent recommande, controle de securite a l entree',
+            'Accès au stade': [
+              'Arrivée recommandée 2h avant le coup d\'envoi',
+              'Billet + pièce d\'identité obligatoires',
+              'Sac transparent recommandé, contrôle de sécurité à l\'entrée',
               'Bouteilles en verre, armes et objets tranchants interdits',
             ]
           },
@@ -2669,28 +2636,28 @@ class _GuideSheet extends StatelessWidget {
         return [
           {
             'Documents de base': [
-              'Passeport valide 6 mois apres la date de retour',
+              'Passeport valide 6 mois après la date de retour',
               'Billet retour ou de continuation',
-              'Preuve d hebergement et billet de match',
-              'Assurance voyage recommandee',
+              'Preuve d\'hébergement et billet de match',
+              'Assurance voyage recommandée',
             ]
           },
           {
             'Kenya': [
-              'eVisa / ETA a demander en ligne au moins 3 jours avant',
-              'Photo passeport et justificatif d hebergement requis',
+              'eVisa / ETA à demander en ligne au moins 3 jours avant',
+              'Photo passeport et justificatif d\'hébergement requis',
             ]
           },
           {
             'Tanzanie': [
-              'eVisa en ligne ou visa selon votre nationalite',
-              'Verifiez les conditions specifiques a votre passeport',
+              'eVisa en ligne ou visa selon votre nationalité',
+              'Vérifiez les conditions spécifiques à votre passeport',
             ]
           },
           {
             'Ouganda': [
               'eVisa en ligne',
-              'Visa touristique Afrique de l Est possible pour voyages multiples Kenya - Ouganda - Rwanda',
+              'Visa touristique Afrique de l\'Est possible pour voyages multiples Kenya - Ouganda - Rwanda',
             ]
           },
         ];
@@ -2698,27 +2665,27 @@ class _GuideSheet extends StatelessWidget {
         return [
           {
             'Devises': [
-              'Declarez les montants superieurs a 10 000 USD en equivalent',
-              'Conservez les recus de change',
+              'Déclarez les montants supérieurs à 10 000 USD en équivalent',
+              'Conservez les reçus de change',
             ]
           },
           {
-            'Bagages autorises': [
-              'Vetements, effets personnels et appareil photo amateur',
-              'Medicaments avec ordonnance et en quantite raisonnable',
+            'Bagages autorisés': [
+              'Vêtements, effets personnels et appareil photo amateur',
+              'Médicaments avec ordonnance et en quantité raisonnable',
             ]
           },
           {
             'Interdits': [
-              'Drogues, armes, contrefacons',
-              'Produits animaux ou vegetaux non declares',
+              'Drogues, armes, contrefaçons',
+              'Produits animaux ou végétaux non déclarés',
               'Produits dangereux ou inflammables',
             ]
           },
           {
             'Conseil': [
-              'Conservez vos factures pour un eventuel remboursement de taxe',
-              'Declarez le materiel professionnel a l arrivee',
+              'Conservez vos factures pour un éventuel remboursement de taxe',
+              'Déclarez le matériel professionnel à l\'arrivée',
             ]
           },
         ];
@@ -2727,29 +2694,26 @@ class _GuideSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.78,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    return _SheetShell(
+      heightFactor: 0.78,
       child: Column(
         children: [
           const _SheetHandle(),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
             child: Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
-                    color: _kNavy,
-                    borderRadius: BorderRadius.circular(12),
+                    color: _kGold.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: _kGold.withOpacity(0.4)),
                   ),
-                  child: Icon(_icon, color: _kGold, size: 24),
+                  child: Icon(_icon, color: _kGold, size: 19),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2758,16 +2722,13 @@ class _GuideSheet extends StatelessWidget {
                         _title,
                         style: const TextStyle(
                           color: _kText,
-                          fontSize: 17,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                       Text(
                         _subtitle,
-                        style: const TextStyle(
-                          color: _kMuted,
-                          fontSize: 12,
-                        ),
+                        style: const TextStyle(color: _kFaint, fontSize: 10),
                       ),
                     ],
                   ),
@@ -2775,43 +2736,43 @@ class _GuideSheet extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 1, color: _kLine),
+          const Divider(height: 1, color: _kGlassBorder),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
               children: [
                 for (final section in _sections) ...[
                   Text(
                     section.keys.first,
                     style: const TextStyle(
-                      color: _kNavy,
-                      fontSize: 14,
+                      color: _kGold,
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 7),
                   for (final item in section.values.first)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: 7),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            margin: const EdgeInsets.only(top: 6),
-                            width: 6,
-                            height: 6,
+                            margin: const EdgeInsets.only(top: 5),
+                            width: 5,
+                            height: 5,
                             decoration: const BoxDecoration(
                               color: _kGold,
                               shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 9),
                           Expanded(
                             child: Text(
                               item,
                               style: const TextStyle(
-                                color: Color(0xFF344054),
-                                fontSize: 13,
+                                color: _kMuted,
+                                fontSize: 11,
                                 height: 1.45,
                               ),
                             ),
@@ -2819,26 +2780,20 @@ class _GuideSheet extends StatelessWidget {
                         ],
                       ),
                     ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                 ],
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: _kBg,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.info_outline, color: _kNavy, size: 18),
+                _Glass(
+                  blur: 0,
+                  radius: 12,
+                  padding: const EdgeInsets.all(10),
+                  child: Row(
+                    children: const [
+                      Icon(Icons.info_outline, color: _kGold, size: 15),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Informations indicatives. Verifiez toujours les regles officielles CAF et les sites consulaires avant votre depart.',
-                          style: TextStyle(
-                            color: _kMuted,
-                            fontSize: 11,
-                            height: 1.4,
-                          ),
+                          'Informations indicatives. Vérifiez toujours les règles officielles CAF et les sites consulaires avant votre départ.',
+                          style: TextStyle(color: _kFaint, fontSize: 9.5, height: 1.4),
                         ),
                       ),
                     ],
@@ -2853,90 +2808,21 @@ class _GuideSheet extends StatelessWidget {
   }
 }
 
-// PETITS COMPOSANTS PARTAGES
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final String actionLabel;
-  final VoidCallback onAction;
-  const _SectionHeader({
-    required this.title,
-    required this.subtitle,
-    required this.actionLabel,
-    required this.onAction,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  color: _kText,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Text(
-                subtitle,
-                style: const TextStyle(color: _kMuted, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-        TextButton(
-          onPressed: onAction,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                actionLabel,
-                style: const TextStyle(
-                  color: _kNavy,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12.5,
-                ),
-              ),
-              const Icon(Icons.chevron_right, color: _kNavy, size: 16),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  final String title;
-  const _SectionTitle(this.title);
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: const TextStyle(
-        color: _kText,
-        fontSize: 20,
-        fontWeight: FontWeight.w800,
-      ),
-    );
-  }
-}
+// ═══════════════════════════════════════════════════════════════════════════
+// 🧱 COMPOSANTS PARTAGÉS
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _SheetHandle extends StatelessWidget {
   const _SheetHandle();
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      width: 40,
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      width: 36,
       height: 4,
       decoration: BoxDecoration(
-        color: _kLine,
+        color: _kGlassBorder,
         borderRadius: BorderRadius.circular(2),
       ),
     );
@@ -2947,27 +2833,32 @@ class _AboutStat extends StatelessWidget {
   final String value;
   final String label;
   const _AboutStat({required this.value, required this.label});
+
   @override
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        margin: const EdgeInsets.only(right: 6),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: _kBg,
+          color: _kGlass,
           borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _kGlassBorder),
         ),
         child: Column(
           children: [
             Text(
               value,
               style: const TextStyle(
-                color: _kNavy,
-                fontSize: 20,
+                color: _kGold,
+                fontSize: 16,
                 fontWeight: FontWeight.w900,
               ),
             ),
-            Text(label, style: const TextStyle(color: _kMuted, fontSize: 11)),
+            Text(
+              label,
+              style: const TextStyle(color: _kFaint, fontSize: 9.5),
+            ),
           ],
         ),
       ),
@@ -2979,32 +2870,35 @@ class _ErrorBanner extends StatelessWidget {
   final String message;
   final VoidCallback onDismiss;
   const _ErrorBanner({required this.message, required this.onDismiss});
+
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return _Glass(
+      blur: 0,
+      radius: 12,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF3F2),
-        borderRadius: BorderRadius.circular(12),
-      ),
+      tint: _kLive.withOpacity(0.12),
+      border: _kLive.withOpacity(0.40),
       child: Row(
         children: [
-          const Icon(Icons.wifi_off, color: AfconHub.liveRed, size: 18),
+          const Icon(Icons.wifi_off, color: _kLive, size: 15),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(color: Color(0xFF7A271A), fontSize: 11.5),
+              style: const TextStyle(color: _kMuted, fontSize: 10),
             ),
           ),
           TextButton(
             onPressed: onDismiss,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             child: const Text(
               'OK',
-              style: TextStyle(
-                color: AfconHub.liveRed,
-                fontWeight: FontWeight.w700,
-              ),
+              style: TextStyle(color: _kLive, fontWeight: FontWeight.w700, fontSize: 11),
             ),
           ),
         ],
@@ -3015,91 +2909,89 @@ class _ErrorBanner extends StatelessWidget {
 
 class _InstitutionalFooter extends StatelessWidget {
   const _InstitutionalFooter();
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: _kNavy,
-        borderRadius: BorderRadius.circular(20),
-      ),
+    return _Glass(
+      radius: 20,
+      blur: 18,
+      tint: _kNavy.withOpacity(0.55),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 34,
-                height: 34,
+                width: 28,
+                height: 28,
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
+                  color: _kGlass,
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: _kGlassBorder),
                 ),
                 child: const Center(
                   child: Text(
                     'CAF',
                     style: TextStyle(
-                      color: _kGreen,
+                      color: _kGold,
                       fontWeight: FontWeight.w900,
-                      fontSize: 11,
+                      fontSize: 8.5,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 9),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'THIX HUB  -  PAMOJA',
+                      'THIX HUB · PAMOJA',
                       style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
+                        color: _kText,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 0.4,
                       ),
                     ),
                     Text(
-                      'Plateforme des supporters - AFCON 2027',
-                      style: TextStyle(color: Colors.white70, fontSize: 11),
+                      'Plateforme des supporters · AFCON 2027',
+                      style: TextStyle(color: _kFaint, fontSize: 9.5),
                     ),
                   ],
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
                   color: _kGold,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Text(
                   '2027',
                   style: TextStyle(
-                    color: _kNavy,
-                    fontSize: 10,
+                    color: _kNavyDeep,
+                    fontSize: 9,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Container(height: 1, color: Colors.white.withOpacity(0.12)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          Container(height: 1, color: _kGlassBorder),
+          const SizedBox(height: 10),
           const Text(
-            'Kenya - Tanzanie - Ouganda  |  19 juin - 18 juillet 2027\nContenu officiel 【entity-CAF¦canonical_name=CAF】, donnees en direct et services pour les supporters.',
-            style: TextStyle(color: Colors.white60, fontSize: 11, height: 1.5),
+            'Kenya · Tanzanie · Ouganda  |  19 juin – 18 juillet 2027\n'
+            'Contenu officiel CAF, données en direct et services pour les supporters.',
+            style: TextStyle(color: _kFaint, fontSize: 9.5, height: 1.5),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           const Text(
             'THIX HUB  x  SONATHIX GROUP',
             style: TextStyle(
               color: _kGold,
-              fontSize: 10,
+              fontSize: 8.5,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.8,
             ),
@@ -3112,7 +3004,7 @@ class _InstitutionalFooter extends StatelessWidget {
 
 String _relativeTime(DateTime date) {
   final diff = DateTime.now().difference(date);
-  if (diff.inMinutes < 1) return 'A l\'instant';
+  if (diff.inMinutes < 1) return 'À l\'instant';
   if (diff.inMinutes < 60) return 'Il y a ${diff.inMinutes} min';
   if (diff.inHours < 24) return 'Il y a ${diff.inHours} h';
   return 'Il y a ${diff.inDays} j';
