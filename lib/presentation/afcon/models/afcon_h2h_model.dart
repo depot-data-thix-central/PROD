@@ -1,21 +1,6 @@
-// ═══════════════════════════════════════════════════════════════════════════
-// 📁 ROUTE : lib/presentation/afcon/models/afcon_h2h_model.dart
-// ═══════════════════════════════════════════════════════════════════════════
-// 🤝 CONFRONTATIONS / FORME / JOUEURS CLÉS — 100 % dérivé des données locales
-// ─ AfconH2H : bilan V/N/D, buts, BTTS, 5 dernières confrontations
-// ─ AfconTeamForm : 5 derniers matchs, points, séries, clean sheets
-// ─ AfconTeamLeaders : buteurs / passeurs par équipe (depuis les événements)
-// ─ AfconPreMatchBrief : insights d'avant-match générés (pur, testable)
-// ─ Défensif : scores null ignorés, déduplication, tri stable
-// ─ Aucune logique dans les vues (convention du dépôt), aucun codegen
-// ═══════════════════════════════════════════════════════════════════════════
-
+// 🤝 CONFRONTATIONS / FORME / JOUEURS CLÉS — 100 % dérivé des données locales.
 import 'afcon_enums.dart' show CompetitionStage, MatchEventType;
 import 'afcon_match_model.dart' show AfconMatch, MatchEvent;
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 🏁 RÉSULTAT (perspective d'une équipe) — libellés FR : V / N / D
-// ═══════════════════════════════════════════════════════════════════════════
 
 enum AfconFormOutcome {
   win('V', 'Victoire'),
@@ -26,10 +11,6 @@ enum AfconFormOutcome {
   final String label;
   final String fullLabel;
 }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 🤝 UNE CONFRONTATION
-// ═══════════════════════════════════════════════════════════════════════════
 
 class AfconH2HMeeting {
   const AfconH2HMeeting({
@@ -59,8 +40,7 @@ class AfconH2HMeeting {
   bool get isDraw => homeScore == awayScore;
   bool get bothTeamsScored => homeScore > 0 && awayScore > 0;
 
-  int goalsFor(String teamId) =>
-      teamId == homeTeamId ? homeScore : awayScore;
+  int goalsFor(String teamId) => teamId == homeTeamId ? homeScore : awayScore;
   int goalsAgainst(String teamId) =>
       teamId == homeTeamId ? awayScore : homeScore;
 
@@ -103,10 +83,6 @@ class AfconH2HMeeting {
   int get hashCode => matchId.hashCode;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 🤝 BILAN DES CONFRONTATIONS (teamA = domicile du match courant)
-// ═══════════════════════════════════════════════════════════════════════════
-
 class AfconH2H {
   const AfconH2H({
     required this.teamAId,
@@ -116,9 +92,7 @@ class AfconH2H {
 
   final String teamAId;
   final String teamBId;
-
-  /// Plus récente → plus ancienne.
-  final List<AfconH2HMeeting> meetings;
+  final List<AfconH2HMeeting> meetings; // récente → ancienne
 
   int get total => meetings.length;
   int get draws => meetings.where((m) => m.isDraw).length;
@@ -127,17 +101,14 @@ class AfconH2H {
   int get winsB =>
       meetings.where((m) => m.resultFor(teamBId) == AfconFormOutcome.win).length;
 
-  int get goalsA =>
-      meetings.fold(0, (sum, m) => sum + m.goalsFor(teamAId));
-  int get goalsB =>
-      meetings.fold(0, (sum, m) => sum + m.goalsFor(teamBId));
+  int get goalsA => meetings.fold(0, (sum, m) => sum + m.goalsFor(teamAId));
+  int get goalsB => meetings.fold(0, (sum, m) => sum + m.goalsFor(teamBId));
 
   int get bothTeamsScoredCount =>
       meetings.where((m) => m.bothTeamsScored).length;
 
   List<AfconH2HMeeting> get lastFive => meetings.take(5).toList();
 
-  /// Équipe dominante au bilan (null si égalité parfaite).
   String? get edgeTeamId {
     if (winsA > winsB) return teamAId;
     if (winsB > winsA) return teamBId;
@@ -159,10 +130,6 @@ class AfconH2H {
     return AfconH2H(teamAId: teamAId, teamBId: teamBId, meetings: meetings);
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 📈 FORME D'UNE ÉQUIPE (5 derniers matchs, tous adversaires)
-// ═══════════════════════════════════════════════════════════════════════════
 
 class AfconFormEntry {
   const AfconFormEntry({
@@ -191,11 +158,8 @@ class AfconTeamForm {
   const AfconTeamForm({required this.teamId, required this.entries});
 
   final String teamId;
+  final List<AfconFormEntry> entries; // récent → ancien
 
-  /// Plus récent → plus ancien.
-  final List<AfconFormEntry> entries;
-
-  /// Affichage gauche → droite : ancien → récent (convention V-N-D).
   List<AfconFormEntry> get displayEntries => entries.reversed.toList();
 
   int get wins =>
@@ -212,7 +176,6 @@ class AfconTeamForm {
 
   String get formLabel => displayEntries.map((e) => e.outcome.label).join();
 
-  /// Série en cours (depuis le match le plus récent).
   ({AfconFormOutcome outcome, int length}) get currentStreak {
     if (entries.isEmpty) {
       return (outcome: AfconFormOutcome.draw, length: 0);
@@ -267,10 +230,6 @@ class AfconTeamForm {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// ⭐ JOUEURS CLÉS PAR ÉQUIPE (buteurs / passeurs, depuis les événements)
-// ═══════════════════════════════════════════════════════════════════════════
-
 class AfconPlayerTally {
   const AfconPlayerTally({
     required this.playerId,
@@ -312,8 +271,8 @@ class AfconTeamLeaders {
       if (!m.status.isCompleted) continue;
       if (m.homeTeamId != teamId && m.awayTeamId != teamId) continue;
       for (final e in eventsByMatchId[m.id] ?? const <MatchEvent>[]) {
-        final eventTeam = e.playerTeamId ??
-            (e.isHomeTeam ? m.homeTeamId : m.awayTeamId);
+        final eventTeam =
+            e.playerTeamId ?? (e.isHomeTeam ? m.homeTeamId : m.awayTeamId);
 
         if (e.type == MatchEventType.goal ||
             e.type == MatchEventType.penaltyGoal) {
@@ -353,10 +312,6 @@ class AfconTeamLeaders {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 🧠 BRIEF D'AVANT-MATCH + INSIGHTS (pur → testable unitairement)
-// ═══════════════════════════════════════════════════════════════════════════
-
 class AfconPreMatchBrief {
   const AfconPreMatchBrief({
     required this.h2h,
@@ -381,13 +336,12 @@ class AfconPreMatchBrief {
         h2h: AfconH2H.fromMatches(match.homeTeamId, match.awayTeamId, all),
         homeForm: AfconTeamForm.fromMatches(match.homeTeamId, all),
         awayForm: AfconTeamForm.fromMatches(match.awayTeamId, all),
-        homeLeaders: AfconTeamLeaders.fromEvents(
-            match.homeTeamId, all, eventsByMatchId),
-        awayLeaders: AfconTeamLeaders.fromEvents(
-            match.awayTeamId, all, eventsByMatchId),
+        homeLeaders:
+            AfconTeamLeaders.fromEvents(match.homeTeamId, all, eventsByMatchId),
+        awayLeaders:
+            AfconTeamLeaders.fromEvents(match.awayTeamId, all, eventsByMatchId),
       );
 
-  /// Insights FR (max 5), affichés en chips dans l'onglet Résumé.
   List<String> insights(String homeName, String awayName) {
     final out = <String>[];
 
@@ -399,7 +353,8 @@ class AfconPreMatchBrief {
       if (h2h.bothTeamsScoredCount > 0) {
         out.add('Les deux équipes ont marqué lors de '
             '${h2h.bothTeamsScoredCount} des ${h2h.total} '
-            'dernière${h2h.total > 1 ? 's' : ''} confrontation${h2h.total > 1 ? 's' : ''}.');
+            'dernière${h2h.total > 1 ? 's' : ''} '
+            'confrontation${h2h.total > 1 ? 's' : ''}.');
       }
     }
 
@@ -413,14 +368,16 @@ class AfconPreMatchBrief {
       }
       final streak = side.form.currentStreak;
       if (streak.outcome == AfconFormOutcome.win && streak.length >= 3) {
-        out.add('${side.name} reste sur ${streak.length} victoires consécutives.');
+        out.add(
+            '${side.name} reste sur ${streak.length} victoires consécutives.');
       }
     }
 
-    final scorer = homeLeaders.topScorer?.goals ?? 0 >=
-            (awayLeaders.topScorer?.goals ?? 0)
-        ? homeLeaders.topScorer
-        : awayLeaders.topScorer;
+    // ✅ FIX CI : parenthésage explicite (?? avant >=).
+    final homeGoals = homeLeaders.topScorer?.goals ?? 0;
+    final awayGoals = awayLeaders.topScorer?.goals ?? 0;
+    final scorer =
+        homeGoals >= awayGoals ? homeLeaders.topScorer : awayLeaders.topScorer;
     if (scorer != null && scorer.goals >= 2 && scorer.playerName != null) {
       out.add('${scorer.playerName} est en forme : '
           '${scorer.goals} buts sur le tournoi.');
