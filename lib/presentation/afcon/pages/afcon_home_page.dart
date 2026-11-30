@@ -1,8 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/pages/afcon_home_page.dart
 // 🏠 HUB CAN 2027 « PAMOJA »
-// ─ 12 services · Traducteur au centre (corrigé) · Visa connecté à l'IA
-// ─ 5 langues conservées · Guides DB (zéro texte en dur pour les règles)
+// ─ 12 services · Traducteur au centre (non coupé) · Visa connecté à l'IA
+// ─ 5 langues conservées · Guides & Alertes 100% dynamiques via DB
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -46,7 +46,7 @@ const _kLine = Color(0x1F006B3F);
 enum _GuideType { rules, customs }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🌍 TRADUCTIONS (5 LANGUES CONSERVÉES)
+// 🗄️ PROVIDER DB DYNAMIQUE (Remplace les textes en dur)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _Sec {
@@ -55,17 +55,46 @@ class _Sec {
   const _Sec(this.title, this.items);
 }
 
+class AfconDynamicContent {
+  final String alertDefault;
+  final Map<String, List<_Sec>> guides;
+  const AfconDynamicContent({required this.alertDefault, required this.guides});
+}
+
+// ⚠️ À REMPLACER par votre vrai appel API (ex: Supabase)
+final afconDynamicContentProvider = FutureProvider<AfconDynamicContent>((ref) async {
+  await Future.delayed(const Duration(milliseconds: 400)); // Simule réseau
+  return const AfconDynamicContent(
+    alertDefault: "AFCON 2027 tickets go on sale on 15 April 2027 (From DB).",
+    guides: {
+      'rules': [
+        _Sec('Match', ['90 mins', 'VAR', 'CAF rules']),
+        _Sec('Fair play', ['Respect fans', 'No flares', 'No politics']),
+      ],
+      'customs': [
+        _Sec('Currency', ['Declare > 10k', 'Keep receipts']),
+        _Sec('Prohibited', ['Drugs', 'Weapons']),
+      ],
+    },
+  );
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🌍 TRADUCTIONS (5 LANGUES CONSERVÉES)
+// ═══════════════════════════════════════════════════════════════════════════
+
 class _L {
   final String code;
   final String localeTag;
-  const _L._(this.code, this.localeTag);
+  final AfconDynamicContent db;
 
-  static const _supported = {'en', 'fr', 'sw', 'pt', 'ar'};
+  const _L._(this.code, this.localeTag, this.db);
 
-  factory _L.of(BuildContext context) {
+  factory _L.of(BuildContext context, AfconDynamicContent db) {
     final loc = Localizations.localeOf(context);
-    final code = _supported.contains(loc.languageCode) ? loc.languageCode : 'en';
-    return _L._(code, loc.toString());
+    final supported = {'en', 'fr', 'sw', 'pt', 'ar'};
+    final code = supported.contains(loc.languageCode) ? loc.languageCode : 'en';
+    return _L._(code, loc.toString(), db);
   }
 
   bool get isRtl => code == 'ar';
@@ -102,21 +131,8 @@ class _L {
     return t('city_uganda');
   }
 
-  // Guide dynamique : règles & douanes viennent de la DB
-  List<_Sec> guide(_GuideType type) {
-    // Simulation de récupération DB (à remplacer par un provider)
-    if (type == _GuideType.rules) {
-      return [
-        _Sec('Match', ['90 minutes, extra time, penalties', 'VAR on every match', 'Substitutions per CAF']),
-        _Sec('Fair play', ['Respect fans and players', 'No flares or lasers', 'No political banners']),
-      ];
-    } else {
-      return [
-        _Sec('Currency', ['Declare > 10 000 USD', 'Keep exchange receipts']),
-        _Sec('Prohibited', ['Drugs, weapons', 'Undeclared animal products']),
-      ];
-    }
-  }
+  List<_Sec> guide(_GuideType type) => db.guides[type.name] ?? [];
+  String get alertDefault => db.alertDefault;
 
   String relativeTime(DateTime date) {
     final diff = DateTime.now().difference(date);
@@ -132,7 +148,6 @@ const Map<String, Map<String, String>> _kStrings = {
     'afcon_title': "AFCON 2027", 'hosts_line': "Kenya · Tanzania · Uganda", 'dates': "19 June – 18 July 2027",
     'official_caf': "OFFICIAL · CAF", 'learn_more': "Learn more", 'tagline': "United by football",
     'alert_title': "Alert Info", 'official': "OFFICIAL", 'see_more': "See more",
-    'alert_default': "AFCON 2027 tickets go on sale on 15 April 2027.",
     'sec_match_title': "Match of the Day", 'sec_match_sub': "Official CAF competition",
     'calendar_action': "Schedule", 'no_program': "Schedule being published",
     'no_program_sub': "The official schedule will be published by CAF.", 'see_calendar': "View schedule",
@@ -163,7 +178,6 @@ const Map<String, Map<String, String>> _kStrings = {
     'afcon_title': "CAN 2027", 'hosts_line': "Kenya · Tanzanie · Ouganda", 'dates': "19 juin – 18 juillet 2027",
     'official_caf': "OFFICIEL · CAF", 'learn_more': "En savoir plus", 'tagline': "Unis par le football",
     'alert_title': "Alert Info", 'official': "OFFICIEL", 'see_more': "Voir plus",
-    'alert_default': "Les billets AFCON 2027 sont disponibles dès le 15 avril 2027.",
     'sec_match_title': "Match du Jour", 'sec_match_sub': "Compétition officielle CAF",
     'calendar_action': "Calendrier", 'no_program': "Programme en cours de publication",
     'no_program_sub': "Le calendrier officiel sera publié par la CAF.", 'see_calendar': "Voir le calendrier",
@@ -194,7 +208,6 @@ const Map<String, Map<String, String>> _kStrings = {
     'afcon_title': "AFCON 2027", 'hosts_line': "Kenya · Tanzania · Uganda", 'dates': "Juni 19 – Julai 18, 2027",
     'official_caf': "RASMI · CAF", 'learn_more': "Jifunze zaidi", 'tagline': "Tumeunganishwa na mpira",
     'alert_title': "Taarifa za Haraka", 'official': "RASMI", 'see_more': "Tazama zaidi",
-    'alert_default': "Tiketi za AFCON 2027 zitapatikana kuanzia tarehe 15 Aprili 2027.",
     'sec_match_title': "Mechi ya Leo", 'sec_match_sub': "Mashindano rasmi ya CAF",
     'calendar_action': "Ratiba", 'no_program': "Ratiba inaandaliwa",
     'no_program_sub': "Ratiba rasmi itachapishwa na CAF.", 'see_calendar': "Tazama ratiba",
@@ -223,7 +236,6 @@ const Map<String, Map<String, String>> _kStrings = {
     'afcon_title': "CAN 2027", 'hosts_line': "Quénia · Tanzânia · Uganda", 'dates': "19 de junho – 18 de julho de 2027",
     'official_caf': "OFICIAL · CAF", 'learn_more': "Saber mais", 'tagline': "Unidos pelo futebol",
     'alert_title': "Alerta Info", 'official': "OFICIAL", 'see_more': "Ver mais",
-    'alert_default': "Os bilhetes da CAN 2027 estarão disponíveis a partir de 15 de abril de 2027.",
     'sec_match_title': "Jogo do Dia", 'sec_match_sub': "Competição oficial da CAF",
     'calendar_action': "Calendário", 'no_program': "Programa em publicação",
     'no_program_sub': "O calendário oficial será publicado pela CAF.", 'see_calendar': "Ver calendário",
@@ -250,7 +262,6 @@ const Map<String, Map<String, String>> _kStrings = {
     'afcon_title': "كأس إفريقيا 2027", 'hosts_line': "كينيا · تنزانيا · أوغندا", 'dates': "19 يونيو – 18 يوليو 2027",
     'official_caf': "رسمي · CAF", 'learn_more': "اعرف المزيد", 'tagline': "متحدون بكرة القدم",
     'alert_title': "تنبيه", 'official': "رسمي", 'see_more': "عرض المزيد",
-    'alert_default': "تذاكر كأس إفريقيا 2027 متاحة ابتداءً من 15 أبريل 2027.",
     'sec_match_title': "مباراة اليوم", 'sec_match_sub': "مسابقة رسمية",
     'calendar_action': "الجدول", 'no_program': "قيد النشر", 'no_program_sub': "سيتم نشر الجدول قريباً",
     'see_calendar': "عرض الجدول", 'today': "اليوم", 'tomorrow': "غدًا", 'finished': "انتهت",
@@ -332,14 +343,13 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
   void _openMatchesHub() => _push(const AfconMatchesPage());
   void _openNews(AfconNews news) => _push(AfconNewsDetailPage(news: news));
 
-  void _comingSoon(String name) {
-    final l = _L.of(context);
+  void _comingSoon(String name, _L l) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.t('soon', args: {'name': name}))));
   }
 
-  void _openSos() => widget.onOpenSos?.call() ?? _comingSoon(_L.of(context).t('nav_sos'));
-  void _openMedical() => widget.onOpenSos?.call() ?? _comingSoon(_L.of(context).t('svc_medical'));
-  void _openTranslator() { HapticFeedback.selectionClick(); widget.onOpenTranslator?.call() ?? _comingSoon(_L.of(context).t('nav_translator')); }
+  void _openSos(_L l) => widget.onOpenSos?.call() ?? _comingSoon(l.t('nav_sos'), l);
+  void _openMedical(_L l) => widget.onOpenSos?.call() ?? _comingSoon(l.t('svc_medical'), l);
+  void _openTranslator() { HapticFeedback.selectionClick(); widget.onOpenTranslator?.call() ?? _comingSoon(_L.of(context, const AfconDynamicContent(alertDefault: '', guides: {})).t('nav_translator'), _L.of(context, const AfconDynamicContent(alertDefault: '', guides: {}))); }
   void _openDiscover() { HapticFeedback.selectionClick(); widget.onOpenDiscover?.call() ?? _push(const StadiumMapPage()); }
 
   void _goHome() {
@@ -348,7 +358,12 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
   }
 
   void _showSearch() => showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: Colors.transparent, builder: (_) => const AfconSearchSheet());
-  void _showGuide(_GuideType type) => showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: Colors.transparent, builder: (_) => _GuideSheet(type: type));
+  
+  void _showGuide(_GuideType type) {
+    final db = ref.read(afconDynamicContentProvider).valueOrNull ?? const AfconDynamicContent(alertDefault: '', guides: {});
+    final l = _L.of(context, db);
+    showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: Colors.transparent, builder: (_) => _GuideSheet(type: type, l: l));
+  }
 
   AfconMatch? _pickMatchOfDay(AfconState state) {
     final now = DateTime.now();
@@ -364,7 +379,17 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
 
   @override
   Widget build(BuildContext context) {
-    final l = _L.of(context);
+    final dbAsync = ref.watch(afconDynamicContentProvider);
+    
+    return dbAsync.when(
+      loading: () => const Scaffold(backgroundColor: Colors.white, body: Center(child: CircularProgressIndicator(color: _kGreen))),
+      error: (e, _) => Scaffold(backgroundColor: Colors.white, body: Center(child: Text('Erreur DB: $e', style: const TextStyle(color: _kRed)))),
+      data: (db) => _buildPage(context, db),
+    );
+  }
+
+  Widget _buildPage(BuildContext context, AfconDynamicContent db) {
+    final l = _L.of(context, db);
     final state = ref.watch(afconNotifierProvider);
     final unread = ref.watch(afconNewsUnreadCountProvider);
     final breaking = ref.watch(afconBreakingNewsProvider);
@@ -397,38 +422,39 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                             AnimatedBuilder(
                               animation: _hero,
                               builder: (context, _) => _HeroBanner(
-                                hero: _hero, onAbout: () => _showAboutSheet(state), onEdit: () => AfconHeroAdminSheet.show(context, _hero),
+                                hero: _hero, onAbout: () => _showAboutSheet(state, l), onEdit: () => AfconHeroAdminSheet.show(context, _hero),
                               ),
                             ),
                             const SizedBox(height: 12),
-                            _HostsStrip(state: state, onTap: (teamId) => _openSchedule(teamId: teamId)),
+                            _HostsStrip(state: state, onTap: (teamId) => _openSchedule(teamId: teamId), l: l),
                             const SizedBox(height: 12),
                             if (state.errorMessage != null) ...[
                               _ErrorBanner(message: state.errorMessage!, onDismiss: () => ref.read(afconNotifierProvider.notifier).clearError()),
                               const SizedBox(height: 12),
                             ],
-                            _AlertBanner(news: breaking.isNotEmpty ? breaking.first : null, onTap: () => breaking.isNotEmpty ? _openNews(breaking.first) : _showAboutSheet(state)),
+                            _AlertBanner(news: breaking.isNotEmpty ? breaking.first : null, onTap: () => breaking.isNotEmpty ? _openNews(breaking.first) : _showAboutSheet(state, l), l: l),
                             const SizedBox(height: 18),
-                            _SectionHeader(title: l.t('sec_match_title'), subtitle: l.t('sec_match_sub'), actionLabel: l.t('calendar_action'), onAction: _openSchedule),
+                            _SectionHeader(title: l.t('sec_match_title'), subtitle: l.t('sec_match_sub'), actionLabel: l.t('calendar_action'), onAction: () => _openSchedule()),
                             const SizedBox(height: 8),
-                            _MatchOfDayCard(state: state, match: match, livePulse: _livePulse, onOpen: _openMatch, onOpenSchedule: _openSchedule),
+                            _MatchOfDayCard(state: state, match: match, livePulse: _livePulse, onOpen: _openMatch, onOpenSchedule: () => _openSchedule(), l: l),
                             const SizedBox(height: 18),
                             
-                            // ─── SERVICES PANEL ───
                             _ServicesPanel(
+                              l: l,
                               onMatchs: _openMatchesHub,
                               onNavette: () => _push(const StadiumMapPage()),
-                              onMedical: _openMedical,
-                              onAlertInfo: _showNewsSheet,
-                              onTickets: () => _comingSoon(l.t('svc_tickets')),
+                              onMedical: () => _openMedical(l),
+                              onAlertInfo: () => _showNewsSheet(l),
+                              onTickets: () => _comingSoon(l.t('svc_tickets'), l),
                               onRules: () => _showGuide(_GuideType.rules),
-                              onVisa: () => VisaEligibilitySheet.show(context), // ✅ Connecté à l'IA
+                              onVisa: () => VisaEligibilitySheet.show(context), 
                               onCustoms: () => _showGuide(_GuideType.customs),
-                              comingSoon: _comingSoon,
+                              comingSoon: (s) => _comingSoon(s, l),
                             ),
+                            
                             const SizedBox(height: 14),
-                            _FanZoneBanner(onPronostics: () => _showPredictionSheet(state), comingSoon: _comingSoon),
-                            const SizedBox(height: 130), // Espace pour la navbar
+                            _FanZoneBanner(onPronostics: () => _showPredictionSheet(state, l), comingSoon: (s) => _comingSoon(s, l), l: l),
+                            const SizedBox(height: 130), 
                           ],
                         ),
                       ),
@@ -437,7 +463,6 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                 ),
               ),
               
-              // ─── NAV BAR ───
               Positioned(
                 left: 0, right: 0, bottom: 0,
                 child: SafeArea(
@@ -445,7 +470,7 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: _AfconNavBar(
-                      onHome: _goHome, onAfcon: _openSchedule, onTranslator: _openTranslator, onDiscover: _openDiscover, onSos: _openSos,
+                      onHome: _goHome, onAfcon: () => _openSchedule(), onTranslator: _openTranslator, onDiscover: _openDiscover, onSos: () => _openSos(l), l: l,
                     ),
                   ),
                 ),
@@ -487,18 +512,17 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
         IconButton(constraints: const BoxConstraints.tightFor(width: 38, height: 38), padding: EdgeInsets.zero, icon: const Icon(Icons.search_rounded, color: _kText, size: 22), onPressed: _showSearch),
         Badge(
           isLabelVisible: unread > 0, label: Text('${unread > 99 ? '99+' : unread}'), backgroundColor: _kRed,
-          child: IconButton(constraints: const BoxConstraints.tightFor(width: 38, height: 38), padding: EdgeInsets.zero, icon: const Icon(Icons.notifications_none_rounded, color: _kText, size: 22), onPressed: _showNewsSheet),
+          child: IconButton(constraints: const BoxConstraints.tightFor(width: 38, height: 38), padding: EdgeInsets.zero, icon: const Icon(Icons.notifications_none_rounded, color: _kText, size: 22), onPressed: () => _showNewsSheet(l)),
         ),
         const SizedBox(width: 10),
       ],
     );
   }
 
-  void _showNewsSheet() {
+  void _showNewsSheet(_L l) {
     showModalBottomSheet(
       context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
       builder: (sheetContext) {
-        final l = _L.of(sheetContext);
         return _SheetShell(
           heightFactor: 0.7,
           child: Consumer(
@@ -538,13 +562,12 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     );
   }
 
-  void _showAboutSheet(AfconState state) {
+  void _showAboutSheet(AfconState state, _L l) {
     final teams = state.teamsById.isEmpty ? '24' : '${state.teamsById.length}';
     final stadiums = state.stadiumsById.isEmpty ? '9' : '${state.stadiumsById.length}';
     showModalBottomSheet(
       context: context, backgroundColor: Colors.transparent,
       builder: (sheetContext) {
-        final l = _L.of(sheetContext);
         return _SheetShell(
           child: SafeArea(
             top: false,
@@ -580,18 +603,18 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
     );
   }
 
-  void _showPredictionSheet(AfconState state) {
+  void _showPredictionSheet(AfconState state, _L l) {
     AfconMatch? match = _pickMatchOfDay(state);
     if (match == null || !match.status.isPlayable) {
       match = state.upcomingMatches.where((m) => m.status.isPlayable).firstOrNull;
     }
     if (match == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_L.of(context).t('pred_none'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.t('pred_none'))));
       return;
     }
     showModalBottomSheet(
       context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
-      builder: (_) => _PredictionSheet(match: match!, home: state.teamById(match.homeTeamId), away: state.teamById(match.awayTeamId)),
+      builder: (_) => _PredictionSheet(match: match!, home: state.teamById(match.homeTeamId), away: state.teamById(match.awayTeamId), l: l),
     );
   }
 }
@@ -602,18 +625,18 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
 
 class _AfconNavBar extends StatelessWidget {
   final VoidCallback onHome, onAfcon, onTranslator, onDiscover, onSos;
-  const _AfconNavBar({required this.onHome, required this.onAfcon, required this.onTranslator, required this.onDiscover, required this.onSos});
+  final _L l;
+  const _AfconNavBar({required this.onHome, required this.onAfcon, required this.onTranslator, required this.onDiscover, required this.onSos, required this.l});
 
   @override
   Widget build(BuildContext context) {
-    final l = _L.of(context);
     return SizedBox(
-      height: 68 + 12, // Hauteur ajoutée pour laisser le bouton central dépasser
+      height: 84, // 68 + 16 pour laisser le bouton central déborder
       child: Stack(
         clipBehavior: Clip.none,
         alignment: Alignment.bottomCenter,
         children: [
-          // ── Fond en verre dépoli (hauteur 68)
+          // Fond de la barre
           ClipRRect(
             borderRadius: BorderRadius.circular(30),
             child: BackdropFilter(
@@ -631,7 +654,7 @@ class _AfconNavBar extends StatelessWidget {
                   children: [
                     Expanded(child: _NavItem(icon: Icons.home_rounded, label: l.t('nav_home'), color: _kGreen, onTap: onHome)),
                     Expanded(child: _NavItem(icon: Icons.emoji_events_rounded, label: l.t('nav_afcon'), color: _kMuted, onTap: onAfcon)),
-                    const Spacer(), // Espace vide au centre pour le bouton
+                    const Spacer(), // Espace pour le bouton central
                     Expanded(child: _NavItem(icon: Icons.location_on_rounded, label: l.t('nav_discover'), color: _kMuted, onTap: onDiscover)),
                     Expanded(child: _NavItem(icon: Icons.notifications_active_rounded, label: l.t('nav_sos'), color: _kRed, onTap: onSos)),
                   ],
@@ -639,9 +662,9 @@ class _AfconNavBar extends StatelessWidget {
               ),
             ),
           ),
-          // ── Bouton Traducteur central surélevé (ne sera pas coupé grâce au Stack)
+          // Bouton central (déborde sans être coupé)
           Positioned(
-            top: 0,
+            top: 4,
             child: _NavCenter(label: l.t('nav_translator'), onTap: onTranslator),
           ),
         ],
@@ -706,7 +729,7 @@ class _NavCenter extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🧩 SERVICES PANEL & AUTRES WIDGETS (Identiques à ton code d'origine)
+// 🧩 AUTRES WIDGETS
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _Service {
@@ -717,11 +740,11 @@ class _Service {
 class _ServicesPanel extends StatelessWidget {
   final VoidCallback onMatchs, onNavette, onMedical, onAlertInfo, onTickets, onRules, onVisa, onCustoms;
   final void Function(String) comingSoon;
-  const _ServicesPanel({required this.onMatchs, required this.onNavette, required this.onMedical, required this.onAlertInfo, required this.onTickets, required this.onRules, required this.onVisa, required this.onCustoms, required this.comingSoon});
+  final _L l;
+  const _ServicesPanel({required this.onMatchs, required this.onNavette, required this.onMedical, required this.onAlertInfo, required this.onTickets, required this.onRules, required this.onVisa, required this.onCustoms, required this.comingSoon, required this.l});
 
   @override
   Widget build(BuildContext context) {
-    final l = _L.of(context);
     final services = <_Service>[
       _Service(Icons.sports_soccer_rounded, _kGreen, l.t('svc_matches'), onMatchs),
       _Service(Icons.confirmation_number_rounded, _kRed, l.t('svc_tickets'), onTickets, badge: l.t('badge_official')),
@@ -813,20 +836,631 @@ class _ServiceItem extends StatelessWidget {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 🛂 SHEET GUIDE (RÈGLES / DOUANE) - Contenu dynamique
-// ═══════════════════════════════════════════════════════════════════════════
-
-class _GuideSheet extends StatelessWidget {
-  final _GuideType type;
-  const _GuideSheet({required this.type});
+class _FanZoneBanner extends StatelessWidget {
+  final VoidCallback onPronostics;
+  final void Function(String) comingSoon;
+  final _L l;
+  const _FanZoneBanner({required this.onPronostics, required this.comingSoon, required this.l});
 
   @override
   Widget build(BuildContext context) {
-    final l = _L.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: () => comingSoon(l.t('fan_title')),
+      child: _Glass(
+        radius: 24,
+        border: _kGreen.withOpacity(0.30),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [_kLime.withOpacity(0.20), Colors.white.withOpacity(0.80), _kYellow.withOpacity(0.22)],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(width: 34, height: 34, decoration: BoxDecoration(color: _kGreen.withOpacity(0.12), shape: BoxShape.circle), child: const Icon(Icons.groups_rounded, color: _kGreen, size: 19)),
+                const SizedBox(width: 9),
+                Flexible(child: Text(l.t('fan_title'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _kText, fontSize: 15.5, fontWeight: FontWeight.w900))),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(color: _kYellow, borderRadius: BorderRadius.circular(14)),
+                    child: Text(l.t('fan_badge'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _kGreenDeep, fontSize: 8.5, fontWeight: FontWeight.w900)),
+                  ),
+                ),
+                const Spacer(),
+                Icon(l.isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: _kMuted, size: 20),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(l.t('fan_join'), style: const TextStyle(color: _kText, fontSize: 12.5, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text(l.t('fan_sub'), style: const TextStyle(color: _kMuted, fontSize: 10.5)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6, runSpacing: 6,
+              children: [
+                _FanChip(icon: Icons.emoji_events_rounded, label: l.t('fan_predictions'), onTap: onPronostics),
+                _FanChip(icon: Icons.photo_camera_rounded, label: l.t('fan_photos'), onTap: () => comingSoon(l.t('fan_photos'))),
+                _FanChip(icon: Icons.chat_bubble_rounded, label: l.t('fan_chat'), onTap: () => comingSoon(l.t('fan_chat'))),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FanChip extends StatelessWidget {
+  final IconData icon; final String label; final VoidCallback onTap;
+  const _FanChip({required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withOpacity(0.85), borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18), onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: _kGreen.withOpacity(0.22))),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: _kGreen, size: 13),
+              const SizedBox(width: 5),
+              Text(label, style: const TextStyle(color: _kText, fontSize: 10, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HostsStrip extends StatelessWidget {
+  final AfconState state; final void Function(String? teamId) onTap; final _L l;
+  const _HostsStrip({required this.state, required this.onTap, required this.l});
+
+  static const Map<AfconCountry, String> _hostIso = {
+    AfconCountry.kenya: 'ke', AfconCountry.tanzania: 'tz', AfconCountry.uganda: 'ug',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return _Glass(
+      radius: 20, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          for (final e in _hostIso.entries)
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
+                String? teamId;
+                for (final t in state.teamsById.values) { if (t.country == e.key) { teamId = t.id; break; } }
+                onTap(teamId);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                child: Column(
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), border: Border.all(color: Colors.white, width: 1.5), boxShadow: [BoxShadow(color: _kGreen.withOpacity(0.18), blurRadius: 8, offset: const Offset(0, 3))]),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: CachedNetworkImage(
+                          imageUrl: 'https://flagcdn.com/w160/${e.value}.png',
+                          width: 46, height: 30, fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(width: 46, height: 30, color: _kLine),
+                          errorWidget: (_, __, ___) => SizedBox(width: 46, height: 30, child: Center(child: Text(e.key.flagEmoji, style: const TextStyle(fontSize: 18)))),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(l.country(e.key), style: const TextStyle(color: _kText, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    Text(l.city(e.key), style: const TextStyle(color: _kFaint, fontSize: 8.5)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AlertBanner extends StatelessWidget {
+  final AfconNews? news; final VoidCallback onTap; final _L l;
+  const _AlertBanner({required this.news, required this.onTap, required this.l});
+
+  @override
+  Widget build(BuildContext context) {
+    final message = news?.sanitizedTitle ?? l.alertDefault;
+    return _Glass(
+      radius: 20, padding: const EdgeInsets.all(12), border: _kYellow.withOpacity(0.70), tint: const Color(0xCCFFF9DB),
+      child: Row(
+        children: [
+          Container(width: 38, height: 38, decoration: const BoxDecoration(color: _kYellow, shape: BoxShape.circle), child: const Icon(Icons.campaign_rounded, color: _kGreenDeep, size: 20)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(child: Text(l.t('alert_title'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _kText, fontWeight: FontWeight.w900, fontSize: 12))),
+                    const SizedBox(width: 6),
+                    Container(width: 7, height: 7, decoration: const BoxDecoration(color: _kRed, shape: BoxShape.circle)),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: _kGreen.withOpacity(0.10), borderRadius: BorderRadius.circular(8)),
+                      child: Text(l.t('official'), style: const TextStyle(color: _kGreen, fontSize: 7.5, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(message, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _kMuted, fontSize: 10.5, height: 1.3)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: _kGreen, borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18), onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                child: Row(
+                  children: [
+                    Text(l.t('see_more'), style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    Icon(l.isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: Colors.white, size: 14),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  final String message; final VoidCallback onDismiss;
+  const _ErrorBanner({required this.message, required this.onDismiss});
+
+  @override
+  Widget build(BuildContext context) {
+    return _Glass(
+      blur: 0, radius: 16, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), tint: const Color(0xFFFFEDEC), border: _kRed.withOpacity(0.35),
+      child: Row(
+        children: [
+          const Icon(Icons.wifi_off_rounded, color: _kRed, size: 16),
+          const SizedBox(width: 8),
+          Expanded(child: Text(message, style: const TextStyle(color: _kMuted, fontSize: 10.5))),
+          TextButton(
+            onPressed: onDismiss,
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            child: const Text('OK', style: TextStyle(color: _kRed, fontWeight: FontWeight.w800, fontSize: 11.5)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MatchOfDayCard extends StatelessWidget {
+  final AfconState state; final AfconMatch? match; final AnimationController livePulse; final void Function(String matchId) onOpen; final VoidCallback onOpenSchedule; final _L l;
+  const _MatchOfDayCard({required this.state, required this.match, required this.livePulse, required this.onOpen, required this.onOpenSchedule, required this.l});
+
+  String _dayLabel(DateTime d) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(d.year, d.month, d.day);
+    if (day == today) return l.t('today');
+    if (day == today.add(const Duration(days: 1))) return l.t('tomorrow');
+    return l.date('EEE d MMM', d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (match == null) {
+      return SizedBox(
+        width: double.infinity,
+        child: _Glass(
+          child: Column(
+            children: [
+              const Icon(Icons.event_available_rounded, color: _kGreen, size: 30),
+              const SizedBox(height: 8),
+              Text(l.t('no_program'), textAlign: TextAlign.center, style: const TextStyle(color: _kText, fontWeight: FontWeight.w800, fontSize: 12.5)),
+              const SizedBox(height: 3),
+              Text(l.t('no_program_sub'), textAlign: TextAlign.center, style: const TextStyle(color: _kFaint, fontSize: 10.5)),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: onOpenSchedule,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _kGreen, side: BorderSide(color: _kGreen.withOpacity(0.45)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9), textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                ),
+                child: Text(l.t('see_calendar')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final m = match!;
+    final home = state.teamById(m.homeTeamId);
+    final away = state.teamById(m.awayTeamId);
+    final stadium = state.stadiumById(m.stadiumId);
+    final isLive = m.status.isLive;
+    final isFinished = m.status.isCompleted;
+    final time = DateFormat('HH:mm').format(m.scheduledAt);
+    final venue = stadium != null ? '${stadium.name}, ${stadium.city}' : l.t('tbc_stadium');
+
+    return InkWell(
+      onTap: () => onOpen(m.id), borderRadius: BorderRadius.circular(22),
+      child: _Glass(
+        padding: EdgeInsets.zero,
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [_kGreen.withOpacity(0.12), _kYellow.withOpacity(0.14), _kRed.withOpacity(0.08)]),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(21)), border: const Border(bottom: BorderSide(color: _kLine)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.sports_soccer_rounded, color: _kGreen, size: 14),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text('${l.t('afcon_title')} · ${m.stage.label.toUpperCase()}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _kText, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 0.6))),
+                  if (isLive)
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: _kRed, borderRadius: BorderRadius.circular(10)), child: const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w900))),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+              child: Row(
+                children: [
+                  Expanded(child: _TeamColumn(team: home)),
+                  Column(
+                    children: [
+                      if (isLive) ...[
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedBuilder(
+                              animation: livePulse,
+                              builder: (_, __) => Container(width: 8, height: 8, decoration: BoxDecoration(color: _kRed.withOpacity(0.4 + livePulse.value * 0.6), shape: BoxShape.circle)),
+                            ),
+                            const SizedBox(width: 5),
+                            const Text('LIVE', style: TextStyle(color: _kRed, fontWeight: FontWeight.w900, fontSize: 14)),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(m.displayScore, style: const TextStyle(color: _kText, fontWeight: FontWeight.w900, fontSize: 20)),
+                        Text("${m.currentMinute ?? 0}'", style: const TextStyle(color: _kRed, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                      ] else if (isFinished) ...[
+                        Text(m.displayScore, style: const TextStyle(color: _kText, fontWeight: FontWeight.w900, fontSize: 21)),
+                        const SizedBox(height: 2),
+                        Text(l.t('finished'), style: const TextStyle(color: _kGreen, fontSize: 10, fontWeight: FontWeight.w800)),
+                      ] else ...[
+                        const Text('VS', style: TextStyle(color: _kRed, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, fontSize: 21)),
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.schedule_rounded, color: _kFaint, size: 13),
+                            const SizedBox(width: 4),
+                            Text(time, style: const TextStyle(color: _kMuted, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                  Expanded(child: _TeamColumn(team: away)),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: _kLine),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 11),
+              child: Row(
+                children: [
+                  Expanded(child: Text('${_dayLabel(m.scheduledAt)} · $time ${AfconTournament.timeZone} · $venue', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _kMuted, fontSize: 10, height: 1.35))),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: isLive ? _kRed : _kGreen, borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20), onTap: () => onOpen(m.id),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        child: Row(
+                          children: [
+                            Text(isFinished ? l.t('view_match') : l.t('follow_live'), style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 15),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TeamColumn extends StatelessWidget {
+  final AfconTeam? team;
+  const _TeamColumn({required this.team});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _L.of(context, const AfconDynamicContent(alertDefault: '', guides: {}));
+    return Column(
+      children: [
+        _TeamFlagCircle(team: team, size: 50),
+        const SizedBox(height: 6),
+        Text((team?.shortName ?? '—').toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: _kText, fontWeight: FontWeight.w900, fontSize: 11.5)),
+        const SizedBox(height: 1),
+        Text(team?.name ?? l.t('tbc_team'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _kFaint, fontSize: 9)),
+      ],
+    );
+  }
+}
+
+class _TeamFlagCircle extends StatelessWidget {
+  final AfconTeam? team; final double size;
+  const _TeamFlagCircle({required this.team, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final emoji = Text(team?.country.flagEmoji ?? '🏳️', style: TextStyle(fontSize: size * 0.42));
+    return Container(
+      width: size, height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle, color: Colors.white, border: Border.all(color: _kGreen.withOpacity(0.25), width: 1.5),
+        boxShadow: [BoxShadow(color: _kGreen.withOpacity(0.12), blurRadius: 10, offset: const Offset(0, 4))],
+      ),
+      child: ClipOval(
+        child: (team != null && team!.flagUrl.isNotEmpty)
+            ? CachedNetworkImage(imageUrl: team!.flagUrl, fit: BoxFit.cover, placeholder: (_, __) => Center(child: emoji), errorWidget: (_, __, ___) => Center(child: emoji))
+            : Center(child: emoji),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  final String title; final String subtitle; final String actionLabel; final VoidCallback onAction;
+  const _SectionHeader({required this.title, required this.subtitle, required this.actionLabel, required this.onAction});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(width: 4, height: 30, decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [_kGreen, _kYellow, _kRed]), borderRadius: BorderRadius.circular(3))),
+        const SizedBox(width: 9),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(color: _kText, fontSize: 15, fontWeight: FontWeight.w900)), Text(subtitle, style: const TextStyle(color: _kFaint, fontSize: 10))])),
+        TextButton(
+          onPressed: onAction,
+          style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [Text(actionLabel, style: const TextStyle(color: _kGreen, fontWeight: FontWeight.w800, fontSize: 11.5)), const Icon(Icons.chevron_right_rounded, color: _kGreen, size: 16)],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CafLogo extends StatelessWidget {
+  final double size;
+  const _CafLogo({required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.28),
+      child: Image.asset(
+        'assets/images/afcon/caf_can2027.png',
+        width: size, height: size, fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => Container(
+          width: size, height: size,
+          decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [_kGreen, _kGreenDeep])),
+          child: Icon(Icons.emoji_events_rounded, color: _kYellow, size: size * 0.55),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetShell extends StatelessWidget {
+  final Widget child; final double? heightFactor;
+  const _SheetShell({required this.child, this.heightFactor});
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.of(context).size.height;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return Directionality(
+      textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: Container(
+            height: heightFactor != null ? h * heightFactor! : null,
+            decoration: const BoxDecoration(color: Color(0xF2FFFFFF), borderRadius: BorderRadius.vertical(top: Radius.circular(26)), border: Border(top: BorderSide(color: _kLine))),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetHandle extends StatelessWidget {
+  const _SheetHandle();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(margin: const EdgeInsets.symmetric(vertical: 10), width: 38, height: 4, decoration: BoxDecoration(color: _kGreen.withOpacity(0.25), borderRadius: BorderRadius.circular(2))),
+    );
+  }
+}
+
+class _Glass extends StatelessWidget {
+  final Widget child; final EdgeInsetsGeometry padding; final double radius, blur; final Color tint, border; final Gradient? gradient;
+  const _Glass({required this.child, this.padding = const EdgeInsets.all(14), this.radius = 22, this.blur = 18, this.tint = _kGlassFill, this.border = _kGlassBorder, this.gradient});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(radius);
+    final panel = Container(
+      padding: padding,
+      decoration: BoxDecoration(color: gradient == null ? tint : null, gradient: gradient, borderRadius: r, border: Border.all(color: border, width: 1.2)),
+      child: child,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: r, boxShadow: [BoxShadow(color: _kGreen.withOpacity(0.07), blurRadius: 24, offset: const Offset(0, 8))]),
+      child: blur <= 0 ? ClipRRect(borderRadius: r, child: panel) : ClipRRect(borderRadius: r, child: BackdropFilter(filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: panel)),
+    );
+  }
+}
+
+class _AboutStat extends StatelessWidget {
+  final String value; final String label; final Color color;
+  const _AboutStat({required this.value, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        margin: const EdgeInsetsDirectional.only(end: 6), padding: const EdgeInsets.symmetric(vertical: 11),
+        decoration: BoxDecoration(color: color.withOpacity(0.08), borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withOpacity(0.22))),
+        child: Column(
+          children: [
+            Text(value, style: TextStyle(color: color, fontSize: 17, fontWeight: FontWeight.w900)),
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(color: _kMuted, fontSize: 9.5)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PredictionSheet extends ConsumerStatefulWidget {
+  final AfconMatch match; final AfconTeam? home; final AfconTeam? away; final _L l;
+  const _PredictionSheet({required this.match, required this.home, required this.away, required this.l});
+
+  @override
+  ConsumerState<_PredictionSheet> createState() => _PredictionSheetState();
+}
+
+class _PredictionSheetState extends ConsumerState<_PredictionSheet> {
+  int _home = 0; int _away = 0; bool _sending = false;
+
+  Future<void> _submit() async {
+    final l = widget.l;
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    setState(() => _sending = true);
+    try {
+      await ref.read(afconNotifierProvider.notifier).submitPrediction(matchId: widget.match.id, homeScore: _home, awayScore: _away);
+      if (!mounted) return;
+      nav.pop();
+      messenger.showSnackBar(SnackBar(content: Text(l.t('pred_saved'))));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      messenger.showSnackBar(SnackBar(content: Text(l.t('pred_error', args: {'e': '$e'}))));
+    }
+  }
+
+  Widget _stepper({required AfconTeam? team, required int value, required ValueChanged<int> onChanged}) {
+    return Column(
+      children: [
+        _TeamFlagCircle(team: team, size: 44),
+        const SizedBox(height: 5),
+        Text(team?.shortName ?? '—', style: const TextStyle(color: _kText, fontWeight: FontWeight.w800, fontSize: 11.5)),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(onPressed: value > 0 ? () => onChanged(value - 1) : null, icon: const Icon(Icons.remove_circle_outline_rounded, size: 22), color: _kGreen),
+            Text('$value', style: const TextStyle(color: _kText, fontSize: 24, fontWeight: FontWeight.w900)),
+            IconButton(onPressed: value < 20 ? () => onChanged(value + 1) : null, icon: const Icon(Icons.add_circle_outline_rounded, size: 22), color: _kGreen),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.l;
+    return _SheetShell(
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _SheetHandle(),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.emoji_events_rounded, color: _kGreen, size: 18), const SizedBox(width: 6), Text(l.t('pred_title'), style: const TextStyle(color: _kText, fontSize: 14.5, fontWeight: FontWeight.w900))]),
+              const SizedBox(height: 3),
+              Text(l.date('EEE d MMM · HH:mm', widget.match.scheduledAt), style: const TextStyle(color: _kFaint, fontSize: 10.5)),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(child: _stepper(team: widget.home, value: _home, onChanged: (v) => setState(() => _home = v))),
+                  const Text('VS', style: TextStyle(color: _kRed, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, fontSize: 16)),
+                  Expanded(child: _stepper(team: widget.away, value: _away, onChanged: (v) => setState(() => _away = v))),
+                ],
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: _kGreen, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  onPressed: _sending ? null : _submit,
+                  child: _sending ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(l.t('pred_submit'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(l.t('pred_close'), style: const TextStyle(color: _kFaint, fontSize: 9.5)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GuideSheet extends StatelessWidget {
+  final _GuideType type; final _L l;
+  const _GuideSheet({required this.type, required this.l});
+
+  @override
+  Widget build(BuildContext context) {
     final sections = l.guide(type);
-    
-    // Fallback de titre si non défini
     String title = type == _GuideType.rules ? l.t('svc_rules') : l.t('svc_customs');
     String sub = type == _GuideType.rules ? l.t('guide_rules_sub') : l.t('guide_customs_sub');
     IconData icon = type == _GuideType.rules ? Icons.gavel_rounded : Icons.luggage_rounded;
@@ -840,21 +1474,9 @@ class _GuideSheet extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
             child: Row(
               children: [
-                Container(
-                  width: 38, height: 38,
-                  decoration: BoxDecoration(color: _kGreen.withOpacity(0.12), borderRadius: BorderRadius.circular(11), border: Border.all(color: _kGreen.withOpacity(0.30))),
-                  child: Icon(icon, color: _kGreen, size: 20),
-                ),
+                Container(width: 38, height: 38, decoration: BoxDecoration(color: _kGreen.withOpacity(0.12), borderRadius: BorderRadius.circular(11), border: Border.all(color: _kGreen.withOpacity(0.30))), child: Icon(icon, color: _kGreen, size: 20)),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: const TextStyle(color: _kText, fontSize: 14, fontWeight: FontWeight.w900)),
-                      Text(sub, style: const TextStyle(color: _kFaint, fontSize: 10.5)),
-                    ],
-                  ),
-                ),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(color: _kText, fontSize: 14, fontWeight: FontWeight.w900)), Text(sub, style: const TextStyle(color: _kFaint, fontSize: 10.5))])),
               ],
             ),
           ),
@@ -897,4 +1519,323 @@ class _GuideSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PageBackground extends StatelessWidget {
+  const _PageBackground();
+  @override
+  Widget build(BuildContext context) => const IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _TriNationPainter(), size: Size.infinite)));
+}
+
+class _TriNationPainter extends CustomPainter {
+  const _TriNationPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width; final h = size.height;
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h * 0.45), Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [_kGreen.withOpacity(0.08), Colors.white.withOpacity(0)]).createShader(Rect.fromLTWH(0, 0, w, h * 0.45)));
+    canvas.save(); canvas.translate(w * 0.92, h * 0.12); canvas.rotate(-0.45);
+    final shield = Rect.fromCenter(center: Offset.zero, width: w * 0.66, height: h * 0.20);
+    canvas.drawOval(shield, Paint()..color = _kRed.withOpacity(0.11));
+    canvas.drawOval(shield.deflate(w * 0.045), Paint()..color = _kGreen.withOpacity(0.10));
+    canvas.drawOval(shield.deflate(w * 0.11), Paint()..color = Colors.white.withOpacity(0.55));
+    canvas.restore();
+    canvas.save(); canvas.translate(-w * 0.15, h * 0.46); canvas.rotate(-0.38);
+    canvas.drawRect(Rect.fromLTWH(0, 0, w * 1.4, h * 0.045), Paint()..color = _kLime.withOpacity(0.11));
+    canvas.drawRect(Rect.fromLTWH(0, h * 0.045, w * 1.4, h * 0.010), Paint()..color = _kYellow.withOpacity(0.20));
+    canvas.drawRect(Rect.fromLTWH(0, h * 0.055, w * 1.4, h * 0.045), Paint()..color = _kCyan.withOpacity(0.11));
+    canvas.restore();
+    canvas.save(); canvas.translate(-w * 0.05, h * 0.80); canvas.rotate(0.09);
+    final colors = <Color>[_kYellow.withOpacity(0.16), _kRed.withOpacity(0.11), _kGreen.withOpacity(0.09), _kYellow.withOpacity(0.12)];
+    for (var i = 0; i < colors.length; i++) { canvas.drawRect(Rect.fromLTWH(0, i * h * 0.026, w * 1.2, h * 0.026), Paint()..color = colors[i]); }
+    canvas.restore();
+    final c = Offset(w * 0.86, h * 0.90);
+    canvas.drawCircle(c, w * 0.17, Paint()..color = _kYellow.withOpacity(0.10));
+    canvas.drawCircle(c, w * 0.17, Paint()..style = PaintingStyle.stroke..strokeWidth = 2..color = _kRed.withOpacity(0.12));
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _HeroBanner extends StatefulWidget {
+  final AfconHeroController hero; final VoidCallback onAbout; final VoidCallback onEdit;
+  const _HeroBanner({required this.hero, required this.onAbout, required this.onEdit});
+
+  @override
+  State<_HeroBanner> createState() => _HeroBannerState();
+}
+
+class _HeroBannerState extends State<_HeroBanner> with WidgetsBindingObserver {
+  static const double _kHeight = 226;
+  static const int _kDefaultSlides = 3;
+  final PageController _pc = PageController();
+  Timer? _timer;
+  int _page = 0;
+  bool _visible = true;
+  int _lastCount = -1;
+  int _lastInterval = -1;
+
+  int get _count { final n = widget.hero.settings.images.length; return n == 0 ? _kDefaultSlides : n; }
+
+  @override
+  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); _syncTimer(); }
+  @override
+  void didUpdateWidget(covariant _HeroBanner old) { super.didUpdateWidget(old); _syncTimer(); }
+  @override
+  void dispose() { WidgetsBinding.instance.removeObserver(this); _timer?.cancel(); _pc.dispose(); super.dispose(); }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) { _visible = state == AppLifecycleState.resumed; _restart(); }
+
+  void _syncTimer() {
+    final count = _count; final interval = widget.hero.settings.intervalSeconds;
+    if (count == _lastCount && interval == _lastInterval) return;
+    _lastCount = count; _lastInterval = interval;
+    if (_page >= count) { _page = 0; WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _pc.hasClients) _pc.jumpToPage(0); }); }
+    _restart();
+  }
+
+  void _restart() {
+    _timer?.cancel(); _timer = null;
+    final count = _count;
+    if (!_visible || count < 2) return;
+    _timer = Timer.periodic(Duration(seconds: widget.hero.settings.intervalSeconds), (_) {
+      if (!mounted || !_pc.hasClients) return;
+      final next = (_page + 1) % count;
+      _pc.animateToPage(next, duration: const Duration(milliseconds: 750), curve: Curves.easeInOutCubic);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _L.of(context, const AfconDynamicContent(alertDefault: '', guides: {}));
+    final s = widget.hero.settings;
+    final images = s.images;
+    final count = _count;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: _kGreen.withOpacity(0.22), blurRadius: 26, offset: const Offset(0, 12))]),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: SizedBox(
+          height: _kHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              PageView.builder(
+                controller: _pc, itemCount: count,
+                onPageChanged: (i) { setState(() => _page = i); _restart(); },
+                itemBuilder: (_, i) => images.isEmpty ? _DefaultSlide(index: i) : _PhotoSlide(url: images[i], contain: s.fitContain),
+              ),
+              PositionedDirectional(
+                top: 12, start: 12,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.80), borderRadius: BorderRadius.circular(16), border: Border.all(color: _kGlassBorder)),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.verified_rounded, color: _kGreen, size: 12),
+                          const SizedBox(width: 4),
+                          Text(l.t('official_caf'), style: const TextStyle(color: _kText, fontSize: 8.5, fontWeight: FontWeight.w900, letterSpacing: 0.7)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.hero.isAdmin)
+                PositionedDirectional(
+                  top: 10, end: 10,
+                  child: Semantics(
+                    button: true, label: l.t('edit_hero'),
+                    child: GestureDetector(
+                      onTap: widget.onEdit,
+                      child: ClipOval(
+                        child: BackdropFilter(
+                          filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                          child: Container(
+                            width: 38, height: 38,
+                            decoration: BoxDecoration(color: Colors.white.withOpacity(0.85), shape: BoxShape.circle, border: Border.all(color: _kGlassBorder)),
+                            child: const Icon(Icons.add_photo_alternate_rounded, color: _kGreen, size: 20),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              PositionedDirectional(
+                end: 12, bottom: 26,
+                child: GestureDetector(
+                  onTap: widget.onAbout,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(color: _kYellow, borderRadius: BorderRadius.circular(20)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(l.t('learn_more'), style: const TextStyle(color: _kGreenDeep, fontSize: 10.5, fontWeight: FontWeight.w900)),
+                        Icon(l.isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: _kGreenDeep, size: 15),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (count > 1)
+                Positioned(
+                  left: 0, right: 0, bottom: 9,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < count; i++)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 220), margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                          width: i == _page ? 20 : 6, height: 6,
+                          decoration: BoxDecoration(color: i == _page ? _kYellow : Colors.white.withOpacity(0.70), borderRadius: BorderRadius.circular(3)),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SlideShade extends StatelessWidget {
+  const _SlideShade();
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0.30, 1.0], colors: [_kGreenDeep.withOpacity(0.0), _kGreenDeep.withOpacity(0.86)])),
+      ),
+    );
+  }
+}
+
+class _SlideText extends StatelessWidget {
+  final String title; final String subtitle;
+  const _SlideText({required this.title, required this.subtitle});
+
+  @override
+  Widget build(BuildContext context) {
+    return PositionedDirectional(
+      start: 16, end: 150, bottom: 28,
+      child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: -0.3, height: 1.05)),
+          const SizedBox(height: 3),
+          Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withOpacity(0.92), fontSize: 11, fontWeight: FontWeight.w600, height: 1.3)),
+        ],
+      ),
+    );
+  }
+}
+
+class _PhotoSlide extends StatelessWidget {
+  final String url; final bool contain;
+  const _PhotoSlide({required this.url, required this.contain});
+
+  Widget _img(BoxFit fit) => CachedNetworkImage(
+        imageUrl: url, fit: fit, alignment: Alignment.center, filterQuality: FilterQuality.high, fadeInDuration: const Duration(milliseconds: 300),
+        placeholder: (_, __) => Container(color: _kGreen.withOpacity(0.10)),
+        errorWidget: (_, __, ___) => Container(color: _kGreen.withOpacity(0.10), child: const Icon(Icons.broken_image_rounded, color: _kFaint)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _L.of(context, const AfconDynamicContent(alertDefault: '', guides: {}));
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (contain) ...[
+          Transform.scale(scale: 1.12, child: ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26), child: _img(BoxFit.cover))),
+          _img(BoxFit.contain),
+        ] else
+          _img(BoxFit.cover),
+        const _SlideShade(),
+        _SlideText(title: 'AFCON 2027 · PAMOJA', subtitle: l.t('tagline')),
+      ],
+    );
+  }
+}
+
+class _DefaultSlide extends StatelessWidget {
+  final int index;
+  const _DefaultSlide({required this.index});
+
+  static const _countries = <AfconCountry>[AfconCountry.kenya, AfconCountry.tanzania, AfconCountry.uganda];
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _L.of(context, const AfconDynamicContent(alertDefault: '', guides: {}));
+    final i = index % 3;
+    final c = _countries[i];
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CustomPaint(painter: _FlagArtPainter(i)),
+        const _SlideShade(),
+        _SlideText(title: 'AFCON 2027 PAMOJA', subtitle: '${l.city(c)} · ${l.country(c)}\n${l.t('dates')}'),
+      ],
+    );
+  }
+}
+
+class _FlagArtPainter extends CustomPainter {
+  final int index;
+  const _FlagArtPainter(this.index);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width; final h = size.height;
+    Paint p(Color c) => Paint()..color = c;
+
+    if (index == 0) {
+      canvas.drawRect(Rect.fromLTWH(0, 0, w, h * 0.34), p(_kGreenDeep));
+      canvas.drawRect(Rect.fromLTWH(0, h * 0.34, w, h * 0.32), p(_kRed));
+      canvas.drawRect(Rect.fromLTWH(0, h * 0.66, w, h * 0.34), p(const Color(0xFF00A650)));
+      canvas.drawRect(Rect.fromLTWH(0, h * 0.325, w, h * 0.02), p(Colors.white));
+      canvas.drawRect(Rect.fromLTWH(0, h * 0.655, w, h * 0.02), p(Colors.white));
+      final c = Offset(w * 0.74, h * 0.45);
+      final shield = Rect.fromCenter(center: c, width: w * 0.20, height: h * 0.66);
+      canvas.drawOval(shield, p(Colors.white));
+      canvas.drawOval(shield.deflate(5), p(_kRed));
+      canvas.drawOval(Rect.fromCenter(center: c, width: w * 0.08, height: h * 0.30), p(_kGreenDeep));
+      final line = Paint()..color = Colors.white..strokeWidth = 3..strokeCap = StrokeCap.round;
+      canvas.drawLine(Offset(c.dx, h * 0.08), Offset(c.dx, h * 0.84), line);
+      canvas.drawLine(Offset(w * 0.60, h * 0.45), Offset(w * 0.88, h * 0.45), line);
+    } else if (index == 1) {
+      canvas.drawRect(Offset.zero & size, p(const Color(0xFF1EB53A)));
+      final blue = Path()..moveTo(w, 0)..lineTo(w, h)..lineTo(0, h)..close();
+      canvas.drawPath(blue, p(const Color(0xFF00A3DD)));
+      canvas.save();
+      canvas.clipRect(Offset.zero & size);
+      final a = Offset(-w * 0.05, h * 1.05);
+      final b = Offset(w * 1.05, -h * 0.05);
+      canvas.drawLine(a, b, Paint()..color = _kYellow..strokeWidth = h * 0.62..strokeCap = StrokeCap.butt);
+      canvas.drawLine(a, b, Paint()..color = _kGreenDeep..strokeWidth = h * 0.46..strokeCap = StrokeCap.butt);
+      canvas.restore();
+    } else {
+      final cols = <Color>[_kGreenDeep, _kYellow, _kRed, _kGreenDeep, _kYellow, _kRed];
+      final bh = h / 6;
+      for (var i = 0; i < 6; i++) { canvas.drawRect(Rect.fromLTWH(0, i * bh, w, bh), p(cols[i])); }
+      final c = Offset(w * 0.74, h * 0.46);
+      canvas.drawCircle(c, h * 0.30, p(Colors.white));
+      canvas.drawCircle(c, h * 0.255, p(const Color(0xFFEDEDED)));
+      final bird = Path()..moveTo(c.dx - h * 0.10, c.dy + h * 0.12)..quadraticBezierTo(c.dx - h * 0.12, c.dy - h * 0.14, c.dx + h * 0.02, c.dy - h * 0.12)..lineTo(c.dx + h * 0.16, c.dy - h * 0.04)..lineTo(c.dx + h * 0.02, c.dy - h * 0.02)..quadraticBezierTo(c.dx + h * 0.04, c.dy + h * 0.08, c.dx + h * 0.02, c.dy + h * 0.16)..close();
+      canvas.drawPath(bird, p(_kGreenDeep));
+      canvas.drawCircle(Offset(c.dx + h * 0.0, c.dy - h * 0.08), h * 0.014, p(Colors.white));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FlagArtPainter old) => old.index != index;
 }
