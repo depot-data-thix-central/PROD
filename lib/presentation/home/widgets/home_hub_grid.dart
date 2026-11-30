@@ -1,19 +1,18 @@
 // lib/presentation/home/widgets/home_hub_grid.dart
 //
-// ROUE THIX HUB — ancien design « constellation » :
-// • Route (anneau) en VERRE DÉPOLI BLANC autour de laquelle les services tournent
-// • Petits cercles blancs + icônes monocouleur + badges rouge
-// • Gros cercle central dégradé = service sélectionné (tap = ouvrir)
-// • Glisser pour faire tourner (inertie + snap), dots + « Faites glisser pour explorer »
-//
-// ✅ Tous les services du « More… » sont sur la roue (Scan QR supprimé).
+// ROUE THIX HUB — compacte & centrée :
+// • Route (anneau) en VERRE DÉPOLI blanc, taille réduite
+// • Tuiles en verre teinté (veilColor) + icônes MONOCOULEUR selon les réglages
+//   (blanc sur voile sombre, primary sinon) — aucun cadre blanc.
+// • Cercle central dégradé (primary) = service sélectionné, tap = ouvrir
+// • Glisser pour tourner (inertie + snap), dots + hint.
+// ✅ Tous les services du « More… » intégrés — Scan QR supprimé.
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/services/notification_counters_service.dart';
 
@@ -21,24 +20,21 @@ import 'home_hub_settings.dart';
 import 'home_services_constellation.dart' show ThixWedLogo;
 import 'home_theme.dart';
 
-const double _kIcon = 22.0;
-const double _kMaxSide = 360.0;
-const double _kGlassBlur = 14.0;
+const double _kMaxSide = 280.0; // ⬅️ roue réduite (360 avant)
+const double _kGlassBlur = 12.0;
 const int _kMaxBadge = 99;
 
 class _WheelItem {
   final String key;
   final IconData icon;
   final String label;
-  final Color color;
   final int badge;
   final bool customLogo;
   final bool suspended;
   const _WheelItem(
     this.key,
     this.icon,
-    this.label,
-    this.color, {
+    this.label, {
     this.badge = 0,
     this.customLogo = false,
     this.suspended = false,
@@ -54,8 +50,7 @@ class HomeHubGrid extends StatefulWidget {
   /// monPays, thixMoney, thixSante
   final ValueChanged<String> onTap;
 
-  /// Ancien callback du panneau « More… » — conservé pour compatibilité.
-  /// Tous les services sont désormais sur la roue.
+  /// Ancien callback « More… » — conservé pour compatibilité (inutilisé).
   final ValueChanged<String>? onMoreAction;
 
   const HomeHubGrid({
@@ -91,7 +86,6 @@ class _HomeHubGridState extends State<HomeHubGrid>
       if (a != null) _setRotation(a.value);
     });
     _snap.addStatusListener((s) {
-      // Normalisation silencieuse (cos/sin identiques → aucun saut visuel).
       if (s == AnimationStatus.completed) _rotation %= 2 * math.pi;
     });
   }
@@ -168,7 +162,6 @@ class _HomeHubGridState extends State<HomeHubGrid>
 
   void _onPanEnd(DragEndDetails d) {
     if (_items.isEmpty) return;
-    // Vitesse angulaire ≈ composante tangentielle / rayon.
     final v = d.velocity.pixelsPerSecond;
     final t = Offset(-math.sin(_lastAngle), math.cos(_lastAngle));
     final omega = (v.dx * t.dx + v.dy * t.dy) / _lastRadius;
@@ -196,52 +189,45 @@ class _HomeHubGridState extends State<HomeHubGrid>
 
   // ───────────────────────── Données ─────────────────────────
 
-  List<_WheelItem> _buildItems(AppLocalizations l10n, HubSettings s) {
+  List<_WheelItem> _buildItems(AppLocalizations l10n) {
     final c = widget.counts;
     return [
-      _WheelItem('pro', Icons.groups_rounded, 'THIX Pro', s.primary,
-          badge: c.network),
+      _WheelItem('pro', Icons.groups_rounded, 'THIX Pro', badge: c.network),
       _WheelItem('monPays', Icons.flag_rounded,
-          'Thix ${l10n.t('svc_country')}', ThixPolicy.primaryDeep,
+          'Thix ${l10n.t('svc_country')}',
           badge: c.monPays),
       _WheelItem('thixInfo', Icons.newspaper_rounded,
-          'Thix ${l10n.t('svc_news')}', s.primary,
+          'Thix ${l10n.t('svc_news')}',
           badge: c.info),
       _WheelItem('events', Icons.calendar_month_rounded, 'THIX Events',
-          ThixPolicy.gold,
           badge: c.events),
       _WheelItem('thixSante', Icons.local_hospital_rounded,
-          'Thix ${l10n.t('svc_health')}', ThixPolicy.danger,
+          'Thix ${l10n.t('svc_health')}',
           badge: c.health, suspended: true),
       _WheelItem('thixMoney', Icons.account_balance_wallet_rounded,
-          'Thix ${l10n.t('svc_money')}', ThixPolicy.gold,
+          'Thix ${l10n.t('svc_money')}',
           badge: c.money, suspended: true),
       _WheelItem('market', Icons.storefront_rounded, 'THIX Market',
-          const Color(0xFFF57C00),
           badge: c.market),
       _WheelItem('thidia', Icons.video_library_rounded, 'Thidia',
-          const Color(0xFF7C4DFF),
           badge: c.media),
       _WheelItem('reservation', Icons.confirmation_number_rounded,
-          'Thix ${l10n.t('svc_booking')}', s.primary,
+          'Thix ${l10n.t('svc_booking')}',
           badge: c.reservation),
-      const _WheelItem(
-          'thixWed', Icons.favorite_rounded, 'THIX WED', Color(0xFFD9667A),
+      const _WheelItem('thixWed', Icons.favorite_rounded, 'THIX WED',
           customLogo: true),
       _WheelItem('formations', Icons.school_rounded,
-          'Thix ${l10n.t('svc_learning')}', ThixPolicy.domainLearning,
+          'Thix ${l10n.t('svc_learning')}',
           badge: c.formations),
       _WheelItem('opportunites', Icons.lightbulb_rounded,
-          'Thix ${l10n.t('svc_opps')}', ThixPolicy.gold,
+          'Thix ${l10n.t('svc_opps')}',
           badge: c.opportunities),
-      const _WheelItem(
-          'afcon', Icons.sports_soccer_rounded, 'CAN 2027', Color(0xFF2E7D32)),
-      const _WheelItem(
-          'sona', Icons.memory_rounded, 'SONA AI', Color(0xFF00897B)),
-      _WheelItem('chat', Icons.chat_bubble_rounded, 'THIX Chat', s.primary,
+      const _WheelItem('afcon', Icons.sports_soccer_rounded, 'CAN 2027'),
+      const _WheelItem('sona', Icons.memory_rounded, 'SONA AI'),
+      _WheelItem('chat', Icons.chat_bubble_rounded, 'THIX Chat',
           badge: c.messages),
-      _WheelItem('sos', Icons.emergency_rounded, 'THIX SOS', ThixPolicy.danger),
-      _WheelItem('vault', Icons.folder_shared_rounded, 'Thix Doc', s.primary),
+      const _WheelItem('sos', Icons.emergency_rounded, 'THIX SOS'),
+      _WheelItem('vault', Icons.folder_shared_rounded, 'Thix Doc'),
       // ❌ Scan QR supprimé.
     ];
   }
@@ -252,7 +238,7 @@ class _HomeHubGridState extends State<HomeHubGrid>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final s = widget.settings;
-    final items = _buildItems(l10n, s);
+    final items = _buildItems(l10n);
     _items = items;
     final n = items.length;
     if (_selected >= n) _selected = 0;
@@ -267,10 +253,11 @@ class _HomeHubGridState extends State<HomeHubGrid>
       builder: (context, c) {
         final side = math.min(c.maxWidth, _kMaxSide);
         _side = side;
-        final double tile = (side * 0.128).clamp(40.0, 48.0).toDouble();
-        final band = tile + 12.0;
+        // Tuiles & icônes réduites, proportionnelles à la roue.
+        final double tile = (side * 0.13).clamp(32.0, 38.0).toDouble();
+        final band = tile + 10.0;
         final radius = side / 2 - band / 2 - 2;
-        final centerD = side * 0.44;
+        final centerD = side * 0.42;
         final cc = Offset(side / 2, side / 2);
 
         Widget tileAt(int i) {
@@ -283,7 +270,7 @@ class _HomeHubGridState extends State<HomeHubGrid>
               item: items[i],
               size: tile,
               selected: i == _selected,
-              ring: s.primary,
+              settings: s,
               onTap: () => _onTileTap(i),
             ),
           );
@@ -302,7 +289,7 @@ class _HomeHubGridState extends State<HomeHubGrid>
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                // ── ROUTE : anneau en verre dépoli BLANC (un seul flou) ──
+                // ── ROUTE : anneau verre dépoli (un seul flou pour tout) ──
                 RepaintBoundary(
                   child: ClipPath(
                     clipper: _RingClipper(radius: radius, band: band),
@@ -314,12 +301,11 @@ class _HomeHubGridState extends State<HomeHubGrid>
                       child: Container(
                         width: side,
                         height: side,
-                        color: Colors.white.withOpacity(0.16),
+                        color: Colors.white.withOpacity(0.14),
                       ),
                     ),
                   ),
                 ),
-                // Bords de l'anneau + pointillés médians (ancien design).
                 RepaintBoundary(
                   child: CustomPaint(
                     size: Size(side, side),
@@ -327,7 +313,6 @@ class _HomeHubGridState extends State<HomeHubGrid>
                   ),
                 ),
                 for (var i = 0; i < n; i++) tileAt(i),
-                // ── CERCLE CENTRAL : service sélectionné ──
                 Positioned(
                   left: cc.dx - centerD / 2,
                   top: cc.dy - centerD / 2,
@@ -356,45 +341,49 @@ class _HomeHubGridState extends State<HomeHubGrid>
               opacity: v,
               child: Transform.scale(scale: 0.94 + 0.06 * v, child: child),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                wheel,
-                const SizedBox(height: 12),
-                // ── Dots de pagination ──
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < n; i++)
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeOut,
-                        margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                        width: i == _selected ? 14 : 5,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: i == _selected
-                              ? activeDot
-                              : s.textColor.withOpacity(0.30),
-                          borderRadius: BorderRadius.circular(3),
+            // ⬅️ pleine largeur + centrage explicite au milieu.
+            child: SizedBox(
+              width: c.maxWidth,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  wheel,
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < n; i++)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                          margin:
+                              const EdgeInsets.symmetric(horizontal: 2),
+                          width: i == _selected ? 12 : 4,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: i == _selected
+                                ? activeDot
+                                : s.textColor.withOpacity(0.30),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  hint,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: s.textColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.1,
-                    shadows: halo,
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    hint,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: s.textColor,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.1,
+                      shadows: halo,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -403,25 +392,28 @@ class _HomeHubGridState extends State<HomeHubGrid>
   }
 }
 
-// ───────────────────────── Petit cercle de la roue ─────────────────────────
+// ───────────────────────── Tuile verre monocouleur (sans cadre) ─────────────
 
 class _WheelTile extends StatelessWidget {
   final _WheelItem item;
   final double size;
   final bool selected;
-  final Color ring;
+  final HubSettings settings;
   final VoidCallback onTap;
 
   const _WheelTile({
     required this.item,
     required this.size,
     required this.selected,
-    required this.ring,
+    required this.settings,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final s = settings;
+    // Monocouleur, dépend des réglages personnalisés.
+    final mono = s.darkVeil ? Colors.white : s.primary;
     final badgeText = item.badge > _kMaxBadge ? '$_kMaxBadge+' : '${item.badge}';
 
     return Semantics(
@@ -439,29 +431,26 @@ class _WheelTile extends StatelessWidget {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
+                // Pas de BackdropFilter ici : l'anneau floute déjà le fond
+                // sous les tuiles → simple teinte verre par-dessus.
                 Container(
                   width: size,
                   height: size,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Colors.white.withOpacity(0.94),
-                    border: selected
-                        ? Border.all(color: ring, width: 2.6)
-                        : Border.all(
-                            color: Colors.white.withOpacity(0.65), width: 1),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.18),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
+                    color: s.veilColor.withOpacity(0.22),
+                    border: Border.all(
+                      color: selected
+                          ? mono.withOpacity(0.95)
+                          : Colors.white.withOpacity(0.38),
+                      width: selected ? 2.0 : 1.0,
+                    ),
                   ),
                   alignment: Alignment.center,
                   child: item.customLogo
                       ? ThixWedLogo(
-                          color: item.color, size: size * 0.6, stroke: 6)
-                      : Icon(item.icon, size: _kIcon, color: item.color),
+                          color: mono, size: size * 0.62, stroke: 6)
+                      : Icon(item.icon, size: size * 0.5, color: mono),
                 ),
                 if (item.badge > 0)
                   Positioned(
@@ -497,7 +486,7 @@ class _WheelTile extends StatelessWidget {
   }
 }
 
-// ───────────────────────── Cercle central ─────────────────────────
+// ───────────────────────── Cercle central (réduit) ─────────────────────────
 
 class _CenterButton extends StatelessWidget {
   final _WheelItem item;
@@ -536,17 +525,17 @@ class _CenterButton extends StatelessWidget {
                 Color.lerp(primary, Colors.black, 0.28)!,
               ],
             ),
-            border: Border.all(color: Colors.white, width: 3),
+            border: Border.all(color: Colors.white, width: 2.5),
             boxShadow: [
               BoxShadow(
-                color: primary.withOpacity(0.40),
-                blurRadius: 24,
-                spreadRadius: 1,
+                color: primary.withOpacity(0.35),
+                blurRadius: 18,
+                spreadRadius: 0.5,
               ),
               BoxShadow(
-                color: Colors.black.withOpacity(0.22),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
+                color: Colors.black.withOpacity(0.20),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
@@ -568,11 +557,11 @@ class _CenterButton extends StatelessWidget {
                 children: [
                   item.customLogo
                       ? ThixWedLogo(
-                          color: Colors.white, size: 30, stroke: 6)
-                      : Icon(item.icon, size: 30, color: Colors.white),
-                  const SizedBox(height: 8),
+                          color: Colors.white, size: 26, stroke: 6)
+                      : Icon(item.icon, size: 24, color: Colors.white),
+                  const SizedBox(height: 6),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Text(
                       item.label,
                       textAlign: TextAlign.center,
@@ -580,7 +569,7 @@ class _CenterButton extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 13.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.2,
                         height: 1.15,
@@ -588,20 +577,20 @@ class _CenterButton extends StatelessWidget {
                     ),
                   ),
                   if (item.badge > 0) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 5),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+                          horizontal: 5, vertical: 1.5),
                       decoration: BoxDecoration(
                         color: HomeTheme.alert,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(9),
                         border: Border.all(color: Colors.white, width: 1.2),
                       ),
                       child: Text(
                         badgeText,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 9,
+                          fontSize: 8.5,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -651,15 +640,14 @@ class _TrackPainter extends CustomPainter {
     final edge = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = Colors.white.withOpacity(0.38);
+      ..color = Colors.white.withOpacity(0.32);
     canvas.drawCircle(c, radius + band / 2, edge);
     canvas.drawCircle(c, radius - band / 2, edge);
 
-    // Pointillés médians, comme l'ancien design.
     final dash = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = Colors.white.withOpacity(0.50);
+      ..strokeWidth = 1.1
+      ..color = Colors.white.withOpacity(0.45);
     final path = Path()
       ..addOval(Rect.fromCircle(center: c, radius: radius));
     for (final m in path.computeMetrics()) {
