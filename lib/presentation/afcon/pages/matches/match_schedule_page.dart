@@ -1,14 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// 📁 ROUTE : lib/presentation/afcon/pages/matches/match_schedule_page.dart
-// ═══════════════════════════════════════════════════════════════════════════
-// 📅 CALENDRIER CAN 2027 — v2 (remplace l'existant, route inchangée)
-// ─ 5 vues : Jour · Semaine · Mois · Équipe · Compétition
-// ─ Filtres combinables PERSISTÉS (Hive) : phase, groupe, pays hôte, équipe,
-//   statut, favoris uniquement, recherche texte
-// ─ Double fuseau EAT ↔ local (bouton 🌍), export .ics de la vue filtrée
-// ─ Bornes du tournoi DÉRIVÉES DES DONNÉES (fini le hardcode)
-// ─ « Suivre toute l'équipe » + ⭐ favoris, pagination, pull-to-refresh
-// ─ Cartes unifiées AfconMatchCard (charte afcon_home_page.dart)
+// 📁 lib/presentation/afcon/pages/matches/match_schedule_page.dart
+// 📅 CALENDRIER CAN 2027 — CHARTE CLAIRE PRO (maquette « Calendrier »)
+// ─ Segments Tous / Phase de groupes / Phase finale + vues Jour·Semaine·Mois·
+//   Équipe·Compétition
+// ─ Strip de dates blanc/roi, cartes blanches header navy, lignes match pro
+// ─ Filtres persistés (Hive) en sheet clair, export .ics, double fuseau
+// ─ Ouverture auto sur le 1er jour de match si « aujourd'hui » hors tournoi
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -21,16 +18,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
-import '../../core/afcon_match_theme.dart';
+import '../../core/afcon_light_theme.dart';
 import '../../models/afcon_models.dart';
 import '../../providers/afcon_favorites_provider.dart';
 import '../../providers/afcon_match_provider.dart';
 import '../../services/afcon_ics_service.dart';
 import '../../services/afcon_timezone_service.dart';
-import '../../widgets/match_card.dart';
 import '../../widgets/month_calendar_widget.dart';
-
-// ─── Filtres (enums locaux, JSON tolérant) ───
 
 enum _StageFilter { all, group, knockout }
 
@@ -106,8 +100,7 @@ class _ScheduleFilters {
           ? GroupLetter.parse(json['group'] as String)
           : null,
       host: json['host'] is String
-          ? AfconCountry.values.firstWhere(
-              (c) => c.name == json['host'],
+          ? AfconCountry.values.firstWhere((c) => c.name == json['host'],
               orElse: () => AfconCountry.unknown)
           : null,
       teamId: json['teamId'] is String ? json['teamId'] as String : null,
@@ -119,10 +112,6 @@ class _ScheduleFilters {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 📄 PAGE
-// ═══════════════════════════════════════════════════════════════════════════
-
 class MatchSchedulePage extends ConsumerStatefulWidget {
   const MatchSchedulePage({super.key, this.initialTeamId});
   final String? initialTeamId;
@@ -131,25 +120,19 @@ class MatchSchedulePage extends ConsumerStatefulWidget {
   ConsumerState<MatchSchedulePage> createState() => _MatchSchedulePageState();
 }
 
-class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
-    with TickerProviderStateMixin {
+class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage> {
   static const _boxName = 'afcon_prefs';
   static const _filtersKey = 'afcon_schedule_filters_v1';
-
-  // Fallback uniquement si aucune donnée (sera centralisé en paire 10).
   static final _fallbackStart = DateTime.utc(2027, 6, 9);
   static final _fallbackEnd = DateTime.utc(2027, 7, 7);
 
-  late final TabController _tabController =
-      TabController(length: 5, vsync: this);
   final ScrollController _scrollController = ScrollController();
-  final ScrollController _stripController = ScrollController();
 
   _ScheduleFilters _filters = const _ScheduleFilters();
-  DateTime _selectedDay = AfconTimezoneService.dayKey(
-      DateTime.now(), AfconClockMode.eat);
-  late DateTime _focusedDay = _selectedDay;
-  late DateTime _weekAnchor = _mondayOf(_selectedDay);
+  int _view = 0; // 0 jour · 1 semaine · 2 mois · 3 équipe · 4 compétition
+  DateTime? _pickedDay;
+  DateTime? _focusedDay;
+  DateTime? _weekAnchor;
 
   @override
   void initState() {
@@ -166,9 +149,7 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
 
   @override
   void dispose() {
-    _tabController.dispose();
     _scrollController.dispose();
-    _stripController.dispose();
     super.dispose();
   }
 
@@ -202,11 +183,6 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
     }
   }
 
-  static DateTime _mondayOf(DateTime d) =>
-      DateTime.utc(d.year, d.month, d.day).subtract(Duration(days: d.weekday - 1));
-
-  // ─── Bornes data-driven ───
-
   (DateTime, DateTime) _bounds(AfconState state) {
     if (state.matches.isEmpty) return (_fallbackStart, _fallbackEnd);
     var min = state.matches.first.scheduledAt;
@@ -222,7 +198,20 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
     );
   }
 
-  // ─── Filtrage ───
+  /// Jour effectif : choix utilisateur, sinon aujourd'hui s'il est dans le
+  /// tournoi, sinon PREMIER jour de match (fini l'écran vide à l'arrivée).
+  DateTime _effectiveDay(AfconState state, AfconClockMode mode) {
+    if (_pickedDay != null) return _pickedDay!;
+    final (first, last) = _bounds(state);
+    final today = AfconTimezoneService.dayKey(DateTime.now(), mode);
+    if (!today.isBefore(first) && !today.isAfter(last)) return today;
+    if (state.matches.isEmpty) return first;
+    var min = state.matches.first.scheduledAt;
+    for (final m in state.matches) {
+      if (m.scheduledAt.isBefore(min)) min = m.scheduledAt;
+    }
+    return AfconTimezoneService.dayKey(min, mode);
+  }
 
   List<AfconMatch> _filtered(AfconState state, AfconFavoritesState fav) {
     final q = _filters.query.trim().toLowerCase();
@@ -285,18 +274,20 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
     context.pushNamed('afconMatch', pathParameters: {'matchId': id});
   }
 
-  void _selectDay(DateTime day, {bool jumpToDayView = false}) {
-    setState(() {
-      _selectedDay = DateTime.utc(day.year, day.month, day.day);
-      _focusedDay = _selectedDay;
-      _weekAnchor = _mondayOf(_selectedDay);
-    });
-    if (jumpToDayView) _tabController.animateTo(0);
+  String _fmt(String pattern, DateTime d) {
+    try {
+      return DateFormat(pattern, 'fr_FR').format(d);
+    } catch (_) {
+      return DateFormat(pattern).format(d);
+    }
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // 🏗️ BUILD
-  // ═══════════════════════════════════════════════════════════════════════
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      backgroundColor: AfconLight.navy,
+      content: Text(msg, style: const TextStyle(color: Colors.white)),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -305,178 +296,129 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
     final prefs = ref.watch(afconTimezoneProvider);
     final matches = _filtered(state, fav);
     final (firstDay, lastDay) = _bounds(state);
+    final day = _effectiveDay(state, prefs.mode);
+    final focused = _focusedDay ?? day;
+    final week = _weekAnchor ?? _mondayOf(day);
 
     return Scaffold(
-      backgroundColor: AfconMatchTheme.midnightBlack,
+      backgroundColor: AfconLight.background,
       appBar: AppBar(
-        backgroundColor: AfconMatchTheme.midnightBlack,
-        title: const Text('Calendrier CAN 2027',
-            style: AfconMatchTheme.heroTitle),
+        backgroundColor: AfconLight.background,
+        elevation: 0,
+        centerTitle: false,
+        title: const Text('Calendrier', style: AfconLight.appBarTitle),
         actions: [
-          // 🌍 Bascule fuseau
           TextButton.icon(
             onPressed: () {
               ref.read(afconTimezoneProvider.notifier).cycleMode();
               HapticFeedback.selectionClick();
             },
             icon: const Icon(Icons.public,
-                size: 16, color: AfconMatchTheme.primaryGold),
+                size: 15, color: AfconLight.royal),
             label: Text(prefs.mode.code,
-                style: AfconMatchTheme.badge.copyWith(
-                    color: AfconMatchTheme.primaryGold)),
+                style: AfconLight.badge.copyWith(color: AfconLight.royal)),
           ),
-          // 📤 Export ICS
           PopupMenuButton<String>(
-            icon: const Icon(Icons.ios_share,
-                color: AfconMatchTheme.textSecondary),
-            color: AfconMatchTheme.surface,
+            icon: const Icon(Icons.ios_share, color: AfconLight.navy),
+            color: AfconLight.card,
             tooltip: 'Exporter (.ics)',
-            onSelected: (value) => _export(value, matches, state),
-            itemBuilder: (_) => [
-              const PopupMenuItem(
+            onSelected: (v) => _export(v, matches, state),
+            itemBuilder: (_) => const [
+              PopupMenuItem(
                   value: 'filtered',
                   child: Text('Exporter la vue filtrée (.ics)',
-                      style: TextStyle(color: Colors.white))),
-              if (_filters.teamId != null)
-                const PopupMenuItem(
-                    value: 'team',
-                    child: Text('Exporter cette équipe (.ics)',
-                        style: TextStyle(color: Colors.white))),
-              const PopupMenuItem(
+                      style: TextStyle(color: AfconLight.textDark))),
+              PopupMenuItem(
                   value: 'all',
                   child: Text('Tout le tournoi (.ics)',
-                      style: TextStyle(color: Colors.white))),
+                      style: TextStyle(color: AfconLight.textDark))),
             ],
           ),
-          // 🔍 Filtres + badge compteur
           Badge(
             isLabelVisible: _filters.activeCount > 0,
             label: Text('${_filters.activeCount}'),
-            backgroundColor: AfconMatchTheme.primaryGold,
-            textColor: AfconMatchTheme.midnightBlack,
+            backgroundColor: AfconLight.royal,
             child: IconButton(
-              icon: const Icon(Icons.filter_list,
-                  color: AfconMatchTheme.primaryGold),
+              icon: const Icon(Icons.filter_list, color: AfconLight.navy),
               tooltip: 'Filtres',
               onPressed: () => _openFilterSheet(state),
             ),
           ),
           const SizedBox(width: 8),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          labelColor: AfconMatchTheme.primaryGold,
-          unselectedLabelColor: AfconMatchTheme.textFaint,
-          indicatorColor: AfconMatchTheme.primaryGold,
-          labelStyle: AfconMatchTheme.badge.copyWith(fontSize: 12),
-          tabs: const [
-            Tab(text: 'Jour'),
-            Tab(text: 'Semaine'),
-            Tab(text: 'Mois'),
-            Tab(text: 'Équipe'),
-            Tab(text: 'Compétition'),
-          ],
-        ),
       ),
-      body: Column(
-        children: [
-          if (_filters.activeCount > 0) _buildActiveChips(state),
-          Expanded(
-            child: state.isLoading && state.matches.isEmpty
-                ? const Center(
-                    child: CircularProgressIndicator(
-                        color: AfconMatchTheme.primaryGold))
-                : RefreshIndicator(
-                    color: AfconMatchTheme.primaryGold,
+      body: state.isLoading && state.matches.isEmpty
+          ? const Center(
+              child: CircularProgressIndicator(color: AfconLight.royal))
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: AfconSegmented(
+                    labels: const [
+                      'Jour', 'Semaine', 'Mois', 'Équipe', 'Compétition'
+                    ],
+                    index: _view,
+                    scrollable: true,
+                    onChanged: (i) => setState(() => _view = i),
+                  ),
+                ),
+                if (_filters.activeCount > 0) _activeChips(state),
+                Expanded(
+                  child: RefreshIndicator(
+                    color: AfconLight.royal,
                     onRefresh: () =>
                         ref.read(afconNotifierProvider.notifier).refreshMatches(),
-                    child: TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _DayView(
-                          matches: matches,
-                          state: state,
-                          selectedDay: _selectedDay,
-                          firstDay: firstDay,
-                          lastDay: lastDay,
-                          stripController: _stripController,
-                          onSelectDay: _selectDay,
-                          onOpenMatch: _openMatch,
-                        ),
-                        _WeekView(
-                          matches: matches,
-                          state: state,
-                          weekAnchor: _weekAnchor,
-                          firstDay: firstDay,
-                          lastDay: lastDay,
-                          onShiftWeek: (delta) => setState(() =>
-                              _weekAnchor =
-                                  _weekAnchor.add(Duration(days: 7 * delta))),
-                          onOpenMatch: _openMatch,
-                        ),
-                        _MonthView(
-                          matches: matches,
-                          state: state,
-                          selectedDay: _selectedDay,
-                          focusedDay: _focusedDay,
-                          firstDay: firstDay,
-                          lastDay: lastDay,
-                          onSelectDay: _selectDay,
-                          onPageChanged: (f) =>
-                              setState(() => _focusedDay = f),
-                          onOpenMatch: _openMatch,
-                        ),
-                        _TeamView(
-                          matches: matches,
-                          state: state,
-                          onOpenMatch: _openMatch,
-                        ),
-                        _StageView(
-                          matches: matches,
-                          state: state,
-                          onOpenMatch: _openMatch,
-                        ),
-                      ],
+                    child: switch (_view) {
+                      0 => _dayView(matches, state, day, firstDay, lastDay,
+                          prefs.mode),
+                      1 => _weekView(matches, state, week, firstDay, lastDay,
+                          prefs.mode),
+                      2 => _monthView(matches, state, day, focused, firstDay,
+                          lastDay, prefs.mode),
+                      3 => _teamView(matches, state),
+                      _ => _stageView(matches, state),
+                    },
+                  ),
+                ),
+                if (state.isLoadingMore)
+                  const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: AfconLight.royal),
                     ),
                   ),
-          ),
-          if (state.isLoadingMore)
-            const Padding(
-              padding: EdgeInsets.all(8),
-              child: SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: AfconMatchTheme.primaryGold),
-              ),
+              ],
             ),
-        ],
-      ),
     );
   }
 
-  // ─── Chips filtres actifs ───
+  static DateTime _mondayOf(DateTime d) =>
+      DateTime.utc(d.year, d.month, d.day)
+          .subtract(Duration(days: d.weekday - 1));
 
-  Widget _buildActiveChips(AfconState state) {
+  // ─── Chips filtres actifs (clair) ───
+
+  Widget _activeChips(AfconState state) {
     final chips = <Widget>[];
-    void add(String label, VoidCallback remove) => chips.add(
-          InputChip(
-            label: Text(label, style: AfconMatchTheme.badge),
-            backgroundColor: AfconMatchTheme.primaryGold.withOpacity(0.15),
-            deleteIconColor: AfconMatchTheme.primaryGold,
-            onDeleted: () {
-              remove();
-              unawaited(_saveFilters());
-            },
-          ),
-        );
+    void add(String label, VoidCallback remove) => chips.add(InputChip(
+          label: Text(label,
+              style: AfconLight.badge.copyWith(color: AfconLight.textDark)),
+          backgroundColor: AfconLight.card,
+          side: const BorderSide(color: AfconLight.outline),
+          deleteIconColor: AfconLight.royal,
+          onDeleted: () {
+            remove();
+            unawaited(_saveFilters());
+          },
+        ));
 
     if (_filters.stage != _StageFilter.all) {
       add(
-          _filters.stage == _StageFilter.group
-              ? 'Groupes'
-              : 'Élimination',
+          _filters.stage == _StageFilter.group ? 'Groupes' : 'Élimination',
           () => setState(
               () => _filters = _filters.copyWith(stage: _StageFilter.all)));
     }
@@ -512,11 +454,11 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
         unawaited(_saveFilters());
       },
       child: const Text('Tout effacer',
-          style: TextStyle(color: AfconMatchTheme.passionateRed)),
+          style: TextStyle(color: AfconLight.liveRed)),
     ));
 
     return SizedBox(
-      height: 44,
+      height: 46,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -528,41 +470,516 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
     );
   }
 
+  // ─── VUE JOUR ───
+
+  Widget _dayView(List<AfconMatch> matches, AfconState state, DateTime day,
+      DateTime first, DateTime last, AfconClockMode mode) {
+    final dayMatches = matches
+        .where((m) => AfconTimezoneService.dayKey(m.scheduledAt, mode) == day)
+        .toList();
+    final days = <DateTime>[];
+    var d = first;
+    while (!d.isAfter(last) && days.length < 62) {
+      days.add(d);
+      d = d.add(const Duration(days: 1));
+    }
+
+    return ListView(
+      controller: _scrollController,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      children: [
+        AfconSegmented(
+          labels: const ['Tous', 'Phase de groupes', 'Phase finale'],
+          index: _filters.stage.index,
+          onChanged: (i) {
+            setState(() => _filters =
+                _filters.copyWith(stage: _StageFilter.values[i]));
+            unawaited(_saveFilters());
+          },
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 68,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: days.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final dd = days[i];
+              final selected = dd == day;
+              final count = matches
+                  .where((m) =>
+                      AfconTimezoneService.dayKey(m.scheduledAt, mode) == dd)
+                  .length;
+              return InkWell(
+                borderRadius: BorderRadius.circular(AfconLight.rChip),
+                onTap: () => setState(() => _pickedDay = dd),
+                child: Container(
+                  width: 64,
+                  decoration: BoxDecoration(
+                    color: selected ? AfconLight.royal : AfconLight.card,
+                    borderRadius: BorderRadius.circular(AfconLight.rChip),
+                    border: Border.all(
+                        color:
+                            selected ? AfconLight.royal : AfconLight.outline),
+                    boxShadow: selected ? null : AfconLight.softShadow,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(_fmt('EEE', dd),
+                          style: AfconLight.badge.copyWith(
+                              fontSize: 9,
+                              color: selected
+                                  ? Colors.white70
+                                  : AfconLight.muted)),
+                      Text(_fmt('dd', dd),
+                          style: AfconLight.cardTitle.copyWith(
+                              fontSize: 17,
+                              color: selected
+                                  ? Colors.white
+                                  : AfconLight.textDark)),
+                      Text(count > 0 ? '$count' : '—',
+                          style: AfconLight.badge.copyWith(
+                              fontSize: 8,
+                              color: selected
+                                  ? Colors.white70
+                                  : AfconLight.faint)),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 14),
+        AfconLightCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              AfconNavyHeader(
+                title: 'Matchs du ${_fmt('dd MMMM yyyy', day)}',
+                actionLabel: 'Aujourd\'hui',
+                onAction: () => setState(() => _pickedDay =
+                    AfconTimezoneService.dayKey(DateTime.now(), mode)),
+              ),
+              if (dayMatches.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.event_busy,
+                          size: 44, color: AfconLight.faint),
+                      const SizedBox(height: 10),
+                      const Text('Aucun match ce jour',
+                          style: AfconLight.sectionTitle),
+                      const SizedBox(height: 6),
+                      const Text('Sélectionnez une autre date du calendrier.',
+                          style: AfconLight.body,
+                          textAlign: TextAlign.center),
+                    ],
+                  ),
+                )
+              else
+                for (final m in dayMatches)
+                  _MatchLine(match: m, state: state, onOpen: _openMatch),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ─── VUE SEMAINE ───
+
+  Widget _weekView(List<AfconMatch> matches, AfconState state, DateTime week,
+      DateTime first, DateTime last, AfconClockMode mode) {
+    final weekEnd = week.add(const Duration(days: 6));
+    final weekMatches = matches.where((m) {
+      final k = AfconTimezoneService.dayKey(m.scheduledAt, mode);
+      return !k.isBefore(week) && !k.isAfter(weekEnd);
+    }).toList();
+    final byDay = <DateTime, List<AfconMatch>>{};
+    for (final m in weekMatches) {
+      byDay
+          .putIfAbsent(
+              AfconTimezoneService.dayKey(m.scheduledAt, mode), () => [])
+          .add(m);
+    }
+    final days = byDay.keys.toList()..sort();
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      children: [
+        Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.chevron_left, color: AfconLight.royal),
+              onPressed: week.isAfter(first)
+                  ? () => setState(
+                      () => _weekAnchor = week.subtract(const Duration(days: 7)))
+                  : null,
+            ),
+            Expanded(
+              child: Text(
+                AfconTimezoneService.weekRange(week, weekEnd),
+                textAlign: TextAlign.center,
+                style: AfconLight.sectionTitle,
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.chevron_right, color: AfconLight.royal),
+              onPressed: weekEnd.isBefore(last)
+                  ? () => setState(
+                      () => _weekAnchor = week.add(const Duration(days: 7)))
+                  : null,
+            ),
+          ],
+        ),
+        if (days.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(
+                child: Text('Aucun match cette semaine',
+                    style: AfconLight.body)),
+          )
+        else
+          for (final d in days) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 6),
+              child: Text(_fmt('EEEE dd MMMM', d),
+                  style: AfconLight.cardTitle
+                      .copyWith(color: AfconLight.royal)),
+            ),
+            AfconLightCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (final m in byDay[d]!)
+                    _MatchLine(
+                        match: m, state: state, onOpen: _openMatch,
+                        compact: true),
+                ],
+              ),
+            ),
+          ],
+      ],
+    );
+  }
+
+  // ─── VUE MOIS ───
+
+  Widget _monthView(List<AfconMatch> matches, AfconState state, DateTime day,
+      DateTime focused, DateTime first, DateTime last, AfconClockMode mode) {
+    final dayMatches = matches
+        .where((m) => AfconTimezoneService.dayKey(m.scheduledAt, mode) == day)
+        .toList();
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      children: [
+        AfconMonthCalendar(
+          matches: matches,
+          selectedDay: day,
+          focusedDay: focused,
+          firstDay: first,
+          lastDay: last,
+          onDaySelected: (selected, f) => setState(() {
+            _pickedDay = DateTime.utc(selected.year, selected.month, selected.day);
+            _focusedDay = f;
+          }),
+          onPageChanged: (f) => setState(() => _focusedDay = f),
+        ),
+        const SizedBox(height: 14),
+        AfconLightCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              AfconNavyHeader(
+                title:
+                    '${dayMatches.length} match${dayMatches.length > 1 ? 's' : ''} · '
+                    '${_fmt('dd MMM', day)}',
+                actionLabel: 'Vue jour',
+                onAction: () => setState(() => _view = 0),
+              ),
+              if (dayMatches.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Text('Aucun match — touchez une date du calendrier.',
+                      style: AfconLight.body),
+                )
+              else
+                for (final m in dayMatches)
+                  _MatchLine(
+                      match: m, state: state, onOpen: _openMatch,
+                      compact: true),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ─── VUE ÉQUIPE ───
+
+  Widget _teamView(List<AfconMatch> matches, AfconState state) {
+    final byTeam = <String, List<AfconMatch>>{};
+    for (final m in matches) {
+      byTeam.putIfAbsent(m.homeTeamId, () => []).add(m);
+      byTeam.putIfAbsent(m.awayTeamId, () => []).add(m);
+    }
+    final entries = byTeam.entries
+        .map((e) => (team: state.teamById(e.key), matches: e.value))
+        .where((e) => e.team != null)
+        .toList()
+      ..sort((a, b) => a.team!.name.compareTo(b.team!.name));
+
+    if (entries.isEmpty) {
+      return const Center(
+          child: Text('Aucune équipe ne correspond aux filtres',
+              style: AfconLight.body));
+    }
+
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      itemCount: entries.length,
+      itemBuilder: (context, i) {
+        final team = entries[i].team!;
+        final isFav = ref.watch(isTeamFavoriteProvider(team.id));
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: AfconLightCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: ClipOval(
+                          child: CachedNetworkImage(
+                            imageUrl: team.flagUrl,
+                            fit: BoxFit.cover,
+                            placeholder: (_, __) => Center(
+                                child: Text(team.country.flagEmoji,
+                                    style: const TextStyle(fontSize: 16))),
+                            errorWidget: (_, __, ___) => Center(
+                                child: Text(team.country.flagEmoji,
+                                    style: const TextStyle(fontSize: 16))),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(team.name, style: AfconLight.cardTitle),
+                            Text(
+                                '${entries[i].matches.length} match'
+                                '${entries[i].matches.length > 1 ? 's' : ''}',
+                                style: AfconLight.caption),
+                          ],
+                        ),
+                      ),
+                      if (team.country.isHost)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AfconLight.yellowTint,
+                            borderRadius:
+                                BorderRadius.circular(AfconLight.rPill),
+                          ),
+                          child: Text('HÔTE',
+                              style: AfconLight.badge.copyWith(
+                                  fontSize: 8, color: AfconLight.goldDeep)),
+                        ),
+                      IconButton(
+                        tooltip:
+                            isFav ? 'Retirer des favoris' : 'Ajouter aux favoris',
+                        icon: Icon(
+                            isFav
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                            color: isFav
+                                ? AfconLight.goldDeep
+                                : AfconLight.faint),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          ref
+                              .read(afconFavoritesProvider.notifier)
+                              .toggleFavoriteTeam(team.id);
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'Suivre tous les matchs de l\'équipe',
+                        icon: const Icon(Icons.notifications_active_outlined,
+                            color: AfconLight.royal),
+                        onPressed: () {
+                          final count = ref
+                              .read(afconFavoritesProvider.notifier)
+                              .followTeamMatches(team.id, state.matches);
+                          _snack(count > 0
+                              ? '🔔 $count match${count > 1 ? 's' : ''} suivi'
+                                  '${count > 1 ? 's' : ''} pour ${team.shortName}'
+                              : 'Tous les matchs à venir sont déjà suivis');
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                for (final m in entries[i].matches)
+                  _MatchLine(
+                      match: m, state: state, onOpen: _openMatch,
+                      compact: true),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ─── VUE COMPÉTITION ───
+
+  Widget _stageView(List<AfconMatch> matches, AfconState state) {
+    if (matches.isEmpty) {
+      return const Center(
+          child: Text('Aucun match ne correspond aux filtres',
+              style: AfconLight.body));
+    }
+    Color stageColor(CompetitionStage s) {
+      switch (s) {
+        case CompetitionStage.groupStage:
+          return AfconLight.royal;
+        case CompetitionStage.roundOf16:
+          return AfconLight.violet;
+        case CompetitionStage.quarterFinal:
+          return AfconLight.amber;
+        case CompetitionStage.semiFinal:
+          return AfconLight.goldDeep;
+        case CompetitionStage.thirdPlace:
+          return AfconLight.muted;
+        case CompetitionStage.finalMatch:
+          return AfconLight.goldDeep;
+      }
+    }
+
+    final children = <Widget>[];
+    for (final stage in CompetitionStage.values) {
+      final stageMatches = matches.where((m) => m.stage == stage).toList();
+      if (stageMatches.isEmpty) continue;
+      final color = stageColor(stage);
+      children.add(Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 8),
+        child: Row(
+          children: [
+            Container(
+                width: 4,
+                height: 18,
+                decoration: BoxDecoration(
+                    color: color, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(width: 10),
+            Text(_stageLabel(stage), style: AfconLight.sectionTitle),
+            const Spacer(),
+            Text('${stageMatches.length}',
+                style: AfconLight.badge.copyWith(color: color)),
+          ],
+        ),
+      ));
+
+      if (stage == CompetitionStage.groupStage) {
+        final byGroup = <GroupLetter, List<AfconMatch>>{};
+        for (final m in stageMatches) {
+          if (m.groupLetter != null) {
+            byGroup.putIfAbsent(m.groupLetter!, () => []).add(m);
+          }
+        }
+        final letters = byGroup.keys.toList()
+          ..sort((a, b) => a.index.compareTo(b.index));
+        for (final letter in letters) {
+          children.add(Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 4, left: 14),
+            child: Text('Groupe ${letter.name.toUpperCase()}',
+                style: AfconLight.cardTitle.copyWith(color: AfconLight.royal)),
+          ));
+          children.add(AfconLightCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (final m in byGroup[letter]!)
+                  _MatchLine(
+                      match: m, state: state, onOpen: _openMatch,
+                      compact: true),
+              ],
+            ),
+          ));
+        }
+      } else {
+        children.add(AfconLightCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              for (final m in stageMatches)
+                _MatchLine(
+                    match: m, state: state, onOpen: _openMatch, compact: true),
+            ],
+          ),
+        ));
+      }
+    }
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+      children: children,
+    );
+  }
+
+  static String _stageLabel(CompetitionStage s) {
+    switch (s) {
+      case CompetitionStage.groupStage:
+        return 'Phase de groupes';
+      case CompetitionStage.roundOf16:
+        return '8èmes de finale';
+      case CompetitionStage.quarterFinal:
+        return 'Quarts de finale';
+      case CompetitionStage.semiFinal:
+        return 'Demi-finales';
+      case CompetitionStage.thirdPlace:
+        return 'Match pour la 3ᵉ place';
+      case CompetitionStage.finalMatch:
+        return 'Finale';
+    }
+  }
+
   // ─── Export ICS ───
 
   Future<void> _export(
       String what, List<AfconMatch> filtered, AfconState state) async {
     try {
-      String ics;
-      String filename;
-      switch (what) {
-        case 'team':
-          ics = AfconIcsService.buildTeamIcs(_filters.teamId!, state.matches,
-              teams: state.teamsById, stadiums: state.stadiumsById);
-          filename = 'CAN2027_equipe';
-        case 'all':
-          ics = AfconIcsService.buildTournamentIcs(state.matches,
-              teams: state.teamsById, stadiums: state.stadiumsById);
-          filename = 'CAN2027_tournoi';
-        default:
-          ics = AfconIcsService.buildIcs(filtered,
+      final ics = what == 'all'
+          ? AfconIcsService.buildTournamentIcs(state.matches,
+              teams: state.teamsById, stadiums: state.stadiumsById)
+          : AfconIcsService.buildIcs(filtered,
               teams: state.teamsById,
               stadiums: state.stadiumsById,
               calendarName: 'CAN 2027 — Vue filtrée');
-          filename = 'CAN2027_selection';
-      }
-      await AfconIcsService.shareIcs(ics, filename: filename);
+      await AfconIcsService.shareIcs(ics,
+          filename: what == 'all' ? 'CAN2027_tournoi' : 'CAN2027_selection');
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        backgroundColor: AfconMatchTheme.surface,
-        content: Text('Export impossible : $e',
-            style: const TextStyle(color: Colors.white)),
-      ));
+      _snack('Export impossible : $e');
     }
   }
 
-  // ─── Bottom sheet filtres ───
+  // ─── Sheet filtres (clair) ───
 
   void _openFilterSheet(AfconState state) {
     var temp = _filters;
@@ -583,23 +1000,27 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) {
           Widget section(String title) => Padding(
-                padding: const EdgeInsets.only(top: 18, bottom: 8),
+                padding: const EdgeInsets.only(top: 16, bottom: 8),
                 child: Text(title,
-                    style: AfconMatchTheme.caption.copyWith(
-                        color: AfconMatchTheme.textSecondary)),
+                    style: AfconLight.caption
+                        .copyWith(color: AfconLight.muted)),
               );
           Widget chip(String label, bool selected, VoidCallback onTap) =>
               Padding(
                 padding: const EdgeInsets.only(right: 6, bottom: 6),
                 child: ChoiceChip(
-                  label: Text(label, style: AfconMatchTheme.badge),
+                  label: Text(label,
+                      style: AfconLight.badge.copyWith(
+                          color: selected
+                              ? AfconLight.royal
+                              : AfconLight.muted)),
                   selected: selected,
-                  selectedColor: AfconMatchTheme.primaryGold.withOpacity(0.2),
-                  backgroundColor: Colors.white.withOpacity(0.06),
-                  labelStyle: TextStyle(
+                  selectedColor: AfconLight.sky,
+                  backgroundColor: AfconLight.background,
+                  side: BorderSide(
                       color: selected
-                          ? AfconMatchTheme.primaryGold
-                          : AfconMatchTheme.textSecondary),
+                          ? AfconLight.royal
+                          : AfconLight.outline),
                   onSelected: (_) => setSheetState(onTap),
                 ),
               );
@@ -609,9 +1030,9 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
               constraints: BoxConstraints(
                   maxHeight: MediaQuery.of(context).size.height * 0.85),
               decoration: const BoxDecoration(
-                color: AfconMatchTheme.midnightBlack,
-                borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(AfconMatchTheme.rSheet)),
+                color: AfconLight.card,
+                borderRadius:
+                    BorderRadius.vertical(top: Radius.circular(24)),
               ),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               child: Column(
@@ -621,13 +1042,13 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                          color: Colors.white24,
+                          color: AfconLight.outline,
                           borderRadius: BorderRadius.circular(2))),
                   const SizedBox(height: 14),
                   Row(
                     children: [
                       const Text('Filtres du calendrier',
-                          style: AfconMatchTheme.sectionTitle),
+                          style: AfconLight.sectionTitle),
                       const Spacer(),
                       TextButton(
                         onPressed: () => setSheetState(() {
@@ -635,8 +1056,7 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
                           queryController.clear();
                         }),
                         child: const Text('Réinitialiser',
-                            style:
-                                TextStyle(color: AfconMatchTheme.passionateRed)),
+                            style: TextStyle(color: AfconLight.liveRed)),
                       ),
                     ],
                   ),
@@ -647,17 +1067,18 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
                         children: [
                           TextField(
                             controller: queryController,
-                            style: const TextStyle(color: Colors.white),
+                            style:
+                                const TextStyle(color: AfconLight.textDark),
                             decoration: InputDecoration(
                               hintText: 'Équipe, stade, ville…',
-                              hintStyle: AfconMatchTheme.caption,
+                              hintStyle: AfconLight.caption,
                               prefixIcon: const Icon(Icons.search,
-                                  color: AfconMatchTheme.primaryGold),
+                                  color: AfconLight.royal),
                               filled: true,
-                              fillColor: Colors.white.withOpacity(0.06),
+                              fillColor: AfconLight.background,
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(
-                                    AfconMatchTheme.rButton),
+                                borderRadius:
+                                    BorderRadius.circular(AfconLight.rChip),
                                 borderSide: BorderSide.none,
                               ),
                             ),
@@ -669,7 +1090,8 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
                                 () => temp = temp.copyWith(stage: _StageFilter.all)),
                             chip('Groupes', temp.stage == _StageFilter.group,
                                 () => temp = temp.copyWith(stage: _StageFilter.group)),
-                            chip('Élimination', temp.stage == _StageFilter.knockout,
+                            chip('Élimination',
+                                temp.stage == _StageFilter.knockout,
                                 () => temp = temp.copyWith(stage: _StageFilter.knockout)),
                           ]),
                           if (letters.isNotEmpty) ...[
@@ -701,20 +1123,22 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
                           section('Équipe'),
                           DropdownButtonFormField<String?>(
                             value: temp.teamId,
-                            dropdownColor: AfconMatchTheme.surface,
-                            style: const TextStyle(color: Colors.white),
+                            dropdownColor: AfconLight.card,
+                            style:
+                                const TextStyle(color: AfconLight.textDark),
                             decoration: InputDecoration(
                               filled: true,
-                              fillColor: Colors.white.withOpacity(0.06),
+                              fillColor: AfconLight.background,
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(
-                                    AfconMatchTheme.rButton),
+                                borderRadius:
+                                    BorderRadius.circular(AfconLight.rChip),
                                 borderSide: BorderSide.none,
                               ),
                             ),
                             items: [
                               const DropdownMenuItem(
-                                  value: null, child: Text('Toutes les équipes')),
+                                  value: null,
+                                  child: Text('Toutes les équipes')),
                               for (final t in teams)
                                 DropdownMenuItem(
                                     value: t.id,
@@ -730,21 +1154,23 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
                           Wrap(children: [
                             chip('Tous', temp.status == _StatusFilter.all,
                                 () => temp = temp.copyWith(status: _StatusFilter.all)),
-                            chip('À venir', temp.status == _StatusFilter.upcoming,
+                            chip('À venir',
+                                temp.status == _StatusFilter.upcoming,
                                 () => temp = temp.copyWith(status: _StatusFilter.upcoming)),
                             chip('🔴 Live', temp.status == _StatusFilter.live,
                                 () => temp = temp.copyWith(status: _StatusFilter.live)),
-                            chip('Terminés', temp.status == _StatusFilter.finished,
+                            chip('Terminés',
+                                temp.status == _StatusFilter.finished,
                                 () => temp = temp.copyWith(status: _StatusFilter.finished)),
                           ]),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
-                            activeColor: AfconMatchTheme.primaryGold,
+                            activeColor: AfconLight.royal,
                             title: const Text('⭐ Favoris uniquement',
-                                style: AfconMatchTheme.cardTitle),
+                                style: AfconLight.cardTitle),
                             subtitle: const Text(
                                 'Matchs suivis + équipes favorites',
-                                style: AfconMatchTheme.caption),
+                                style: AfconLight.caption),
                             value: temp.favoritesOnly,
                             onChanged: (v) => setSheetState(
                                 () => temp = temp.copyWith(favoritesOnly: v)),
@@ -759,11 +1185,12 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
                     height: 48,
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AfconMatchTheme.primaryGold,
-                        foregroundColor: AfconMatchTheme.midnightBlack,
+                        backgroundColor: AfconLight.royal,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
                         shape: RoundedRectangleBorder(
                             borderRadius:
-                                BorderRadius.circular(AfconMatchTheme.rButton)),
+                                BorderRadius.circular(AfconLight.rChip)),
                       ),
                       onPressed: () {
                         setState(() => _filters = temp);
@@ -785,671 +1212,132 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📅 VUE JOUR — strip de dates + cartes complètes + empty state intelligent
+// 🧾 LIGNE MATCH (claire, pro) — drapeaux · heure/score · stade · 🔔
 // ═══════════════════════════════════════════════════════════════════════════
 
-class _DayView extends ConsumerWidget {
-  const _DayView({
-    required this.matches,
+class _MatchLine extends ConsumerWidget {
+  const _MatchLine({
+    required this.match,
     required this.state,
-    required this.selectedDay,
-    required this.firstDay,
-    required this.lastDay,
-    required this.stripController,
-    required this.onSelectDay,
-    required this.onOpenMatch,
+    required this.onOpen,
+    this.compact = false,
   });
 
-  final List<AfconMatch> matches;
+  final AfconMatch match;
   final AfconState state;
-  final DateTime selectedDay;
-  final DateTime firstDay;
-  final DateTime lastDay;
-  final ScrollController stripController;
-  final void Function(DateTime, {bool jumpToDayView}) onSelectDay;
-  final void Function(String) onOpenMatch;
+  final void Function(String) onOpen;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final home = state.teamById(match.homeTeamId);
+    final away = state.teamById(match.awayTeamId);
+    final stadium = state.stadiumById(match.stadiumId);
+    final live = match.status.isLive;
+    final finished = match.status.isCompleted;
+    final followed = ref.watch(isMatchFollowedProvider(match.id));
     final prefs = ref.watch(afconTimezoneProvider);
-    final mode = prefs.mode;
-    final dayMatches = matches
-        .where((m) =>
-            AfconTimezoneService.dayKey(m.scheduledAt, mode) == selectedDay)
-        .toList();
 
-    final days = <DateTime>[];
-    var d = firstDay;
-    while (!d.isAfter(lastDay) && days.length < 62) {
-      days.add(d);
-      d = d.add(const Duration(days: 1));
-    }
-
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 24),
-      children: [
-        // ─── Strip de dates ───
-        SizedBox(
-          height: 64,
-          child: ListView.builder(
-            controller: stripController,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            itemCount: days.length,
-            itemBuilder: (context, i) {
-              final day = days[i];
-              final selected = day == selectedDay;
-              final isToday =
-                  AfconTimezoneService.isToday(day, mode);
-              final count = matches
-                  .where((m) =>
-                      AfconTimezoneService.dayKey(m.scheduledAt, mode) == day)
-                  .length;
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AfconMatchTheme.rCard),
-                  onTap: () => onSelectDay(day),
-                  child: Container(
-                    width: 62,
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? AfconMatchTheme.primaryGold
-                          : Colors.white.withOpacity(0.06),
-                      borderRadius:
-                          BorderRadius.circular(AfconMatchTheme.rCard),
-                      border: Border.all(
-                          color: isToday && !selected
-                              ? AfconMatchTheme.primaryGold.withOpacity(0.6)
-                              : Colors.transparent),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          AfconTimezoneService.shortDay(day, prefs),
-                          style: AfconMatchTheme.badge.copyWith(
-                            fontSize: 9,
-                            color: selected
-                                ? AfconMatchTheme.midnightBlack
-                                : AfconMatchTheme.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          count > 0 ? '$count match${count > 1 ? 's' : ''}' : '—',
-                          style: AfconMatchTheme.badge.copyWith(
-                            fontSize: 8,
-                            color: selected
-                                ? AfconMatchTheme.midnightBlack
-                                : AfconMatchTheme.textFaint,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
+    return InkWell(
+      onTap: () => onOpen(match.id),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+            horizontal: 14, vertical: compact ? 9 : 12),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AfconLight.outline)),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                    AfconTimezoneService.dayHeader(selectedDay, prefs),
-                    style: AfconMatchTheme.sectionTitle),
-              ),
-              TextButton(
-                onPressed: () => onSelectDay(AfconTimezoneService.dayKey(
-                    DateTime.now(), mode)),
-                child: const Text('Aujourd\'hui',
-                    style: TextStyle(color: AfconMatchTheme.primaryGold)),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (dayMatches.isEmpty)
-          _EmptyDay(
-            matches: matches,
-            selectedDay: selectedDay,
-            mode: mode,
-            onSelectDay: onSelectDay,
-            onOpenMatch: onOpenMatch,
-          )
-        else
-          for (final m in dayMatches)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: AfconMatchCard(
-                match: m,
-                homeTeam: state.teamById(m.homeTeamId),
-                awayTeam: state.teamById(m.awayTeamId),
-                stadium: state.stadiumById(m.stadiumId),
-                onTap: () => onOpenMatch(m.id),
-              ),
-            ),
-      ],
-    );
-  }
-}
-
-class _EmptyDay extends StatelessWidget {
-  const _EmptyDay({
-    required this.matches,
-    required this.selectedDay,
-    required this.mode,
-    required this.onSelectDay,
-    required this.onOpenMatch,
-  });
-
-  final List<AfconMatch> matches;
-  final DateTime selectedDay;
-  final AfconClockMode mode;
-  final void Function(DateTime, {bool jumpToDayView}) onSelectDay;
-  final void Function(String) onOpenMatch;
-
-  @override
-  Widget build(BuildContext context) {
-    final next = matches
-        .where((m) =>
-            AfconTimezoneService.dayKey(m.scheduledAt, mode)
-                .isAfter(selectedDay))
-        .firstOrNull;
-
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        children: [
-          const Icon(Icons.event_busy,
-              size: 56, color: AfconMatchTheme.textDisabled),
-          const SizedBox(height: 12),
-          const Text('Aucun match ce jour',
-              style: AfconMatchTheme.sectionTitle),
-          const SizedBox(height: 6),
-          Text(
-            next == null
-                ? 'Sélectionnez une autre date'
-                : 'Prochain match : '
-                    '${AfconTimezoneService.dayHeader(next.scheduledAt, const AfconTimezonePrefs())}',
-            style: AfconMatchTheme.body,
-            textAlign: TextAlign.center,
-          ),
-          if (next != null) ...[
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AfconMatchTheme.primaryGold,
-                side: const BorderSide(color: AfconMatchTheme.primaryGold),
-              ),
-              onPressed: () => onSelectDay(
-                  AfconTimezoneService.dayKey(next.scheduledAt, mode),
-                  jumpToDayView: true),
-              icon: const Icon(Icons.arrow_forward, size: 16),
-              label: const Text('Voir le prochain match'),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 📆 VUE SEMAINE
-// ═══════════════════════════════════════════════════════════════════════════
-
-class _WeekView extends ConsumerWidget {
-  const _WeekView({
-    required this.matches,
-    required this.state,
-    required this.weekAnchor,
-    required this.firstDay,
-    required this.lastDay,
-    required this.onShiftWeek,
-    required this.onOpenMatch,
-  });
-
-  final List<AfconMatch> matches;
-  final AfconState state;
-  final DateTime weekAnchor;
-  final DateTime firstDay;
-  final DateTime lastDay;
-  final ValueChanged<int> onShiftWeek;
-  final void Function(String) onOpenMatch;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(afconTimezoneProvider).mode;
-    final weekEnd = weekAnchor.add(const Duration(days: 6));
-    final weekMatches = matches.where((m) {
-      final k = AfconTimezoneService.dayKey(m.scheduledAt, mode);
-      return !k.isBefore(weekAnchor) && !k.isAfter(weekEnd);
-    }).toList();
-
-    final byDay = <DateTime, List<AfconMatch>>{};
-    for (final m in weekMatches) {
-      byDay
-          .putIfAbsent(
-              AfconTimezoneService.dayKey(m.scheduledAt, mode), () => [])
-          .add(m);
-    }
-    final days = byDay.keys.toList()..sort();
-
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
-      children: [
-        Row(
-          children: [
-            IconButton(
-              icon: const Icon(Icons.chevron_left,
-                  color: AfconMatchTheme.primaryGold),
-              onPressed: weekAnchor.isAfter(firstDay)
-                  ? () => onShiftWeek(-1)
-                  : null,
-            ),
-            Expanded(
-              child: Text(
-                AfconTimezoneService.weekRange(weekAnchor, weekEnd),
-                textAlign: TextAlign.center,
-                style: AfconMatchTheme.sectionTitle,
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.chevron_right,
-                  color: AfconMatchTheme.primaryGold),
-              onPressed: weekEnd.isBefore(lastDay)
-                  ? () => onShiftWeek(1)
-                  : null,
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (days.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(32),
-            child: Center(
-              child: Text('Aucun match cette semaine',
-                  style: AfconMatchTheme.body),
-            ),
-          )
-        else
-          for (final day in days) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 6),
-              child: Text(
-                AfconTimezoneService.dayHeader(day,
-                    ref.watch(afconTimezoneProvider)),
-                style: AfconMatchTheme.cardTitle.copyWith(
-                    color: AfconMatchTheme.primaryGold),
-              ),
-            ),
-            Container(
-              decoration: AfconMatchTheme.card(),
-              child: Column(
-                children: [
-                  for (final m in byDay[day]!)
-                    AfconMatchCard(
-                      match: m,
-                      homeTeam: state.teamById(m.homeTeamId),
-                      awayTeam: state.teamById(m.awayTeamId),
-                      variant: MatchCardVariant.compact,
-                      onTap: () => onOpenMatch(m.id),
-                    ),
-                ],
-              ),
-            ),
-          ],
-      ],
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 🗓️ VUE MOIS
-// ═══════════════════════════════════════════════════════════════════════════
-
-class _MonthView extends ConsumerWidget {
-  const _MonthView({
-    required this.matches,
-    required this.state,
-    required this.selectedDay,
-    required this.focusedDay,
-    required this.firstDay,
-    required this.lastDay,
-    required this.onSelectDay,
-    required this.onPageChanged,
-    required this.onOpenMatch,
-  });
-
-  final List<AfconMatch> matches;
-  final AfconState state;
-  final DateTime selectedDay;
-  final DateTime focusedDay;
-  final DateTime firstDay;
-  final DateTime lastDay;
-  final void Function(DateTime, {bool jumpToDayView}) onSelectDay;
-  final ValueChanged<DateTime> onPageChanged;
-  final void Function(String) onOpenMatch;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(afconTimezoneProvider).mode;
-    final dayMatches = matches
-        .where((m) =>
-            AfconTimezoneService.dayKey(m.scheduledAt, mode) == selectedDay)
-        .toList();
-
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
-      children: [
-        AfconMonthCalendar(
-          matches: matches,
-          selectedDay: selectedDay,
-          focusedDay: focusedDay,
-          firstDay: firstDay,
-          lastDay: lastDay,
-          onDaySelected: (selected, focused) => onSelectDay(selected),
-          onPageChanged: onPageChanged,
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '${dayMatches.length} match${dayMatches.length > 1 ? 's' : ''} ce jour',
-                style: AfconMatchTheme.cardTitle,
-              ),
-            ),
-            TextButton(
-              onPressed: () => onSelectDay(selectedDay, jumpToDayView: true),
-              child: const Text('Vue jour →',
-                  style: TextStyle(color: AfconMatchTheme.primaryGold)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (dayMatches.isEmpty)
-          const Text('Aucun match — touchez une date du calendrier.',
-              style: AfconMatchTheme.body)
-        else
-          Container(
-            decoration: AfconMatchTheme.card(),
-            child: Column(
-              children: [
-                for (final m in dayMatches)
-                  AfconMatchCard(
-                    match: m,
-                    homeTeam: state.teamById(m.homeTeamId),
-                    awayTeam: state.teamById(m.awayTeamId),
-                    variant: MatchCardVariant.compact,
-                    onTap: () => onOpenMatch(m.id),
-                  ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 👥 VUE ÉQUIPE — ⭐ favori + 🔔 suivre toute l'équipe
-// ═══════════════════════════════════════════════════════════════════════════
-
-class _TeamView extends ConsumerWidget {
-  const _TeamView({
-    required this.matches,
-    required this.state,
-    required this.onOpenMatch,
-  });
-
-  final List<AfconMatch> matches;
-  final AfconState state;
-  final void Function(String) onOpenMatch;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final byTeam = <String, List<AfconMatch>>{};
-    for (final m in matches) {
-      byTeam.putIfAbsent(m.homeTeamId, () => []).add(m);
-      byTeam.putIfAbsent(m.awayTeamId, () => []).add(m);
-    }
-    final entries = byTeam.entries
-        .map((e) => (team: state.teamById(e.key), matches: e.value))
-        .where((e) => e.team != null)
-        .toList()
-      ..sort((a, b) => a.team!.name.compareTo(b.team!.name));
-
-    if (entries.isEmpty) {
-      return const Center(
-          child: Text('Aucune équipe ne correspond aux filtres',
-              style: AfconMatchTheme.body));
-    }
-
-    return ListView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
-      itemCount: entries.length,
-      itemBuilder: (context, i) {
-        final team = entries[i].team!;
-        final teamMatches = entries[i].matches;
-        final isFav = ref.watch(isTeamFavoriteProvider(team.id));
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 16),
-          decoration: AfconMatchTheme.card(),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: ClipOval(
-                        child: CachedNetworkImage(
-                          imageUrl: team.flagUrl,
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => Center(
-                              child: Text(team.country.flagEmoji,
-                                  style: const TextStyle(fontSize: 18))),
-                          errorWidget: (_, __, ___) => Center(
-                              child: Text(team.country.flagEmoji,
-                                  style: const TextStyle(fontSize: 18))),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(team.name, style: AfconMatchTheme.cardTitle),
-                          Text(
-                              '${teamMatches.length} match${teamMatches.length > 1 ? 's' : ''}',
-                              style: AfconMatchTheme.caption),
-                        ],
-                      ),
-                    ),
-                    if (team.country.isHost)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: AfconMatchTheme.pill(
-                            AfconMatchTheme.primaryGold),
-                        child: Text('HÔTE',
-                            style: AfconMatchTheme.badge.copyWith(
-                                color: AfconMatchTheme.primaryGold,
-                                fontSize: 8)),
-                      ),
-                    IconButton(
-                      tooltip: isFav ? 'Retirer des favoris' : 'Ajouter aux favoris',
-                      icon: Icon(
-                          isFav ? Icons.star_rounded : Icons.star_border_rounded,
-                          color: isFav
-                              ? AfconMatchTheme.primaryGold
-                              : AfconMatchTheme.textFaint),
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        ref
-                            .read(afconFavoritesProvider.notifier)
-                            .toggleFavoriteTeam(team.id);
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Suivre tous les matchs de l\'équipe',
-                      icon: const Icon(Icons.notifications_active_outlined,
-                          color: AfconMatchTheme.primaryGold),
-                      onPressed: () {
-                        final count = ref
-                            .read(afconFavoritesProvider.notifier)
-                            .followTeamMatches(team.id, state.matches);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          backgroundColor: AfconMatchTheme.surface,
-                          content: Text(
-                              count > 0
-                                  ? '🔔 $count match${count > 1 ? 's' : ''} suivi${count > 1 ? 's' : ''} pour ${team.shortName}'
-                                  : 'Tous les matchs à venir sont déjà suivis',
-                              style: const TextStyle(color: Colors.white)),
-                        ));
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              for (final m in teamMatches)
-                AfconMatchCard(
-                  match: m,
-                  homeTeam: state.teamById(m.homeTeamId),
-                  awayTeam: state.teamById(m.awayTeamId),
-                  variant: MatchCardVariant.compact,
-                  onTap: () => onOpenMatch(m.id),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 🏆 VUE COMPÉTITION — phases + sous-groupes
-// ═══════════════════════════════════════════════════════════════════════════
-
-class _StageView extends StatelessWidget {
-  const _StageView({
-    required this.matches,
-    required this.state,
-    required this.onOpenMatch,
-  });
-
-  final List<AfconMatch> matches;
-  final AfconState state;
-  final void Function(String) onOpenMatch;
-
-  @override
-  Widget build(BuildContext context) {
-    if (matches.isEmpty) {
-      return const Center(
-          child: Text('Aucun match ne correspond aux filtres',
-              style: AfconMatchTheme.body));
-    }
-
-    final children = <Widget>[];
-    for (final stage in CompetitionStage.values) {
-      final stageMatches =
-          matches.where((m) => m.stage == stage).toList();
-      if (stageMatches.isEmpty) continue;
-      final color = AfconMatchTheme.forStage(stage);
-
-      children.add(Padding(
-        padding: const EdgeInsets.only(top: 16, bottom: 8),
         child: Row(
           children: [
-            Container(
-                width: 4,
-                height: 20,
-                decoration: BoxDecoration(
-                    color: color, borderRadius: BorderRadius.circular(2))),
-            const SizedBox(width: 10),
-            Text(AfconMatchTheme.stageLabel(stage),
-                style: AfconMatchTheme.sectionTitle),
-            const Spacer(),
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: AfconMatchTheme.pill(color),
-              child: Text('${stageMatches.length}',
-                  style: AfconMatchTheme.badge.copyWith(color: color)),
+            SizedBox(
+              width: 58,
+              child: live
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AfconLight.liveRed,
+                        borderRadius:
+                            BorderRadius.circular(AfconLight.rPill),
+                      ),
+                      child: Text('LIVE',
+                          style: AfconLight.badge
+                              .copyWith(fontSize: 8, color: Colors.white)),
+                    )
+                  : Text(
+                      finished
+                          ? match.displayScore
+                          : AfconTimezoneService.hourLabel(
+                                  match.scheduledAt, prefs)
+                              .split(' · ')
+                              .first,
+                      style: AfconLight.badge.copyWith(
+                          fontSize: compact ? 10 : 12,
+                          color: finished
+                              ? AfconLight.textDark
+                              : AfconLight.royal),
+                    ),
             ),
+            const SizedBox(width: 8),
+            Text(home?.country.flagEmoji ?? '🏳️',
+                style: TextStyle(fontSize: compact ? 16 : 20)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(home?.shortName ?? 'À définir',
+                  style: AfconLight.cardTitle
+                      .copyWith(fontSize: compact ? 12 : 13),
+                  overflow: TextOverflow.ellipsis),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                finished || live ? match.displayScore : 'vs',
+                style: AfconLight.badge.copyWith(
+                    fontSize: compact ? 10 : 12,
+                    color: live
+                        ? AfconLight.liveRed
+                        : AfconLight.textDark),
+              ),
+            ),
+            Expanded(
+              child: Text(away?.shortName ?? 'À définir',
+                  style: AfconLight.cardTitle
+                      .copyWith(fontSize: compact ? 12 : 13),
+                  textAlign: TextAlign.end,
+                  overflow: TextOverflow.ellipsis),
+            ),
+            const SizedBox(width: 6),
+            Text(away?.country.flagEmoji ?? '🏳️',
+                style: TextStyle(fontSize: compact ? 16 : 20)),
+            if (!compact) ...[
+              const SizedBox(width: 8),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints:
+                    const BoxConstraints(minWidth: 30, minHeight: 30),
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                tooltip: followed ? 'Rappels activés' : 'Suivre ce match',
+                icon: Icon(
+                    followed
+                        ? Icons.notifications_active_rounded
+                        : Icons.notifications_none_rounded,
+                    color: followed
+                        ? AfconLight.goldDeep
+                        : AfconLight.faint),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  ref
+                      .read(afconFavoritesProvider.notifier)
+                      .toggleFollowMatch(match);
+                },
+              ),
+            ],
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right,
+                color: AfconLight.royal, size: 18),
           ],
         ),
-      ));
-
-      if (stage == CompetitionStage.groupStage) {
-        final byGroup = <GroupLetter, List<AfconMatch>>{};
-        for (final m in stageMatches) {
-          if (m.groupLetter != null) {
-            byGroup.putIfAbsent(m.groupLetter!, () => []).add(m);
-          }
-        }
-        final letters = byGroup.keys.toList()
-          ..sort((a, b) => a.index.compareTo(b.index));
-        for (final letter in letters) {
-          final gColor = AfconMatchTheme.forGroup(letter);
-          children.add(Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 4, left: 14),
-            child: Text('Groupe ${letter.name.toUpperCase()}',
-                style: AfconMatchTheme.cardTitle.copyWith(color: gColor)),
-          ));
-          children.add(Container(
-            decoration: AfconMatchTheme.card(),
-            child: Column(
-              children: [
-                for (final m in byGroup[letter]!)
-                  AfconMatchCard(
-                    match: m,
-                    homeTeam: state.teamById(m.homeTeamId),
-                    awayTeam: state.teamById(m.awayTeamId),
-                    variant: MatchCardVariant.compact,
-                    onTap: () => onOpenMatch(m.id),
-                  ),
-              ],
-            ),
-          ));
-        }
-      } else {
-        children.add(Container(
-          decoration: AfconMatchTheme.card(),
-          child: Column(
-            children: [
-              for (final m in stageMatches)
-                AfconMatchCard(
-                  match: m,
-                  homeTeam: state.teamById(m.homeTeamId),
-                  awayTeam: state.teamById(m.awayTeamId),
-                  variant: MatchCardVariant.compact,
-                  onTap: () => onOpenMatch(m.id),
-                ),
-            ],
-          ),
-        ));
-      }
-    }
-
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-      children: children,
+      ),
     );
   }
 }
