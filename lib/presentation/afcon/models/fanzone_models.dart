@@ -1,10 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/models/fanzone_models.dart
-// 🎉 MODÈLES FAN ZONE CAN 2027
-// ─ Feed : posts USER (texte + hashtags + média) + likes + commentaires
-// ─ Admin-only : sondages · pronostics · événements (users votent/s'inscrivent)
-// ─ JSON snake_case, colonnes dénormalisées author_* (pas de jointure N+1)
-// ─ 100 % défensif : tryFromJson partout, aucun crash sur donnée partielle
+// 🎉 MODÈLES FAN ZONE CAN 2027 — ZÉRO MOCK
+// ─ Feed USER : posts + likes + commentaires
+// ─ ADMIN-ONLY : sondages · pronostics · événements · challenges · zones pays
+//   (zones pays créées APRÈS qualification, par l'admin)
+// ─ JSON snake_case · colonnes plates author_* (pas de jointure N+1)
+// ─ 100 % défensif · pur Dart (aucun import material)
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -19,6 +20,7 @@ class FanUser {
     this.verified = false,
     this.countryIso,
     this.points = 0,
+    this.role = 'user',
   });
 
   final String id;
@@ -27,8 +29,10 @@ class FanUser {
   final bool verified;
   final String? countryIso;
   final int points;
+  final String role; // user | agent | supervisor | admin
 
-  /// Initiale pour avatar de secours (sans dépendre de package:characters).
+  bool get isAdmin => role == 'admin' || role == 'supervisor';
+
   String get initial {
     final t = name.trim();
     return t.isEmpty ? '?' : t.substring(0, 1).toUpperCase();
@@ -36,11 +40,13 @@ class FanUser {
 
   factory FanUser.fromJson(Map<String, dynamic> j) => FanUser(
         id: '${j['id'] ?? j['user_id'] ?? j['author_id'] ?? ''}',
-        name: '${j['name'] ?? j['user_name'] ?? j['author_name'] ?? 'Supporter'}',
+        name:
+            '${j['name'] ?? j['user_name'] ?? j['author_name'] ?? 'Supporter'}',
         avatarUrl: _str(j['avatar_url'] ?? j['author_avatar_url']),
         verified: _bool(j['verified'] ?? j['author_verified']),
         countryIso: _str(j['country_iso'] ?? j['author_country_iso']),
         points: _int(j['points']),
+        role: '${j['role'] ?? 'user'}',
       );
 
   Map<String, dynamic> toJson() => {
@@ -50,11 +56,12 @@ class FanUser {
         'verified': verified,
         'country_iso': countryIso,
         'points': points,
+        'role': role,
       };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📰 POST COMMUNAUTAIRE (feed)
+// 📰 POST COMMUNAUTAIRE (feed — créé par l'USER)
 // ═══════════════════════════════════════════════════════════════════════════
 
 enum FanMediaType { none, image, video }
@@ -83,6 +90,7 @@ class FanPost {
     this.likedByMe = false,
     this.isOfficial = false,
     this.matchId,
+    this.zoneIso, // zone pays rattachée (optionnel)
   });
 
   final String id;
@@ -98,8 +106,9 @@ class FanPost {
   final int comments;
   final int shares;
   final bool likedByMe;
-  final bool isOfficial; // true = post publié par l'admin/dashboard
-  final String? matchId; // lien optional avec un match CAN
+  final bool isOfficial; // publié par l'admin/dashboard
+  final String? matchId;
+  final String? zoneIso;
 
   FanPost copyWith({
     String? text,
@@ -113,6 +122,7 @@ class FanPost {
     bool? likedByMe,
     bool? isOfficial,
     String? matchId,
+    String? zoneIso,
     FanUser? author,
     DateTime? createdAt,
   }) =>
@@ -132,6 +142,7 @@ class FanPost {
         likedByMe: likedByMe ?? this.likedByMe,
         isOfficial: isOfficial ?? this.isOfficial,
         matchId: matchId ?? this.matchId,
+        zoneIso: zoneIso ?? this.zoneIso,
       );
 
   static FanPost? tryFromJson(Object? json) {
@@ -139,9 +150,8 @@ class FanPost {
     final m = Map<String, dynamic>.from(json);
     final id = m['id'];
     if (id == null) return null;
-
-    // Auteur : colonnes plates author_* OU objet imbriqué 'author' (jointure)
-    final authorRaw = m['author'] is Map ? Map<String, dynamic>.from(m['author'] as Map) : m;
+    final authorRaw =
+        m['author'] is Map ? Map<String, dynamic>.from(m['author'] as Map) : m;
     final author = FanUser.fromJson({
       'id': m['author_id'] ?? authorRaw['id'] ?? authorRaw['user_id'],
       'name': m['author_name'] ?? authorRaw['name'] ?? authorRaw['user_name'],
@@ -149,12 +159,12 @@ class FanPost {
       'verified': m['author_verified'] ?? authorRaw['verified'],
       'country_iso': m['author_country_iso'] ?? authorRaw['country_iso'],
     });
-
     return FanPost(
       id: '$id',
       authorId: '${m['author_id'] ?? author.id}',
       author: author,
-      createdAt: DateTime.tryParse('${m['created_at'] ?? ''}') ?? DateTime.now(),
+      createdAt:
+          DateTime.tryParse('${m['created_at'] ?? ''}') ?? DateTime.now(),
       text: '${m['text'] ?? m['content'] ?? ''}',
       hashtags: _strList(m['hashtags']),
       mediaUrl: _str(m['media_url']),
@@ -166,6 +176,7 @@ class FanPost {
       likedByMe: _bool(m['liked_by_me']),
       isOfficial: _bool(m['is_official']),
       matchId: _str(m['match_id']),
+      zoneIso: _str(m['zone_iso']),
     );
   }
 
@@ -177,6 +188,7 @@ class FanPost {
         'duration_sec': durationSec,
         'is_official': isOfficial,
         'match_id': matchId,
+        'zone_iso': zoneIso,
       };
 }
 
@@ -192,6 +204,7 @@ class FanPostDraft {
     this.mediaType = FanMediaType.none,
     this.durationSec,
     this.matchId,
+    this.zoneIso,
   });
 
   final String text;
@@ -200,23 +213,28 @@ class FanPostDraft {
   final FanMediaType mediaType;
   final int? durationSec;
   final String? matchId;
+  final String? zoneIso;
 
-  bool get isValid => text.trim().isNotEmpty && text.trim().length <= 1000;
+  bool get isValid {
+    final t = text.trim();
+    return t.isNotEmpty && t.length <= 1000;
+  }
 
-  /// Extrait les #hashtags d'un texte (uniq, sans dièse, min 2 caractères).
   static List<String> extractHashtags(String text) {
     final out = <String>[];
     final re = RegExp(r'#([\p{L}\p{N}_]{2,30})', unicode: true);
     for (final m in re.allMatches(text)) {
       final tag = m.group(1);
-      if (tag != null && !out.any((e) => e.toLowerCase() == tag.toLowerCase())) {
+      if (tag != null &&
+          !out.any((e) => e.toLowerCase() == tag.toLowerCase())) {
         out.add(tag);
       }
     }
     return out;
   }
 
-  FanPost toPost({required String id, required FanUser author, required DateTime now}) =>
+  FanPost toPost(
+          {required String id, required FanUser author, required DateTime now}) =>
       FanPost(
         id: id,
         authorId: author.id,
@@ -228,11 +246,12 @@ class FanPostDraft {
         mediaType: mediaType,
         durationSec: durationSec,
         matchId: matchId,
+        zoneIso: zoneIso,
       );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 💬 COMMENTAIRE
+// 💬 COMMENTAIRE (user)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class FanComment {
@@ -254,7 +273,7 @@ class FanComment {
   final FanUser author;
   final String text;
   final DateTime createdAt;
-  final String? parentId; // réponse imbriquée (thread)
+  final String? parentId;
   final int likes;
   final bool likedByMe;
 
@@ -276,7 +295,8 @@ class FanComment {
     final id = m['id'];
     final postId = m['post_id'];
     if (id == null || postId == null) return null;
-    final authorRaw = m['author'] is Map ? Map<String, dynamic>.from(m['author'] as Map) : m;
+    final authorRaw =
+        m['author'] is Map ? Map<String, dynamic>.from(m['author'] as Map) : m;
     return FanComment(
       id: '$id',
       postId: '$postId',
@@ -288,7 +308,8 @@ class FanComment {
         'verified': m['author_verified'] ?? authorRaw['verified'],
       }),
       text: '${m['text'] ?? m['content'] ?? ''}',
-      createdAt: DateTime.tryParse('${m['created_at'] ?? ''}') ?? DateTime.now(),
+      createdAt:
+          DateTime.tryParse('${m['created_at'] ?? ''}') ?? DateTime.now(),
       parentId: _str(m['parent_id']),
       likes: _int(m['likes_count'] ?? m['likes']),
       likedByMe: _bool(m['liked_by_me']),
@@ -303,7 +324,7 @@ class FanComment {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🗳️ OPTION DE VOTE (sondage + pronostic — créées par l'admin)
+// 🗳️ OPTION DE VOTE (sondage + pronostic — créées par l'ADMIN)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class FanVoteOption {
@@ -318,13 +339,19 @@ class FanVoteOption {
   final String id;
   final String label;
   final int votes;
-  final String? flag; // drapeau (pronostics par pays)
-  final Map<String, dynamic>? meta; // extras admin (ex: {"home":2,"away":1})
+  final String? flag;
+  final Map<String, dynamic>? meta;
 
-  double percentOf(int total) => total <= 0 ? 0 : (votes / total * 100).clamp(0, 100);
+  double percentOf(int total) =>
+      total <= 0 ? 0 : (votes / total * 100).clamp(0, 100);
 
-  FanVoteOption copyWith({int? votes}) =>
-      FanVoteOption(id: id, label: label, votes: votes ?? this.votes, flag: flag, meta: meta);
+  FanVoteOption copyWith({int? votes}) => FanVoteOption(
+        id: id,
+        label: label,
+        votes: votes ?? this.votes,
+        flag: flag,
+        meta: meta,
+      );
 
   static FanVoteOption? tryFromJson(Object? json) {
     if (json is! Map) return null;
@@ -342,7 +369,7 @@ class FanVoteOption {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📊 SONDAGE (admin) — user vote
+// 📊 SONDAGE (ADMIN) — user vote
 // ═══════════════════════════════════════════════════════════════════════════
 
 class FanPoll {
@@ -353,6 +380,7 @@ class FanPoll {
     this.endsAt,
     this.votedOptionId,
     this.totalVotes,
+    this.zoneIso,
   });
 
   final String id;
@@ -360,13 +388,17 @@ class FanPoll {
   final List<FanVoteOption> options;
   final DateTime? endsAt;
   final String? votedOptionId;
-  final int? totalVotes; // compteur admin (sinon somme des options)
+  final int? totalVotes;
+  final String? zoneIso;
 
   int get computedTotal => totalVotes ?? options.fold(0, (s, o) => s + o.votes);
   bool get isOpen => endsAt == null || endsAt!.isAfter(DateTime.now());
   bool get hasVoted => votedOptionId != null;
 
-  FanPoll copyWith({List<FanVoteOption>? options, String? votedOptionId, int? totalVotes}) =>
+  FanPoll copyWith(
+          {List<FanVoteOption>? options,
+          String? votedOptionId,
+          int? totalVotes}) =>
       FanPoll(
         id: id,
         question: question,
@@ -374,6 +406,7 @@ class FanPoll {
         endsAt: endsAt,
         votedOptionId: votedOptionId ?? this.votedOptionId,
         totalVotes: totalVotes ?? this.totalVotes,
+        zoneIso: zoneIso,
       );
 
   static FanPoll? tryFromJson(Object? json) {
@@ -390,12 +423,13 @@ class FanPoll {
       endsAt: DateTime.tryParse('${m['ends_at'] ?? ''}'),
       votedOptionId: _str(m['voted_option_id']),
       totalVotes: _intOrNull(m['total_votes']),
+      zoneIso: _str(m['zone_iso']),
     );
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🎯 PRONOSTIC (admin) — user vote (options = scores)
+// 🎯 PRONOSTIC (ADMIN) — user vote (options = scores)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class FanPrediction {
@@ -411,6 +445,7 @@ class FanPrediction {
     this.endsAt,
     this.votedOptionId,
     this.totalVotes,
+    this.zoneIso,
   });
 
   final String id;
@@ -424,12 +459,16 @@ class FanPrediction {
   final DateTime? endsAt;
   final String? votedOptionId;
   final int? totalVotes;
+  final String? zoneIso;
 
   int get computedTotal => totalVotes ?? options.fold(0, (s, o) => s + o.votes);
   bool get isOpen => endsAt == null || endsAt!.isAfter(DateTime.now());
   bool get hasVoted => votedOptionId != null;
 
-  FanPrediction copyWith({List<FanVoteOption>? options, String? votedOptionId, int? totalVotes}) =>
+  FanPrediction copyWith(
+          {List<FanVoteOption>? options,
+          String? votedOptionId,
+          int? totalVotes}) =>
       FanPrediction(
         id: id,
         title: title,
@@ -442,6 +481,7 @@ class FanPrediction {
         endsAt: endsAt,
         votedOptionId: votedOptionId ?? this.votedOptionId,
         totalVotes: totalVotes ?? this.totalVotes,
+        zoneIso: zoneIso,
       );
 
   static FanPrediction? tryFromJson(Object? json) {
@@ -463,12 +503,13 @@ class FanPrediction {
       endsAt: DateTime.tryParse('${m['ends_at'] ?? ''}'),
       votedOptionId: _str(m['voted_option_id']),
       totalVotes: _intOrNull(m['total_votes']),
+      zoneIso: _str(m['zone_iso']),
     );
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📅 ÉVÉNEMENT (admin) — user s'inscrit
+// 📅 ÉVÉNEMENT (ADMIN) — user s'inscrit
 // ═══════════════════════════════════════════════════════════════════════════
 
 class FanEvent {
@@ -484,6 +525,7 @@ class FanEvent {
     this.registeredCount = 0,
     this.registeredByMe = false,
     this.tag,
+    this.zoneIso,
   });
 
   final String id;
@@ -496,11 +538,13 @@ class FanEvent {
   final int? capacity;
   final int registeredCount;
   final bool registeredByMe;
-  final String? tag; // ex: "Fan Walk", "Concert", "Projection"
+  final String? tag;
+  final String? zoneIso;
 
   bool get isFull => capacity != null && registeredCount >= capacity!;
-  double get fillRatio =>
-      capacity == null || capacity == 0 ? 0 : (registeredCount / capacity!).clamp(0, 1);
+  double get fillRatio => capacity == null || capacity == 0
+      ? 0
+      : (registeredCount / capacity!).clamp(0, 1);
 
   FanEvent copyWith({int? registeredCount, bool? registeredByMe}) => FanEvent(
         id: id,
@@ -514,6 +558,7 @@ class FanEvent {
         registeredCount: registeredCount ?? this.registeredCount,
         registeredByMe: registeredByMe ?? this.registeredByMe,
         tag: tag,
+        zoneIso: zoneIso,
       );
 
   static FanEvent? tryFromJson(Object? json) {
@@ -534,12 +579,146 @@ class FanEvent {
       registeredCount: _int(m['registered_count']),
       registeredByMe: _bool(m['registered_by_me']),
       tag: _str(m['tag']),
+      zoneIso: _str(m['zone_iso']),
     );
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🏅 CLASSEMENT · 📖 STORIES · 🌍 PAYS QUALIFIÉS
+// 🏆 CHALLENGE (ADMIN) — user participe (photo / commentaire)
+// ═══════════════════════════════════════════════════════════════════════════
+
+enum FanChallengeStatus { active, closed, draft }
+
+FanChallengeStatus _challengeStatus(String? raw) {
+  final v = (raw ?? '').toLowerCase().trim();
+  if (v == 'closed' || v == 'termine' || v == 'terminé') {
+    return FanChallengeStatus.closed;
+  }
+  if (v == 'draft' || v == 'brouillon') return FanChallengeStatus.draft;
+  return FanChallengeStatus.active;
+}
+
+class FanChallenge {
+  const FanChallenge({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.rules,
+    this.imageUrl,
+    this.prize,
+    this.startsAt,
+    this.endsAt,
+    this.participationCount = 0,
+    this.participatedByMe = false,
+    this.status = FanChallengeStatus.active,
+    this.zoneIso,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final List<String> rules;
+  final String? imageUrl;
+  final String? prize;
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+  final int participationCount;
+  final bool participatedByMe;
+  final FanChallengeStatus status;
+  final String? zoneIso;
+
+  bool get isOpen =>
+      status == FanChallengeStatus.active &&
+      (endsAt == null || endsAt!.isAfter(DateTime.now()));
+
+  FanChallenge copyWith(
+          {int? participationCount, bool? participatedByMe}) =>
+      FanChallenge(
+        id: id,
+        title: title,
+        description: description,
+        rules: rules,
+        imageUrl: imageUrl,
+        prize: prize,
+        startsAt: startsAt,
+        endsAt: endsAt,
+        participationCount: participationCount ?? this.participationCount,
+        participatedByMe: participatedByMe ?? this.participatedByMe,
+        status: status,
+        zoneIso: zoneIso,
+      );
+
+  static FanChallenge? tryFromJson(Object? json) {
+    if (json is! Map) return null;
+    final m = Map<String, dynamic>.from(json);
+    final id = m['id'];
+    if (id == null) return null;
+    return FanChallenge(
+      id: '$id',
+      title: '${m['title'] ?? ''}',
+      description: '${m['description'] ?? ''}',
+      rules: _strList(m['rules']),
+      imageUrl: _str(m['image_url']),
+      prize: _str(m['prize']),
+      startsAt: DateTime.tryParse('${m['starts_at'] ?? ''}'),
+      endsAt: DateTime.tryParse('${m['ends_at'] ?? ''}'),
+      participationCount: _int(m['participation_count']),
+      participatedByMe: _bool(m['participated_by_me']),
+      status: _challengeStatus(m['status'] as String?),
+      zoneIso: _str(m['zone_iso']),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🌍 ZONE PAYS (ADMIN — créée APRÈS qualification)
+// ═══════════════════════════════════════════════════════════════════════════
+
+class FanZoneCountry {
+  const FanZoneCountry({
+    required this.iso,
+    required this.name,
+    required this.flag,
+    required this.qualified,
+    this.accentHex,
+    this.postCount = 0,
+    this.memberCount = 0,
+    this.teamId,
+    this.createdAt,
+  });
+
+  final String iso; // ISO2 (ke, tz, ug, sn, ma, …)
+  final String name;
+  final String flag; // emoji drapeau
+  final bool qualified; // true = zone ouverte (qualification validée par admin)
+  final String? accentHex; // "#RRGGBB" pour l'UI (parse côté page)
+  final int postCount;
+  final int memberCount;
+  final String? teamId; // lien table teams CAN
+  final DateTime? createdAt;
+
+  static FanZoneCountry? tryFromJson(Object? json) {
+    if (json is! Map) return null;
+    final m = Map<String, dynamic>.from(json);
+    final iso = m['iso'] ?? m['iso2'];
+    if (iso == null) return null;
+    return FanZoneCountry(
+      iso: '$iso'.toLowerCase(),
+      name: '${m['name'] ?? ''}',
+      flag: '${m['flag'] ?? '🏳️'}',
+      qualified: _bool(m['qualified']),
+      accentHex: _str(m['accent_hex']),
+      postCount: _int(m['post_count']),
+      memberCount: _int(m['member_count']),
+      teamId: _str(m['team_id']),
+      createdAt: DateTime.tryParse('${m['created_at'] ?? ''}'),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🏅 CLASSEMENT · 📖 STORIES (admin / agrégats)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class FanLeaderboardEntry {
@@ -556,11 +735,18 @@ class FanLeaderboardEntry {
 }
 
 class FanStory {
-  const FanStory({required this.id, required this.userName, required this.thumbUrl, this.seen = false});
+  const FanStory({
+    required this.id,
+    required this.userName,
+    required this.thumbUrl,
+    this.seen = false,
+    this.zoneIso,
+  });
   final String id;
   final String userName;
   final String thumbUrl;
   final bool seen;
+  final String? zoneIso;
 
   static FanStory? tryFromJson(Object? json) {
     if (json is! Map) return null;
@@ -571,32 +757,13 @@ class FanStory {
       userName: '${m['user_name'] ?? m['author_name'] ?? ''}',
       thumbUrl: '${m['thumb_url'] ?? m['media_url'] ?? ''}',
       seen: _bool(m['seen']),
-    );
-  }
-}
-
-class FanCountry {
-  const FanCountry({required this.iso, required this.name, required this.flag, this.qualified = false});
-  final String iso;
-  final String name;
-  final String flag;
-  final bool qualified;
-
-  static FanCountry? tryFromJson(Object? json) {
-    if (json is! Map) return null;
-    final m = Map<String, dynamic>.from(json);
-    if (m['iso'] == null && m['iso2'] == null) return null;
-    return FanCountry(
-      iso: '${m['iso'] ?? m['iso2']}',
-      name: '${m['name'] ?? ''}',
-      flag: '${m['flag'] ?? '🏳️'}',
-      qualified: _bool(m['qualified']),
+      zoneIso: _str(m['zone_iso']),
     );
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🧠 ÉTAT GLOBAL FAN ZONE
+// 🧠 ÉTAT GLOBAL FAN ZONE (initial = VIDE, aucun mock)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class FanZoneState {
@@ -605,11 +772,13 @@ class FanZoneState {
     this.polls = const [],
     this.predictions = const [],
     this.events = const [],
+    this.challenges = const [],
+    this.fanZones = const [],
     this.leaderboard = const [],
     this.stories = const [],
-    this.countries = const [],
     this.commentsByPost = const {},
     this.myUserId,
+    this.myRole = 'user',
     this.isLoading = false,
     this.isPosting = false,
     this.errorMessage,
@@ -620,37 +789,55 @@ class FanZoneState {
   final List<FanPoll> polls;
   final List<FanPrediction> predictions;
   final List<FanEvent> events;
+  final List<FanChallenge> challenges;
+  final List<FanZoneCountry> fanZones; // créé admin après qualification
   final List<FanLeaderboardEntry> leaderboard;
   final List<FanStory> stories;
-  final List<FanCountry> countries;
   final Map<String, List<FanComment>> commentsByPost;
   final String? myUserId;
+  final String myRole;
   final bool isLoading;
   final bool isPosting;
   final String? errorMessage;
   final DateTime? lastUpdated;
 
+  bool get isAdmin => myRole == 'admin' || myRole == 'supervisor';
+
   FanPoll? get featuredPoll => polls.where((p) => p.isOpen).firstOrNull;
+
   List<FanPrediction> get openPredictions =>
       predictions.where((p) => p.isOpen).toList()
-        ..sort((a, b) => (a.endsAt ?? DateTime(2100)).compareTo(b.endsAt ?? DateTime(2100)));
+        ..sort((a, b) => (a.endsAt ?? DateTime(2100))
+            .compareTo(b.endsAt ?? DateTime(2100)));
+
   List<FanEvent> get upcomingEvents =>
       events.where((e) => e.startsAt.isAfter(DateTime.now())).toList()
         ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
 
+  List<FanChallenge> get openChallenges =>
+      challenges.where((c) => c.isOpen).toList();
+
+  /// Zones pays réellement ouvertes (qualification validée par l'admin).
+  List<FanZoneCountry> get qualifiedZones =>
+      fanZones.where((z) => z.qualified).toList()
+        ..sort((a, b) => b.memberCount.compareTo(a.memberCount));
+
   bool isMyPost(FanPost p) => myUserId != null && p.authorId == myUserId;
-  List<FanComment> commentsFor(String postId) => commentsByPost[postId] ?? const [];
+  List<FanComment> commentsFor(String postId) =>
+      commentsByPost[postId] ?? const [];
 
   FanZoneState copyWith({
     List<FanPost>? posts,
     List<FanPoll>? polls,
     List<FanPrediction>? predictions,
     List<FanEvent>? events,
+    List<FanChallenge>? challenges,
+    List<FanZoneCountry>? fanZones,
     List<FanLeaderboardEntry>? leaderboard,
     List<FanStory>? stories,
-    List<FanCountry>? countries,
     Map<String, List<FanComment>>? commentsByPost,
     String? myUserId,
+    String? myRole,
     bool? isLoading,
     bool? isPosting,
     String? errorMessage,
@@ -662,11 +849,13 @@ class FanZoneState {
         polls: polls ?? this.polls,
         predictions: predictions ?? this.predictions,
         events: events ?? this.events,
+        challenges: challenges ?? this.challenges,
+        fanZones: fanZones ?? this.fanZones,
         leaderboard: leaderboard ?? this.leaderboard,
         stories: stories ?? this.stories,
-        countries: countries ?? this.countries,
         commentsByPost: commentsByPost ?? this.commentsByPost,
         myUserId: myUserId ?? this.myUserId,
+        myRole: myRole ?? this.myRole,
         isLoading: isLoading ?? this.isLoading,
         isPosting: isPosting ?? this.isPosting,
         errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -675,13 +864,16 @@ class FanZoneState {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🧰 HELPERS DE PARSE DÉFENSIFS (partagés)
+// 🧰 HELPERS DE PARSE DÉFENSIFS
 // ═══════════════════════════════════════════════════════════════════════════
 
 String? _str(Object? v) => v is String && v.isNotEmpty ? v : null;
-bool _bool(Object? v) => v is bool ? v : (v == 1 || v == '1' || v == 'true');
-int _int(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
-int? _intOrNull(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+bool _bool(Object? v) =>
+    v is bool ? v : (v == 1 || v == '1' || v == 'true');
+int _int(Object? v) =>
+    v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
+int? _intOrNull(Object? v) =>
+    v is num ? v.toInt() : int.tryParse('${v ?? ''}');
 
 List<String> _strList(Object? v) {
   if (v is List) return v.map((e) => '$e').where((e) => e.isNotEmpty).toList();
@@ -697,5 +889,8 @@ List<String> _strList(Object? v) {
 
 List<FanVoteOption> _optionsFrom(Object? raw) {
   if (raw is! List) return const [];
-  return raw.map(FanVoteOption.tryFromJson).whereType<FanVoteOption>().toList();
+  return raw
+      .map(FanVoteOption.tryFromJson)
+      .whereType<FanVoteOption>()
+      .toList();
 }
