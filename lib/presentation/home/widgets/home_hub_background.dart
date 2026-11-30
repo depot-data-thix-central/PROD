@@ -99,13 +99,6 @@ class _HomeHubBackgroundState extends State<HomeHubBackground>
     final i = imgs.isEmpty ? 0 : _index % imgs.length;
     final tone = s.veilColor; // couleur du voile (modifiable par l'admin)
 
-    // Tout le voile suit le curseur : 0 % = photo sans aucun voile.
-    final a0 = (s.veil * 0.95).clamp(0.0, 1.0);
-    final a1 = (s.veil * 0.35).clamp(0.0, 1.0);
-    final a2 = (s.veil * 0.12).clamp(0.0, 1.0);
-    final a3 = (s.veil * 0.45).clamp(0.0, 1.0);
-    final a4 = (s.veil * 0.96).clamp(0.0, 1.0);
-
     return RepaintBoundary(
       child: Stack(
         fit: StackFit.expand,
@@ -133,20 +126,33 @@ class _HomeHubBackgroundState extends State<HomeHubBackground>
                 contain: s.fitContain,
               ),
             ),
+            
+          // ─── VERRE DÉPOLI + VOILE OPACITÉ JUSQU'À 100% ───
           IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: const [0.0, 0.30, 0.52, 0.82, 1.0],
-                  colors: [
-                    tone.withOpacity(a0),
-                    tone.withOpacity(a1),
-                    tone.withOpacity(a2),
-                    tone.withOpacity(a3),
-                    tone.withOpacity(a4),
-                  ],
+            child: ClipRect( // Obligatoire pour éviter que le flou ne déborde de l'écran
+              child: BackdropFilter(
+                // Le flou s'intensifie proportionnellement au curseur (max 20 de blur à 100%)
+                filter: ui.ImageFilter.blur(
+                  sigmaX: s.veil * 20, 
+                  sigmaY: s.veil * 20,
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.30, 0.52, 0.82, 1.0],
+                      colors: [
+                        // À 100% de voile, le haut et le bas sont opaques,
+                        // le centre est légèrement transparent pour laisser deviner la photo floutée.
+                        tone.withOpacity((s.veil * 1.0).clamp(0.0, 1.0)),
+                        tone.withOpacity((s.veil * 0.70).clamp(0.0, 1.0)),
+                        tone.withOpacity((s.veil * 0.45).clamp(0.0, 1.0)),
+                        tone.withOpacity((s.veil * 0.80).clamp(0.0, 1.0)),
+                        tone.withOpacity((s.veil * 1.0).clamp(0.0, 1.0)),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
