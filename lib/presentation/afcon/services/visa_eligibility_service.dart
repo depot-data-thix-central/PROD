@@ -1,121 +1,28 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/services/visa_eligibility_service.dart
-// 🛂 SERVICE VISA — 195 pays · IA Tavily+Mistral · cache Hive · API REST
+// 🛂 SERVICE VISA — Edge Function Supabase + fallback local
 // ═══════════════════════════════════════════════════════════════════════════
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:http/http.dart' as http;
-import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart' as p;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/visa_models.dart';
-import 'ai_visa_service.dart';
+import 'supabase_edge_service.dart';
 
 class VisaEligibilityService {
-  VisaEligibilityService({
-    http.Client? httpClient,
-    String? apiBaseUrl,
-    String? tavilyApiKey,
-    String? mistralApiKey,
-  })  : _http = httpClient ?? http.Client(),
-        _apiBaseUrl = apiBaseUrl ?? 'https://api.can2027.thixcentral.com',
-        _aiService = (tavilyApiKey != null && mistralApiKey != null)
-            ? AiVisaService(
-                tavilyApiKey: tavilyApiKey,
-                mistralApiKey: mistralApiKey,
-              )
-            : null;
+  VisaEligibilityService({required this.supabase})
+      : _edgeService = SupabaseEdgeService(supabase: supabase);
 
-  final http.Client _http;
-  final String _apiBaseUrl;
-  final AiVisaService? _aiService;
+  final SupabaseClient supabase;
+  final SupabaseEdgeService _edgeService;
 
   static const String _hiveBoxName = 'afcon_visa';
   static const String _hiveCacheKey = 'visa_cache_v1';
   static const Duration _cacheTtl = Duration(hours: 6);
-
-  Database? _db;
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // 🔧 INITIALISATION DB
-  // ═══════════════════════════════════════════════════════════════════════
-
-  Future<Database> _database() async {
-    if (_db != null) return _db!;
-    final path = p.join(await getDatabasesPath(), 'afcon_visa.db');
-    _db = await openDatabase(
-      path,
-      version: 3,
-      onCreate: _onCreate,
-      onUpgrade: _onUpgrade,
-    );
-    return _db!;
-  }
-
-  Future<void> _onCreate(Database db, int version) async {
-    await db.execute('''
-      CREATE TABLE visa_history (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        nationality TEXT NOT NULL,
-        residence TEXT NOT NULL,
-        purpose TEXT NOT NULL,
-        stay_days INTEGER NOT NULL,
-        has_passport INTEGER NOT NULL,
-        summary TEXT NOT NULL,
-        results_json TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE visa_overrides (
-        destination TEXT NOT NULL,
-        nationality TEXT NOT NULL,
-        visa_type TEXT NOT NULL,
-        eligible INTEGER NOT NULL,
-        processing_time TEXT,
-        cost TEXT,
-        stay_limit_days INTEGER,
-        required_docs TEXT,
-        steps TEXT,
-        official_url TEXT,
-        warnings TEXT,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (destination, nationality)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE assistance_requests (
-        id TEXT PRIMARY KEY,
-        nationality TEXT NOT NULL,
-        email TEXT NOT NULL,
-        phone TEXT NOT NULL,
-        message TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',
-        response TEXT,
-        ai_response TEXT,
-        ai_confidence REAL,
-        tavily_search TEXT,
-        created_at INTEGER NOT NULL,
-        answered_at INTEGER
-      )
-    ''');
-    await db.execute('CREATE INDEX idx_history_nationality ON visa_history(nationality)');
-    await db.execute('CREATE INDEX idx_assistance_status ON assistance_requests(status)');
-  }
-
-  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 3) {
-      await db.execute('ALTER TABLE assistance_requests ADD COLUMN ai_response TEXT');
-      await db.execute('ALTER TABLE assistance_requests ADD COLUMN ai_confidence REAL');
-      await db.execute('ALTER TABLE assistance_requests ADD COLUMN tavily_search TEXT');
-    }
-  }
 
   // ═══════════════════════════════════════════════════════════════════════
   // 🧠 VÉRIFICATION D'ÉLIGIBILITÉ
@@ -131,16 +38,40 @@ class VisaEligibilityService {
     if (!hasPassport) throw Exception('Passeport valide requis.');
     if (stayDays < 1 || stayDays > 365) throw Exception('Durée invalide (1–365 jours).');
 
+    try {
+      // 1) Appel Edge Function
+      final data = await _edgeService.checkVisa(
+        nationality: nationality,
+        residence: residence,
+        purpose: purpose,
+        stayDays: stayDays,
+        hasPassport: hasPassport,
+      );
+
+      final results = (data['results'] as List)
+          .map((e) => VisaResult.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+
+      return VisaEligibilityResponse(
+        summary: data['summary'] ?? '',
+        results: results,
+        checkedAt: DateTime.parse(data['checked_at']),
+        eastAfricaVisaEligible: data['east_africa_visa_eligible'] ?? false,
+      );
+    } catch (e) {
+      dev.log('edge check failed, using local: $e', name: 'afcon.visa');
+      // 2) Fallback local
+      return _computeLocalResponse(nationality, residence, stayDays);
+    }
+  }
+
+  VisaEligibilityResponse _computeLocalResponse(
+      String nationality, String residence, int stayDays) {
     final results = <VisaResult>[];
     var eatvEligible = false;
 
     for (final dest in DestinationCountry.values) {
-      final rule = await _resolveRule(
-        destination: dest,
-        nationality: nationality,
-        residence: residence,
-        stayDays: stayDays,
-      );
+      final rule = _computeLocalRule(dest, nationality, residence, stayDays);
       results.add(rule);
       if (dest == DestinationCountry.kenya && _isEATVEligible(nationality)) {
         eatvEligible = true;
@@ -171,24 +102,12 @@ class VisaEligibilityService {
       }
     }
 
-    final summary = _buildSummary(results, stayDays, eatvEligible);
-    final response = VisaEligibilityResponse(
-      summary: summary,
+    return VisaEligibilityResponse(
+      summary: _buildSummary(results, stayDays, eatvEligible),
       results: results,
       checkedAt: DateTime.now(),
       eastAfricaVisaEligible: eatvEligible,
     );
-
-    await _saveHistory(
-      nationality: nationality,
-      residence: residence,
-      purpose: purpose,
-      stayDays: stayDays,
-      hasPassport: hasPassport,
-      response: response,
-    );
-
-    return response;
   }
 
   bool _isEATVEligible(String nationality) {
@@ -203,109 +122,6 @@ class VisaEligibilityService {
     return eatvCountries.contains(nationality);
   }
 
-  Future<VisaResult> _resolveRule({
-    required DestinationCountry destination,
-    required String nationality,
-    required String residence,
-    required int stayDays,
-  }) async {
-    // 1) Override admin
-    try {
-      final db = await _database();
-      final rows = await db.query(
-        'visa_overrides',
-        where: 'destination = ? AND nationality = ?',
-        whereArgs: [destination.iso2, nationality],
-      );
-      if (rows.isNotEmpty) {
-        return _fromOverrideRow(rows.first, destination, nationality, residence);
-      }
-    } catch (e) {
-      dev.log('visa override read: $e', name: 'afcon.visa');
-    }
-
-    // 2) Cache Hive
-    try {
-      final box = await _box();
-      final cached = box.get(_cacheKeyFor(destination, nationality));
-      if (cached is String) {
-        final data = jsonDecode(cached) as Map<String, dynamic>;
-        final ts = data['timestamp'] as int? ?? 0;
-        if (DateTime.now().millisecondsSinceEpoch - ts < _cacheTtl.inMilliseconds) {
-          return VisaResult.fromJson(data['payload'] as Map<String, dynamic>);
-        }
-      }
-    } catch (e) {
-      dev.log('visa cache read: $e', name: 'afcon.visa');
-    }
-
-    // 3) API backend
-    try {
-      final uri = Uri.parse('$_apiBaseUrl/visa/check').replace(queryParameters: {
-        'destination': destination.iso2,
-        'nationality': nationality,
-        'residence': residence,
-        'stay_days': '$stayDays',
-      });
-      final resp = await _http.get(uri, headers: const {
-        'Accept': 'application/json',
-        'X-App': 'thix-central-afcon',
-      });
-      if (resp.statusCode == 200) {
-        final payload = jsonDecode(resp.body) as Map<String, dynamic>;
-        final result = VisaResult.fromJson(payload);
-        await _cacheResult(destination, nationality, result);
-        return result;
-      }
-    } catch (e) {
-      dev.log('visa api fallback: $e', name: 'afcon.visa');
-    }
-
-    // 4) Règles locales
-    final result = _computeLocalRule(destination, nationality, residence, stayDays);
-    await _cacheResult(destination, nationality, result);
-    return result;
-  }
-
-  Future<void> _cacheResult(
-      DestinationCountry dest, String nationality, VisaResult result) async {
-    try {
-      final box = await _box();
-      await box.put(
-        _cacheKeyFor(dest, nationality),
-        jsonEncode({
-          'timestamp': DateTime.now().millisecondsSinceEpoch,
-          'payload': result.toJson(),
-        }),
-      );
-    } catch (_) {}
-  }
-
-  VisaResult _fromOverrideRow(Map<String, dynamic> row,
-      DestinationCountry dest, String nationality, String residence) {
-    List<String> list(String? raw) {
-      if (raw == null || raw.isEmpty) return const [];
-      return (jsonDecode(raw) as List).cast<String>();
-    }
-
-    return VisaResult(
-      destination: dest,
-      countryName: dest.label,
-      nationality: nationality,
-      residence: residence,
-      visaType: VisaType.parse(row['visa_type'] as String?),
-      eligible: (row['eligible'] as int?) == 1,
-      processingTime: (row['processing_time'] as String?) ?? '—',
-      cost: (row['cost'] as String?) ?? '—',
-      stayLimitDays: row['stay_limit_days'] as int?,
-      requiredDocuments: list(row['required_docs'] as String?),
-      steps: list(row['steps'] as String?),
-      officialUrl: (row['official_url'] as String?) ?? '',
-      warnings: list(row['warnings'] as String?),
-      confidence: 1.0,
-    );
-  }
-
   VisaResult _computeLocalRule(DestinationCountry dest, String nationality,
       String residence, int stayDays) {
     final docs = <String>[
@@ -315,7 +131,10 @@ class VisaEligibilityService {
       'Billet de match CAN 2027 (si applicable)',
       'Preuve de moyens financiers (relevé bancaire)',
     ];
-    final warnings = <String>[];
+    final warnings = <String>[
+      'Informations indicatives — vérifiez toujours le site officiel.',
+      'Vaccination fièvre jaune obligatoire selon votre pays de résidence.',
+    ];
     final steps = <String>[];
 
     VisaType type;
@@ -324,7 +143,6 @@ class VisaEligibilityService {
     int? stayLimit;
     bool eligible = true;
     String url;
-    double confidence = 0.85;
 
     if (dest == DestinationCountry.kenya) {
       url = 'https://www.etakenya.go.ke';
@@ -373,10 +191,9 @@ class VisaEligibilityService {
           'Remplir le formulaire d\'arrivée',
           'Présenter passeport + billet + hébergement',
         ]);
-        warnings.add('E-Visa recommandé pour éviter l\'attente à l\'aéroport');
       } else {
         type = VisaType.evisa;
-        cost = '~50 USD (simple) · ~100 USD (multiple)';
+        cost = '~50 USD';
         processingTime = '10–15 jours ouvrés';
         stayLimit = 90;
         steps.addAll([
@@ -393,7 +210,7 @@ class VisaEligibilityService {
         cost = 'Gratuit (EAC)';
         processingTime = 'Immédiat';
         stayLimit = 90;
-      } else if (['US', 'CA', 'GB', 'AU', 'NZ', 'JP', 'AE', 'ZA', 'EU'].contains(nationality)) {
+      } else if (['US', 'CA', 'GB', 'AU', 'NZ', 'JP', 'AE', 'ZA'].contains(nationality)) {
         type = VisaType.evisa;
         cost = '~50 USD';
         processingTime = '3–5 jours ouvrés';
@@ -422,8 +239,6 @@ class VisaEligibilityService {
       eligible = false;
       warnings.add('Durée demandée ($stayDays j) supérieure au séjour max autorisé (${stayLimit ?? 90} j).');
     }
-    warnings.add('Informations indicatives — vérifiez toujours le site officiel.');
-    warnings.add('Vaccination fièvre jaune obligatoire selon votre pays de résidence.');
 
     return VisaResult(
       destination: dest,
@@ -436,28 +251,11 @@ class VisaEligibilityService {
       cost: cost,
       stayLimitDays: stayLimit,
       requiredDocuments: docs,
-      steps: steps.isEmpty ? _defaultSteps(type) : steps,
+      steps: steps,
       officialUrl: url,
       warnings: warnings,
-      confidence: confidence,
+      confidence: 0.85,
     );
-  }
-
-  List<String> _defaultSteps(VisaType type) {
-    switch (type) {
-      case VisaType.visaFree:
-        return ['Vérifier que le passeport est valide 6 mois', 'Préparer le billet retour et les preuves d\'hébergement', 'Présenter les documents à l\'arrivée'];
-      case VisaType.eta:
-        return ['Postuler en ligne au moins 3 jours avant le départ', 'Télécharger les documents requis', 'Payer par carte bancaire', 'Conserver l\'autorisation imprimée'];
-      case VisaType.evisa:
-        return ['Créer un compte sur le portail officiel', 'Remplir le formulaire en ligne', 'Télécharger les pièces (photo, passeport)', 'Payer en ligne et attendre l\'approbation', 'Imprimer l\'e-Visa avant le départ'];
-      case VisaType.visaOnArrival:
-        return ['Préparer les espèces nécessaires (devises acceptées)', 'Apporter les documents requis', 'Remplir le formulaire à l\'aéroport'];
-      case VisaType.embassy:
-        return ['Contacter l\'ambassade du pays concerné', 'Prendre rendez-vous pour dépôt de dossier', 'Présenter les documents requis', 'Attendre le traitement (2–4 semaines)'];
-      case VisaType.unknown:
-        return ['Contacter l\'ambassade ou le consulat du pays', 'Consulter le site officiel pour les dernières informations'];
-    }
   }
 
   String _buildSummary(List<VisaResult> results, int stayDays, bool eatv) {
@@ -473,46 +271,6 @@ class VisaEligibilityService {
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 💾 HISTORIQUE
-  // ═══════════════════════════════════════════════════════════════════════
-
-  Future<void> _saveHistory({
-    required String nationality,
-    required String residence,
-    required String purpose,
-    required int stayDays,
-    required bool hasPassport,
-    required VisaEligibilityResponse response,
-  }) async {
-    try {
-      final db = await _database();
-      await db.insert('visa_history', {
-        'nationality': nationality,
-        'residence': residence,
-        'purpose': purpose,
-        'stay_days': stayDays,
-        'has_passport': hasPassport ? 1 : 0,
-        'summary': response.summary,
-        'results_json': jsonEncode(response.toJson()),
-        'created_at': DateTime.now().millisecondsSinceEpoch,
-      });
-      await db.rawDelete('DELETE FROM visa_history WHERE id NOT IN (SELECT id FROM visa_history ORDER BY created_at DESC LIMIT 200)');
-    } catch (e) {
-      dev.log('save history: $e', name: 'afcon.visa');
-    }
-  }
-
-  Future<List<Map<String, dynamic>>> getHistory() async {
-    final db = await _database();
-    return db.query('visa_history', orderBy: 'created_at DESC', limit: 200);
-  }
-
-  Future<void> clearHistory() async {
-    final db = await _database();
-    await db.delete('visa_history');
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════
   // 📨 ASSISTANCE AVEC IA
   // ═══════════════════════════════════════════════════════════════════════
 
@@ -522,167 +280,81 @@ class VisaEligibilityService {
     required String email,
     required String phone,
   }) async {
-    if (message.trim().length < 10) throw Exception('Message trop court (minimum 10 caractères).');
+    if (message.trim().length < 10) throw Exception('Message trop court.');
     if (!RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(email)) throw Exception('Email invalide.');
-    if (phone.replaceAll(RegExp(r'[^0-9]'), '').length < 8) throw Exception('Numéro de téléphone invalide.');
+    if (phone.replaceAll(RegExp(r'[^0-9]'), '').length < 8) throw Exception('Numéro invalide.');
 
-    final id = 'ar_${DateTime.now().millisecondsSinceEpoch}';
-
-    // 1) Sauvegarde locale
     try {
-      final db = await _database();
-      await db.insert('assistance_requests', {
-        'id': id,
-        'nationality': nationality,
-        'email': email,
-        'phone': phone,
-        'message': message,
-        'status': 'pending',
-        'response': null,
-        'ai_response': null,
-        'ai_confidence': null,
-        'tavily_search': null,
-        'created_at': DateTime.now().millisecondsSinceEpoch,
-        'answered_at': null,
-      });
-    } catch (e) {
-      dev.log('assistance local: $e', name: 'afcon.visa');
-    }
+      final data = await _edgeService.submitAssistance(
+        nationality: nationality,
+        email: email,
+        phone: phone,
+        message: message,
+      );
 
-    // 2) IA : Tavily + Mistral (si disponible)
-    if (_aiService != null) {
+      // 2) Appel IA pour enrichir la réponse
       try {
-        final aiResponse = await _aiService!.getVisaAnswer(
-          userMessage: message,
+        await _edgeService.getAiAnswer(
           nationality: nationality,
           destination: 'Kenya, Tanzania, Uganda',
-          purpose: 'CAN 2027 match attendance',
-        );
-
-        final db = await _database();
-        await db.update(
-          'assistance_requests',
-          {
-            'ai_response': aiResponse.mistral.content,
-            'ai_confidence': aiResponse.confidence,
-            'tavily_search': jsonEncode(aiResponse.tavily?.results.map((r) => r.toJson()).toList()),
-          },
-          where: 'id = ?',
-          whereArgs: [id],
+          message: message,
+          requestId: data['request_id'],
         );
       } catch (e) {
-        dev.log('ai assistance: $e', name: 'afcon.visa');
-      }
-    }
-
-    // 3) Notification admin FCM
-    try {
-      if (Firebase.apps.isNotEmpty) {
-        await FirebaseMessaging.instance.sendMessage(
-          to: '/topics/afcon_assistance_admin',
-          messageId: id,
-          data: {
-            'type': 'assistance_request',
-            'id': id,
-            'nationality': nationality,
-            'email': email,
-            'preview': message.length > 100 ? '${message.substring(0, 100)}…' : message,
-          },
-        );
+        dev.log('ai enrichment failed: $e', name: 'afcon.visa');
       }
     } catch (e) {
-      dev.log('assistance fcm: $e', name: 'afcon.visa');
-    }
-
-    // 4) API backend
-    try {
-      final uri = Uri.parse('$_apiBaseUrl/assistance/request');
-      await _http.post(
-        uri,
-        headers: const {'Content-Type': 'application/json', 'X-App': 'thix-central-afcon'},
-        body: jsonEncode({'id': id, 'nationality': nationality, 'email': email, 'phone': phone, 'message': message}),
-      );
-    } catch (e) {
-      dev.log('assistance api: $e', name: 'afcon.visa');
+      dev.log('assistance error: $e', name: 'afcon.visa');
+      rethrow;
     }
   }
 
   Future<List<Map<String, dynamic>>> getAssistanceRequests({String? status}) async {
-    final db = await _database();
-    final where = status == null ? null : 'status = ?';
-    final whereArgs = status == null ? null : [status];
-    return db.query('assistance_requests', where: where, whereArgs: whereArgs, orderBy: 'created_at DESC');
+    try {
+      final res = await supabase
+          .from('assistance_requests')
+          .select('*')
+          .order('created_at', ascending: false);
+      return List<Map<String, dynamic>>.from(res);
+    } catch (e) {
+      dev.log('get requests error: $e', name: 'afcon.visa');
+      return [];
+    }
   }
 
   Future<void> answerAssistance(String id, String response) async {
-    final db = await _database();
-    await db.update(
-      'assistance_requests',
-      {'status': 'answered', 'response': response, 'answered_at': DateTime.now().millisecondsSinceEpoch},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    await supabase
+        .from('assistance_requests')
+        .update({'status': 'answered', 'response': response, 'answered_at': DateTime.now().toIso8601String()})
+        .eq('id', id);
   }
 
   Future<void> closeAssistance(String id) async {
-    final db = await _database();
-    await db.update('assistance_requests', {'status': 'closed'}, where: 'id = ?', whereArgs: [id]);
+    await supabase
+        .from('assistance_requests')
+        .update({'status': 'closed'})
+        .eq('id', id);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // ⚙️ ADMIN : overrides
+  // 💾 HISTORIQUE
   // ═══════════════════════════════════════════════════════════════════════
 
-  Future<void> upsertOverride({
-    required DestinationCountry destination,
-    required String nationality,
-    required VisaType visaType,
-    required bool eligible,
-    String? processingTime,
-    String? cost,
-    int? stayLimitDays,
-    List<String> requiredDocs = const [],
-    List<String> steps = const [],
-    String? officialUrl,
-    List<String> warnings = const [],
-  }) async {
-    final db = await _database();
-    await db.insert(
-      'visa_overrides',
-      {
-        'destination': destination.iso2,
-        'nationality': nationality,
-        'visa_type': visaType.name,
-        'eligible': eligible ? 1 : 0,
-        'processing_time': processingTime,
-        'cost': cost,
-        'stay_limit_days': stayLimitDays,
-        'required_docs': jsonEncode(requiredDocs),
-        'steps': jsonEncode(steps),
-        'official_url': officialUrl,
-        'warnings': jsonEncode(warnings),
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+  Future<List<Map<String, dynamic>>> getHistory() async {
     try {
-      final box = await _box();
-      await box.delete(_cacheKeyFor(destination, nationality));
-    } catch (_) {}
+      return await _edgeService.getHistory();
+    } catch (e) {
+      dev.log('history error: $e', name: 'afcon.visa');
+      return [];
+    }
   }
 
-  Future<void> deleteOverride(DestinationCountry destination, String nationality) async {
-    final db = await _database();
-    await db.delete('visa_overrides', where: 'destination = ? AND nationality = ?', whereArgs: [destination.iso2, nationality]);
+  Future<void> clearHistory() async {
+    // Suppression côté client uniquement (historique serveur conservé)
     try {
       final box = await _box();
-      await box.delete(_cacheKeyFor(destination, nationality));
+      await box.delete('local_history');
     } catch (_) {}
-  }
-
-  Future<List<Map<String, dynamic>>> listOverrides() async {
-    final db = await _database();
-    return db.query('visa_overrides', orderBy: 'updated_at DESC');
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -694,11 +366,5 @@ class VisaEligibilityService {
     return Hive.openBox<String>(_hiveBoxName);
   }
 
-  String _cacheKeyFor(DestinationCountry dest, String nationality) => 'rule:${dest.iso2}:$nationality';
-
-  void dispose() {
-    _http.close();
-    _db?.close();
-    _aiService?.dispose();
-  }
+  void dispose() {}
 }
