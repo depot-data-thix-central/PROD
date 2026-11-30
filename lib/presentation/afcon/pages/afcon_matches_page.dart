@@ -1,17 +1,6 @@
-// ═══════════════════════════════════════════════════════════════════════════
-// 📁 ROUTE : lib/presentation/afcon/pages/afcon_matches_page.dart
-// ═══════════════════════════════════════════════════════════════════════════
-// ⚽ HUB « MATCHS & CALENDRIER » CAN 2027 — v2 (route inchangée)
-// ─ Hero charte home : gradient midnight→vert, filigrane ballon, countdown
-//   précis (J−X / HH:MM:SS), bandeau LIVE pulsant, phase du tournoi
-// ─ 6 onglets : En Direct · Calendrier · Mes matchs · Groupes · Tableau ·
-//   Buteurs (tous dérivés, zéro endpoint supplémentaire)
-// ─ « À la une » (isFeatured), strip Aujourd'hui/Demain, mes matchs épinglés
-// ─ Groupes : top 2 + meilleurs 3ᵉ surlignés (règle CAN), tableau final live
-// ─ Lifecycle pause/reprise loop live, pull-to-refresh, pagination infinie
-// ─ Navigation : fiches match, calendrier complet, bracket (push direct)
-// ═══════════════════════════════════════════════════════════════════════════
-
+// ⚽ HUB « MATCHS & CALENDRIER » CAN 2027 — v2 (route inchangée).
+// ✅ FIX CI : import du service notifications + AfconSearchSheet restauré
+// (constructeur const, réutilisé par afcon_home_page.dart).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -25,6 +14,7 @@ import '../models/afcon_models.dart';
 import '../providers/afcon_favorites_provider.dart';
 import '../providers/afcon_hub_provider.dart';
 import '../providers/afcon_match_provider.dart';
+import '../services/afcon_notification_service.dart';
 import '../services/afcon_timezone_service.dart';
 import '../widgets/match_card.dart';
 import 'matches/bracket_page.dart';
@@ -49,7 +39,6 @@ class _AfconMatchesPageState extends ConsumerState<AfconMatchesPage>
     _scrollController.addListener(_onScroll);
     Future.microtask(() {
       ref.read(afconNotifierProvider.notifier).ensureLoaded();
-      // Active le pont notifications (paire 3) pour toute la session.
       ref.read(afconNotificationBridgeProvider);
       unawaited(ref.read(afconNotificationServiceProvider).init());
     });
@@ -96,6 +85,13 @@ class _AfconMatchesPageState extends ConsumerState<AfconMatchesPage>
   void _openBracket() => Navigator.push(
       context, MaterialPageRoute(builder: (_) => const BracketPage()));
 
+  void _openSearch() => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => const AfconSearchSheet(),
+      );
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(afconNotifierProvider);
@@ -106,7 +102,7 @@ class _AfconMatchesPageState extends ConsumerState<AfconMatchesPage>
       body: NestedScrollView(
         controller: _scrollController,
         headerSliverBuilder: (context, _) => [
-          _HeroHeader(hub: hub),
+          _HeroHeader(hub: hub, onSearch: _openSearch),
           SliverPersistentHeader(
             pinned: true,
             delegate: _TabBarDelegate(
@@ -165,13 +161,14 @@ class _AfconMatchesPageState extends ConsumerState<AfconMatchesPage>
                   children: [
                     _LiveTab(hub: hub, state: state, onOpen: _openMatch),
                     _CalendarTab(
-                        hub: hub, state: state, onOpen: _openMatch,
+                        hub: hub,
+                        state: state,
+                        onOpen: _openMatch,
                         onFull: _openSchedule),
-                    _MyMatchesTab(
-                        hub: hub, state: state, onOpen: _openMatch),
+                    _MyMatchesTab(hub: hub, state: state, onOpen: _openMatch),
                     _GroupsTab(state: state, onOpen: _openMatch),
-                    _BracketTab(state: state, onOpen: _openMatch,
-                        onFull: _openBracket),
+                    _BracketTab(
+                        state: state, onOpen: _openMatch, onFull: _openBracket),
                     _ScorersTab(hub: hub, state: state),
                   ],
                 ),
@@ -182,12 +179,200 @@ class _AfconMatchesPageState extends ConsumerState<AfconMatchesPage>
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🎬 HERO (charte afcon_home_page : gradient + filigrane + countdown)
+// 🔎 RECHERCHE GLOBALE (publique, const — réutilisée par le home)
+// ═══════════════════════════════════════════════════════════════════════════
+
+class AfconSearchSheet extends ConsumerStatefulWidget {
+  const AfconSearchSheet({super.key, this.initialQuery = ''});
+  final String initialQuery;
+
+  @override
+  ConsumerState<AfconSearchSheet> createState() => _AfconSearchSheetState();
+}
+
+class _AfconSearchSheetState extends ConsumerState<AfconSearchSheet> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialQuery);
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _query = widget.initialQuery.trim().toLowerCase();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(afconNotifierProvider);
+    final q = _query;
+
+    final teams = q.isEmpty
+        ? <AfconTeam>[]
+        : state.teamsById.values
+            .where((t) =>
+                t.name.toLowerCase().contains(q) ||
+                t.shortName.toLowerCase().contains(q))
+            .take(6)
+            .toList();
+    final stadiums = q.isEmpty
+        ? <AfconStadium>[]
+        : state.stadiumsById.values
+            .where((s) =>
+                s.name.toLowerCase().contains(q) ||
+                s.city.toLowerCase().contains(q))
+            .take(4)
+            .toList();
+    final matches = q.isEmpty
+        ? <AfconMatch>[]
+        : state.matches.where((m) {
+            final h = state.teamById(m.homeTeamId);
+            final a = state.teamById(m.awayTeamId);
+            return [h?.name, h?.shortName, a?.name, a?.shortName]
+                .whereType<String>()
+                .any((n) => n.toLowerCase().contains(q));
+          }).take(6).toList();
+
+    return SafeArea(
+      child: Container(
+        constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.8),
+        decoration: const BoxDecoration(
+          color: AfconMatchTheme.midnightBlack,
+          borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AfconMatchTheme.rSheet)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2))),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Équipe, match, stade, ville…',
+                hintStyle: AfconMatchTheme.caption,
+                prefixIcon: const Icon(Icons.search,
+                    color: AfconMatchTheme.primaryGold),
+                filled: true,
+                fillColor: Colors.white.withOpacity(0.06),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AfconMatchTheme.rButton),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              onChanged: (v) => setState(() => q.isEmpty ? _query = v.trim().toLowerCase() : _query = v.trim().toLowerCase()),
+            ),
+            const SizedBox(height: 12),
+            Flexible(
+              child: q.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                          'Tapez pour rechercher parmi les 24 équipes, '
+                          '52 matchs et les stades hôtes.',
+                          style: AfconMatchTheme.body,
+                          textAlign: TextAlign.center),
+                    )
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        if (teams.isNotEmpty) ...[
+                          const Text('Équipes',
+                              style: AfconMatchTheme.caption),
+                          for (final t in teams)
+                            ListTile(
+                              dense: true,
+                              leading: Text(t.country.flagEmoji,
+                                  style: const TextStyle(fontSize: 20)),
+                              title: Text(t.name,
+                                  style: AfconMatchTheme.cardTitle),
+                              onTap: () {
+                                Navigator.pop(context);
+                                context.pushNamed('afconTeam',
+                                    pathParameters: {'teamId': t.id});
+                              },
+                            ),
+                        ],
+                        if (matches.isNotEmpty) ...[
+                          const Text('Matchs', style: AfconMatchTheme.caption),
+                          for (final m in matches)
+                            ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.sports_soccer,
+                                  color: AfconMatchTheme.primaryGold, size: 20),
+                              title: Text(
+                                  '${state.teamById(m.homeTeamId)?.shortName ?? '?'} '
+                                  'vs '
+                                  '${state.teamById(m.awayTeamId)?.shortName ?? '?'}',
+                                  style: AfconMatchTheme.cardTitle),
+                              subtitle: Text(
+                                  AfconTimezoneService.kickoffLabel(
+                                      m.scheduledAt,
+                                      const AfconTimezonePrefs()),
+                                  style: AfconMatchTheme.caption),
+                              onTap: () {
+                                Navigator.pop(context);
+                                context.pushNamed('afconMatch',
+                                    pathParameters: {'matchId': m.id});
+                              },
+                            ),
+                        ],
+                        if (stadiums.isNotEmpty) ...[
+                          const Text('Stades', style: AfconMatchTheme.caption),
+                          for (final s in stadiums)
+                            ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.stadium,
+                                  color: AfconMatchTheme.blue, size: 20),
+                              title: Text(s.name,
+                                  style: AfconMatchTheme.cardTitle),
+                              subtitle: Text(s.city,
+                                  style: AfconMatchTheme.caption),
+                              onTap: () {
+                                Navigator.pop(context);
+                                context.pushNamed('afconStadiums');
+                              },
+                            ),
+                        ],
+                        if (teams.isEmpty && matches.isEmpty && stadiums.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text('Aucun résultat.',
+                                style: AfconMatchTheme.body,
+                                textAlign: TextAlign.center),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🎬 HERO
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _HeroHeader extends ConsumerWidget {
-  const _HeroHeader({required this.hub});
+  const _HeroHeader({required this.hub, required this.onSearch});
   final AfconHubSnapshot hub;
+  final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -206,6 +391,11 @@ class _HeroHeader extends ConsumerWidget {
       elevation: 0,
       backgroundColor: AfconMatchTheme.midnightBlack,
       actions: [
+        IconButton(
+          tooltip: 'Rechercher',
+          icon: const Icon(Icons.search, color: Colors.white),
+          onPressed: onSearch,
+        ),
         IconButton(
           tooltip: 'Calendrier complet',
           icon: const Icon(Icons.calendar_month, color: Colors.white),
@@ -266,19 +456,17 @@ class _HeroHeader extends ConsumerWidget {
                           ),
                         ),
                         const Spacer(),
-                        Text(
-                          countdown,
-                          style: AfconMatchTheme.score.copyWith(
-                              fontSize: 22, letterSpacing: 2),
-                        ),
+                        Text(countdown,
+                            style: AfconMatchTheme.score
+                                .copyWith(fontSize: 22, letterSpacing: 2)),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Text(hub.phase.tagline,
-                        style: AfconMatchTheme.caption
-                            .copyWith(color: Colors.white70, letterSpacing: 1.1)),
+                        style: AfconMatchTheme.caption.copyWith(
+                            color: Colors.white70, letterSpacing: 1.1)),
                     const SizedBox(height: 2),
-                    const Text('Kenya 🇰🇪 • Ouganda 🇺 • Tanzanie 🇹🇿',
+                    const Text('Kenya 🇰🇪 • Ouganda 🇺🇬 • Tanzanie 🇹🇿',
                         style: TextStyle(
                             color: Colors.white,
                             fontSize: 15,
@@ -405,7 +593,7 @@ class _LiveTab extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📅 ONGLET CALENDRIER (aperçu + accès complet)
+// 📅 ONGLET CALENDRIER
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _CalendarTab extends ConsumerWidget {
@@ -429,7 +617,8 @@ class _CalendarTab extends ConsumerWidget {
         Row(
           children: [
             const Expanded(
-                child: Text('Aujourd\'hui', style: AfconMatchTheme.sectionTitle)),
+                child:
+                    Text('Aujourd\'hui', style: AfconMatchTheme.sectionTitle)),
             TextButton.icon(
               onPressed: onFull,
               icon: const Icon(Icons.open_in_new,
@@ -455,7 +644,8 @@ class _CalendarTab extends ConsumerWidget {
               ),
             ),
         const SizedBox(height: 18),
-        Text('Demain · ${AfconTimezoneService.dayHeader(DateTime.now().add(const Duration(days: 1)), prefs)}',
+        Text(
+            'Demain · ${AfconTimezoneService.dayHeader(DateTime.now().add(const Duration(days: 1)), prefs)}',
             style: AfconMatchTheme.sectionTitle),
         const SizedBox(height: 8),
         if (hub.tomorrowMatches.isEmpty)
@@ -517,7 +707,8 @@ class _MyMatchesTab extends ConsumerWidget {
               child: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                     foregroundColor: AfconMatchTheme.primaryGold,
-                    side: const BorderSide(color: AfconMatchTheme.primaryGold)),
+                    side:
+                        const BorderSide(color: AfconMatchTheme.primaryGold)),
                 onPressed: () => context.pushNamed('afconTeams'),
                 icon: const Icon(Icons.flag_outlined, size: 16),
                 label: const Text('Choisir mon équipe'),
@@ -540,12 +731,11 @@ class _MyMatchesTab extends ConsumerWidget {
               itemBuilder: (context, i) => Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration:
-                    AfconMatchTheme.pill(AfconMatchTheme.primaryGold),
+                decoration: AfconMatchTheme.pill(AfconMatchTheme.primaryGold),
                 child: Text(
                     '${favTeams[i].country.flagEmoji} ${favTeams[i].shortName}',
-                    style: AfconMatchTheme.badge.copyWith(
-                        color: AfconMatchTheme.primaryGold)),
+                    style: AfconMatchTheme.badge
+                        .copyWith(color: AfconMatchTheme.primaryGold)),
               ),
             ),
           ),
@@ -568,7 +758,7 @@ class _MyMatchesTab extends ConsumerWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📊 ONGLET GROUPES (top 2 + meilleurs 3ᵉ surlignés)
+// 📊 ONGLET GROUPES
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _GroupsTab extends ConsumerWidget {
@@ -583,8 +773,8 @@ class _GroupsTab extends ConsumerWidget {
       ..sort((a, b) => a.index.compareTo(b.index));
     if (letters.isEmpty) {
       return const Center(
-          child: Text('Groupes non encore publiés',
-              style: AfconMatchTheme.body));
+          child:
+              Text('Groupes non encore publiés', style: AfconMatchTheme.body));
     }
     final bestThirdIds = qual.bestThirds.map((r) => r.team.id).toSet();
 
@@ -620,8 +810,8 @@ class _GroupsTab extends ConsumerWidget {
                     row: qual.standings[letter]![i],
                     rank: i + 1,
                     qualified: i < 2,
-                    bestThird: i == 2 && bestThirdIds.contains(
-                        qual.standings[letter]![i].team.id),
+                    bestThird: i == 2 &&
+                        bestThirdIds.contains(qual.standings[letter]![i].team.id),
                   ),
               ],
             ),
@@ -663,8 +853,7 @@ class _StandingRow extends StatelessWidget {
                 color: color, borderRadius: BorderRadius.circular(2)),
           ),
           const SizedBox(width: 8),
-          Text('$rank',
-              style: AfconMatchTheme.caption.copyWith(color: color)),
+          Text('$rank', style: AfconMatchTheme.caption.copyWith(color: color)),
           const SizedBox(width: 8),
           Text(row.team.country.flagEmoji,
               style: const TextStyle(fontSize: 16)),
@@ -677,11 +866,11 @@ class _StandingRow extends StatelessWidget {
           SizedBox(
               width: 26,
               child: Text('${row.played}',
-                  style: AfconMatchTheme.caption, textAlign: TextAlign.center)),
+                  style: AfconMatchTheme.caption,
+                  textAlign: TextAlign.center)),
           SizedBox(
               width: 30,
-              child: Text(
-                  '${row.goalDiff > 0 ? '+' : ''}${row.goalDiff}',
+              child: Text('${row.goalDiff > 0 ? '+' : ''}${row.goalDiff}',
                   style: AfconMatchTheme.caption.copyWith(
                       color: row.goalDiff > 0
                           ? AfconMatchTheme.greenLight
@@ -702,7 +891,7 @@ class _StandingRow extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🏆 ONGLET TABLEAU (aperçu + accès bracket complet)
+// 🏆 ONGLET TABLEAU
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _BracketTab extends ConsumerWidget {
@@ -722,7 +911,8 @@ class _BracketTab extends ConsumerWidget {
         Row(
           children: [
             const Expanded(
-                child: Text('Phase finale', style: AfconMatchTheme.sectionTitle)),
+                child:
+                    Text('Phase finale', style: AfconMatchTheme.sectionTitle)),
             TextButton.icon(
               onPressed: onFull,
               icon: const Icon(Icons.account_tree,
@@ -743,15 +933,16 @@ class _BracketTab extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Text('${bracket.playedSlots}/${bracket.totalSlots} matchs à élimination joués',
+        Text(
+            '${bracket.playedSlots}/${bracket.totalSlots} matchs à élimination joués',
             style: AfconMatchTheme.caption),
         const SizedBox(height: 14),
         for (final round in AfconKnockoutRound.values.reversed) ...[
           Padding(
             padding: const EdgeInsets.only(bottom: 6, top: 6),
             child: Text(round.label,
-                style: AfconMatchTheme.cardTitle.copyWith(
-                    color: AfconMatchTheme.forStage(round.stage))),
+                style: AfconMatchTheme.cardTitle
+                    .copyWith(color: AfconMatchTheme.forStage(round.stage))),
           ),
           Container(
             decoration: AfconMatchTheme.card(
@@ -782,8 +973,8 @@ class _BracketTab extends ConsumerWidget {
                           Expanded(
                             child: Text(
                                 '${node.home.displayLabel} vs ${node.away.displayLabel}',
-                                style: AfconMatchTheme.caption.copyWith(
-                                    fontStyle: FontStyle.italic),
+                                style: AfconMatchTheme.caption
+                                    .copyWith(fontStyle: FontStyle.italic),
                                 overflow: TextOverflow.ellipsis),
                           ),
                         ],
@@ -799,7 +990,7 @@ class _BracketTab extends ConsumerWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ⚽ ONGLET BUTEURS (dérivé des événements)
+// ⚽ ONGLET BUTEURS
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _ScorersTab extends StatelessWidget {
@@ -818,7 +1009,8 @@ class _ScorersTab extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       itemCount: hub.scorers.length,
-      separatorBuilder: (_, __) => const Divider(color: AfconMatchTheme.outline),
+      separatorBuilder: (_, __) =>
+          const Divider(color: AfconMatchTheme.outline),
       itemBuilder: (context, i) {
         final s = hub.scorers[i];
         final team = state.teamById(s.teamId);
@@ -860,8 +1052,7 @@ class _ScorersTab extends StatelessWidget {
                         .copyWith(color: AfconMatchTheme.blue)),
               ),
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: AfconMatchTheme.pill(AfconMatchTheme.primaryGold),
               child: Text('⚽ ${s.goals}',
                   style: AfconMatchTheme.badge
