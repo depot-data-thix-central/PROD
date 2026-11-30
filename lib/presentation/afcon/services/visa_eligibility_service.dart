@@ -269,7 +269,62 @@ class VisaEligibilityService {
     if (anyEvisa) return '📱 e-Visa requis pour au moins un pays. Postulez en ligne au moins 7 jours avant le départ.';
     return '✅ Vous êtes éligible aux 3 pays hôtes. Vérifiez les documents requis.';
   }
+// ═══════════════════════════════════════════════════════════════════════
+  // ⚙️ ADMIN : overrides (via Supabase directement)
+  // ═══════════════════════════════════════════════════════════════════════
 
+  Future<List<Map<String, dynamic>>> listOverrides() async {
+    try {
+      final res = await supabase
+          .from('visa_overrides')
+          .select('*')
+          .order('updated_at', ascending: false);
+      return List<Map<String, dynamic>>.from(
+          (res as List).map((e) => Map<String, dynamic>.from(e as Map)));
+    } catch (e) {
+      dev.log('list overrides: $e', name: 'afcon.visa');
+      return [];
+    }
+  }
+
+  Future<void> upsertOverride({
+    required DestinationCountry destination,
+    required String nationality,
+    required VisaType visaType,
+    required bool eligible,
+    String? processingTime,
+    String? cost,
+    int? stayLimitDays,
+    List<String> requiredDocs = const [],
+    List<String> steps = const [],
+    String? officialUrl,
+    List<String> warnings = const [],
+  }) async {
+    await supabase.from('visa_overrides').upsert({
+      'destination_iso2': destination.iso2,
+      'nationality_iso2': nationality,
+      'visa_type': visaType.name,
+      'eligible': eligible,
+      'processing_time': processingTime,
+      'cost': cost,
+      'stay_limit_days': stayLimitDays,
+      'required_docs': requiredDocs,
+      'steps': steps,
+      'official_url': officialUrl,
+      'warnings': warnings,
+      'updated_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'destination_iso2,nationality_iso2');
+  }
+
+  Future<void> deleteOverride(
+      DestinationCountry destination, String nationality) async {
+    await supabase
+        .from('visa_overrides')
+        .delete()
+        .eq('destination_iso2', destination.iso2)
+        .eq('nationality_iso2', nationality);
+  }
+  
   // ═══════════════════════════════════════════════════════════════════════
   // 📨 ASSISTANCE AVEC IA
   // ═══════════════════════════════════════════════════════════════════════
