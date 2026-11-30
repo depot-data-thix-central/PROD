@@ -6,7 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'dart:convert'; // ✅ AJOUTER pour jsonDecode
 import '../core/afcon_light_theme.dart';
 import '../models/visa_models.dart';
 import '../services/visa_eligibility_service.dart';
