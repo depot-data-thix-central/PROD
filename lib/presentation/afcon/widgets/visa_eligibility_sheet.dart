@@ -347,7 +347,7 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
-                  _kv('Type', v.visaType),
+                  _kv('Type', '${v.visaType.emoji} ${v.visaType.label}'),
                   _kv('Délai', v.processingTime),
                   _kv('Coût', v.cost),
                 ]),
