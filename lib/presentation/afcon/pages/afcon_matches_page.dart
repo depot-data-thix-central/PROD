@@ -1325,12 +1325,17 @@ class _StatsSection extends StatelessWidget {
                   color: AfconLight.success),
               AfconStatRing(
                   value: cleanSheets.toDouble(),
-                  max: finished.toDouble().clamp(1, 999),
+                  max: finished.isEmpty
+                      ? 1.0
+                      : finished.length.toDouble().clamp(1, 999),
                   label: 'Clean sheets',
                   color: AfconLight.violet),
+              // ✅ FIX CI : finished.length (pas finished qui est une List)
               AfconStatRing(
                   value: tabs.toDouble(),
-                  max: finished.toDouble().clamp(1, 999),
+                  max: finished.isEmpty
+                      ? 1.0
+                      : finished.length.toDouble().clamp(1, 999),
                   label: 'Tirs au but',
                   color: AfconLight.amber),
               AfconStatRing(
@@ -1353,7 +1358,7 @@ class _StatsSection extends StatelessWidget {
                     ? 'Le tournoi n\'a pas encore débuté. Les statistiques '
                         's\'alimenteront automatiquement dès les premiers '
                         'coups d\'envoi.'
-                    : '$finished.length matchs joués sur $total programmés, '
+                    : '${finished.length} matchs joués sur $total programmés, '
                         '$goals buts inscrits (moyenne '
                         '${avg.toStringAsFixed(2)} par match), '
                         '$cleanSheets clean sheets et $reds expulsions. '
