@@ -1,9 +1,12 @@
 // lib/presentation/home/widgets/home_hub_grid.dart
 //
-// Grille THIX HUB : 3 + 3 + 3 — SANS cadre, juste l'icône + le libellé.
+// Grille THIX HUB : 3 + 3 + 3 — petits CERCLES monocouleur en VERRE DÉPOLI
+// (flou de l'arrière-plan), icône + libellé dessous, comme « Tous les services ».
 // Halo dans la couleur du voile pour rester lisible sur la photo.
 //
 // ✅ CAN 2027 (afcon) : centre ligne 1, directement au-dessus de THIX Chat.
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -14,12 +17,17 @@ import 'home_hub_more_sheet.dart';
 import 'home_hub_settings.dart';
 import 'home_theme.dart';
 
-const double _kTileIconSize = 22.0;
+const double _kTileIconSize = 22.0; // taille d'icône du code existant
+const double _kCircleSize = 46.0; // même cercle que « Tous les services »
 const double _kTileLabelSize = 10.5;
-const double _kTileHeight = 70.0;
+const double _kTileHeight = 76.0;
 const double _kGap = 14.0;
 const int _kMaxBadge = 99;
 const int _kColumns = 3;
+
+// Verre dépoli : intensité du flou et opacité de la teinte.
+const double _kGlassBlur = 14.0;
+const double _kGlassTintOpacity = 0.22;
 
 class _TileData {
   final String key;
@@ -63,7 +71,7 @@ class HomeHubGrid extends StatelessWidget {
     final items = <_TileData>[
       // ─── LIGNE 1 ───
       _TileData('pro', Icons.groups_rounded, 'THIX Pro', counts.network),
-      // ✅ NOUVEAU : CAN 2027 au centre, juste au-dessus de THIX Chat.
+      // ✅ CAN 2027 au centre, juste au-dessus de THIX Chat.
       const _TileData('afcon', Icons.sports_soccer_rounded, 'CAN 2027', 0),
       _TileData('thidia', Icons.video_library_rounded, 'Thidia', counts.media),
 
@@ -190,6 +198,9 @@ class _HubTileState extends State<_HubTile> {
     final s = widget.settings;
     final badgeText = d.badge > _kMaxBadge ? '$_kMaxBadge+' : '${d.badge}';
 
+    // Icônes monocouleur : couleur principale, ou blanc sur voile sombre.
+    final iconColor = s.darkVeil ? Colors.white : s.primary;
+
     final halo = <Shadow>[
       Shadow(color: s.veilColor.withOpacity(0.95), blurRadius: 6),
       Shadow(color: s.veilColor.withOpacity(0.75), blurRadius: 14),
@@ -217,16 +228,37 @@ class _HubTileState extends State<_HubTile> {
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    Icon(
-                      d.icon,
-                      size: _kTileIconSize,
-                      color: s.primary,
-                      shadows: halo,
+                    // ── CERCLE EN VERRE DÉPOLI (monocouleur) ──
+                    ClipOval(
+                      child: BackdropFilter(
+                        filter: ui.ImageFilter.blur(
+                          sigmaX: _kGlassBlur,
+                          sigmaY: _kGlassBlur,
+                        ),
+                        child: Container(
+                          width: _kCircleSize,
+                          height: _kCircleSize,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: s.veilColor.withOpacity(_kGlassTintOpacity),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.38),
+                              width: 1,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            d.icon,
+                            size: _kTileIconSize,
+                            color: iconColor,
+                          ),
+                        ),
+                      ),
                     ),
                     if (d.badge > 0)
                       Positioned(
-                        top: -7,
-                        right: -11,
+                        top: -4,
+                        right: -6,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 4, vertical: 1.5),
@@ -250,7 +282,7 @@ class _HubTileState extends State<_HubTile> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 7),
                 Text(
                   d.label,
                   maxLines: 1,
