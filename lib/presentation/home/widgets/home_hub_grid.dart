@@ -1,4 +1,3 @@
-
 // lib/presentation/home/widgets/home_hub_grid.dart
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -392,7 +391,7 @@ class _OrbitPainter extends CustomPainter {
     const dashSpace = 6.0;
     double distance = 0.0;
 
-    for (PathMetric pathMetric in path.computeMetrics()) {
+    for (ui.PathMetric pathMetric in path.computeMetrics()) { // Utilisation de ui.PathMetric
       while (distance < pathMetric.length) {
         canvas.drawPath(
           pathMetric.extractPath(distance, distance + dashWidth),
