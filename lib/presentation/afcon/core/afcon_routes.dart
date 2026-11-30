@@ -14,7 +14,9 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../models/afcon_models.dart';
 import '../pages/afcon_home_page.dart';
+import '../pages/afcon_matches_page.dart'; // ✅ AJOUT : hub Matchs & Calendrier
 import '../pages/groups/group_standings_page.dart';
+import '../pages/matches/bracket_page.dart'; // ✅ AJOUT : tableau final interactif
 import '../pages/matches/live_scores_page.dart';
 import '../pages/matches/match_detail_page.dart';
 import '../pages/matches/match_schedule_page.dart';
@@ -32,8 +34,10 @@ import '../widgets/top_scorers_widget.dart';
 
 abstract final class AfconPaths {
   static const String root = '/afcon';
+  static const String matches = '/afcon/matches'; // ✅ AJOUT
   static const String live = '/afcon/live';
   static const String schedule = '/afcon/schedule';
+  static const String bracket = '/afcon/bracket'; // ✅ AJOUT
   static const String teams = '/afcon/teams';
   static const String stadiums = '/afcon/stadiums';
   static const String scorers = '/afcon/scorers';
@@ -100,6 +104,12 @@ abstract final class AfconRouter {
           name: 'afcon',
           pageBuilder: (_, __) => _page(const AfconHomePage()),
           routes: <RouteBase>[
+            // ✅ AJOUT : hub Matchs & Calendrier (charte claire pro)
+            GoRoute(
+              path: 'matches',
+              name: 'afconMatches',
+              pageBuilder: (_, __) => _page(const AfconMatchesPage()),
+            ),
             GoRoute(
               path: 'live',
               name: 'afconLive',
@@ -109,6 +119,14 @@ abstract final class AfconRouter {
               path: 'schedule',
               name: 'afconSchedule',
               pageBuilder: (_, state) => _page(MatchSchedulePage(
+                initialTeamId: state.uri.queryParameters['teamId'],
+              )),
+            ),
+            // ✅ AJOUT : tableau final interactif
+            GoRoute(
+              path: 'bracket',
+              name: 'afconBracket',
+              pageBuilder: (_, state) => _page(BracketPage(
                 initialTeamId: state.uri.queryParameters['teamId'],
               )),
             ),
@@ -182,7 +200,10 @@ abstract final class AfconRouter {
 
 extension AfconNav on BuildContext {
   void openAfcon() => go(AfconPaths.root);
+  void openAfconMatches() => go(AfconPaths.matches); // ✅ AJOUT
   void openAfconLive() => go(AfconPaths.live);
+  void openAfconSchedule() => go(AfconPaths.schedule); // ✅ AJOUT
+  void openAfconBracket() => go(AfconPaths.bracket); // ✅ AJOUT
   void openAfconTeams() => go(AfconPaths.teams);
   void openAfconStadiums() => go(AfconPaths.stadiums);
   void openAfconScorers() => go(AfconPaths.scorers);
