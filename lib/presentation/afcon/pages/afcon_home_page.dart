@@ -16,7 +16,7 @@ import 'matches/match_detail_page.dart';
 import 'teams/team_detail_page.dart';
 import 'groups/group_standings_page.dart';
 import 'news/afcon_news_detail_page.dart';
-import '../widgets/live_match_card.dart';
+import '../widgets/live_match_card.dart' hide UpcomingMatchCard;
 import '../widgets/upcoming_match_card.dart';
 import '../widgets/top_scorers_widget.dart';
 import '../widgets/news_carousel_widget.dart';
