@@ -26,7 +26,7 @@ import 'matches/match_detail_page.dart';
 import 'matches/match_schedule_page.dart';
 import 'news/afcon_news_detail_page.dart';
 import 'stadiums/stadium_map_page.dart';
-
+import 'visa_eligibility_page.dart';
 // ─── Charte officielle CAN 2027 ───
 const _kGreen = Color(0xFF006B3F);
 const _kGreenDeep = Color(0xFF0B4D33);
@@ -475,17 +475,20 @@ class _AfconHomePageState extends ConsumerState<AfconHomePage>
                             const SizedBox(height: 18),
                             
                             _ServicesPanel(
-                              l: l,
-                              onMatchs: _openMatches,
-                              onNavette: () => _push(const StadiumMapPage()),
-                              onMedical: _openMedical,
-                              onAlertInfo: () => _showNewsSheet(l),
-                              onTickets: () => _comingSoon(l.t('svc_tickets'), l),
-                              onRules: () => _showGuide(_GuideType.rules),
-                              onVisa: () => VisaEligibilitySheet.show(context), 
-                              onCustoms: () => _showGuide(_GuideType.customs),
-                              comingSoon: (s) => _comingSoon(s, l),
-                            ),
+  l: l,
+  onMatchs: _openMatches,
+  onNavette: () => _push(const StadiumMapPage()),
+  onMedical: _openMedical,
+  onAlertInfo: () => _showNewsSheet(l),
+  onTickets: () => _comingSoon(l.t('svc_tickets'), l),
+  onRules: () => _showGuide(_GuideType.rules),
+  
+  // ✅ MODIFICATION ICI : Ouvre la page plein écran
+  onVisa: () => _push(const VisaEligibilityPage()),
+  
+  onCustoms: () => _showGuide(_GuideType.customs),
+  comingSoon: (s) => _comingSoon(s, l),
+),
                             
                             const SizedBox(height: 14),
                             _FanZoneBanner(onPronostics: () => _showPredictionSheet(state, l), comingSoon: (s) => _comingSoon(s, l), l: l),
