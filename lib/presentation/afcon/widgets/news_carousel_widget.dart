@@ -15,7 +15,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:thix_id/presentation/afcon/pages/news/afcon_news_detail_page.dart';
 import '../models/afcon_models.dart';
 import '../pages/news/afcon_news_detail_page.dart';
 import '../providers/afcon_news_provider.dart';
