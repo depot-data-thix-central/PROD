@@ -1,7 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../models/visa_eligibility.dart';
+import '../models/visa_models.dart';
 import '../services/visa_eligibility_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 const _kGreen = Color(0xFF006B3F);
