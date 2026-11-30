@@ -7,6 +7,7 @@
 // ─ Likes / bookmarks / lecture / commentaires persistés en Hive
 // ─ Optimistic updates avec rollback silencieux
 // ─ Offline-first : cache stale affiché si l'API échoue
+// ─ Zéro donnée simulée : le state reste vide tant que l'API ne répond pas
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -238,8 +239,6 @@ class AfconNewsState {
             : lastUpdated as DateTime?,
       );
 
-  // ─── Accès direct ───
-
   AfconNews? byId(String id) {
     for (final a in articles) {
       if (a.id == id) return a;
@@ -258,8 +257,6 @@ class AfconNewsState {
       commentsByArticle[id] ?? const <AfconNewsComment>[];
 
   bool isLoadingComments(String id) => loadingCommentsFor.contains(id);
-
-  // ─── Sélecteurs dérivés ───
 
   List<AfconNews> get visible {
     var list = articles.toList();
@@ -399,8 +396,6 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
     );
   }
 
-  // ─── Préférences ───
-
   String? _read(String key) {
     try {
       return _box?.get(key) ?? _mem[key];
@@ -454,8 +449,6 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
     } catch (_) {}
   }
 
-  // ─── Parsing défensif ───
-
   List<Map<String, dynamic>> _list(Map<String, dynamic> res) {
     final raw = res['data'] ?? res['items'] ?? res['results'];
     if (raw is! List) return const <Map<String, dynamic>>[];
@@ -474,8 +467,6 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
     }
     return out;
   }
-
-  // ─── Fetch ───
 
   Future<void> _fetch(int page, {bool reset = false, bool silent = false}) async {
     final token = ++_token;
@@ -546,8 +537,6 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
     await _fetch(state.page + 1);
   }
 
-  // ─── Filtres ───
-
   void setCategory(AfconNewsCategory c) {
     if (state.category == c) return;
     state = state.copyWith(category: c);
@@ -580,8 +569,6 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
     );
   }
 
-  // ─── Actions utilisateur ───
-
   Future<void> toggleLike(String id) async {
     final next = Set<String>.from(state.likedIds);
     final wasLiked = next.contains(id);
@@ -611,8 +598,6 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
     state = state.copyWith(readIds: next);
     await _writeSet(_kRead, next);
   }
-
-  // ─── Commentaires ───
 
   Future<void> loadComments(String id) async {
     if (state.isLoadingComments(id)) return;
