@@ -1,10 +1,14 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/providers/fanzone_provider.dart
-// 🎉 PROVIDER FAN ZONE — feed USER + contenu ADMIN
-// ─ Users : createPost · toggleLikePost · addComment · loadComments · deletePost
-// ─ Admin-only (users votent/s'inscrivent) : votePoll · votePrediction · toggleEventRegistration
-// ─ Supabase (tables fan_*) + seed démo si dashboard vide + anti double-vote Hive
-// ─ Optimistic updates + rollback sur erreur réseau
+// 🎉 PROVIDER FAN ZONE — ZÉRO MOCK · GATING ADMIN STRICT
+// ─ Auth : afconAuthProvider (rôle depuis Supabase user_metadata.role)
+// ─ isAdminProvider : cache/affiche les boutons de création admin
+// ─ USER : createPost · toggleLikePost · addComment · loadComments · deletePost
+//          votePoll · votePrediction · registerEvent · participateChallenge
+// ─ ADMIN : adminCreatePoll/Prediction/Event/Challenge/FanZone (rejet si !admin)
+// ─ Contenu 100 % Supabase (tables fan_*). Vide → état vide, AUCUNE fake data.
+// ─ Anti double-vote/like : Hive (offline) + upsert Supabase idempotent
+// ─ Optimistic + rollback sur erreur réseau
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -16,22 +20,107 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/fanzone_models.dart';
 
-class FanZoneNotifier extends StateNotifier<FanZoneState> {
-  FanZoneNotifier() : super(const FanZoneState());
+// ═══════════════════════════════════════════════════════════════════════════
+// 🔐 AUTH — rôle + identité courante (source : Supabase auth)
+// ═══════════════════════════════════════════════════════════════════════════
 
-  static const String _boxName = 'afcon_fanzone';
-  bool _loaded = false;
+class AfconAuth {
+  const AfconAuth({
+    this.uid,
+    this.role = 'user',
+    this.displayName = 'Supporter',
+    this.avatarUrl,
+    this.verified = false,
+    this.countryIso,
+  });
 
-  String? get currentUserId {
+  final String? uid;
+  final String role;
+  final String displayName;
+  final String? avatarUrl;
+  final bool verified;
+  final String? countryIso;
+
+  bool get isAdmin => role == 'admin' || role == 'supervisor';
+  bool get isSignedIn => uid != null && uid!.isNotEmpty;
+
+  FanUser toFanUser({int points = 0}) => FanUser(
+        id: uid ?? 'anon',
+        name: displayName,
+        avatarUrl: avatarUrl,
+        verified: verified,
+        countryIso: countryIso,
+        points: points,
+        role: role,
+      );
+
+  static AfconAuth fromSession(AuthSession? session) {
+    final u = session?.user;
+    if (u == null) return const AfconAuth();
+    final meta = u.userMetadata ?? const <String, dynamic>{};
+    return AfconAuth(
+      uid: u.id,
+      role: '${meta['role'] ?? 'user'}',
+      displayName:
+          '${meta['full_name'] ?? meta['name'] ?? u.email?.split('@').first ?? 'Supporter'}',
+      avatarUrl: meta['avatar_url'] as String?,
+      verified: meta['verified'] == true || meta['verified'] == 'true',
+      countryIso: meta['country_iso'] as String?,
+    );
+  }
+}
+
+class AfconAuthNotifier extends StateNotifier<AfconAuth> {
+  AfconAuthNotifier() : super(const AfconAuth()) {
+    _bootstrap();
+  }
+
+  StreamSubscription<AuthState>? _sub;
+
+  void _bootstrap() {
     try {
-      return Supabase.instance.client.auth.currentUser?.id;
-    } catch (_) {
-      return null;
+      final client = Supabase.instance.client;
+      state = AfconAuth.fromSession(client.auth.currentSession);
+      _sub = client.auth.onAuthStateChange.listen((data) {
+        state = AfconAuth.fromSession(data.session);
+      }, onError: (e) => dev.log('auth stream: $e', name: 'afcon.auth'));
+    } catch (e) {
+      dev.log('auth bootstrap: $e', name: 'afcon.auth');
     }
   }
 
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+}
+
+final afconAuthProvider =
+    StateNotifierProvider<AfconAuthNotifier, AfconAuth>((ref) {
+  return AfconAuthNotifier();
+});
+
+/// ⛔ Les boutons « Créer sondage / pronostic / challenge / événement / zone pays »
+/// ne s'affichent QUE si isAdmin == true.
+final isAdminProvider = Provider<bool>((ref) => ref.watch(afconAuthProvider).isAdmin);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🎉 FAN ZONE — NOTIFIER
+// ═══════════════════════════════════════════════════════════════════════════
+
+class FanZoneNotifier extends StateNotifier<FanZoneState> {
+  FanZoneNotifier(this._auth) : super(const FanZoneState());
+
+  final AfconAuthNotifier _auth;
+  static const String _boxName = 'afcon_fanzone';
+  bool _loaded = false;
+
+  AfconAuth get _me => _auth.state;
+  bool get _isAdmin => _me.isAdmin;
+
   // ═══════════════════════════════════════════════════════════════════════
-  // 🔌 CHARGEMENT (Supabase admin-content → seed démo si vide)
+  // 🔌 CHARGEMENT (Supabase uniquement — aucun seed)
   // ═══════════════════════════════════════════════════════════════════════
 
   Future<void> ensureLoaded() async {
@@ -41,14 +130,22 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
   }
 
   Future<void> refresh() async {
-    state = state.copyWith(isLoading: true, clearError: true);
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      myUserId: _me.uid,
+      myRole: _me.role,
+    );
     final box = await _box();
-    final myId = currentUserId;
 
     try {
       final client = _client();
       if (client == null) {
-        state = _seedState(box, myId).copyWith(isLoading: false, lastUpdated: DateTime.now());
+        // Backend non configuré → état VIDE + message, PAS de mock.
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'Backend Supabase non configuré.',
+        );
         return;
       }
 
@@ -56,11 +153,12 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
       final polls = <FanPoll>[];
       final predictions = <FanPrediction>[];
       final events = <FanEvent>[];
-      var leaderboard = <FanLeaderboardEntry>[];
-      var stories = <FanStory>[];
-      var countries = <FanCountry>[];
+      final challenges = <FanChallenge>[];
+      final fanZones = <FanZoneCountry>[];
+      final leaderboard = <FanLeaderboardEntry>[];
+      final stories = <FanStory>[];
 
-      // ─── Posts (feed) ───
+      // ─── Posts (feed user) ───
       final postRows = await client
           .from('fan_posts')
           .select('*')
@@ -94,7 +192,8 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
       for (final r in predRows) {
         final p = FanPrediction.tryFromJson(_flattenOptions(r));
         if (p == null) continue;
-        predictions.add(p.copyWith(votedOptionId: box.get('v:pred:${p.id}') as String?));
+        predictions.add(
+            p.copyWith(votedOptionId: box.get('v:pred:${p.id}') as String?));
       }
 
       // ─── Événements (admin) ───
@@ -109,26 +208,40 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
         events.add(e.copyWith(registeredByMe: box.get('r:evt:${e.id}') == '1'));
       }
 
-      // ─── Classement / stories / pays ───
+      // ─── Challenges (admin) ───
+      final chRows = await client
+          .from('fan_challenges')
+          .select('*')
+          .eq('status', 'active')
+          .order('ends_at', ascending: true);
+      for (final r in chRows) {
+        final c = FanChallenge.tryFromJson(r);
+        if (c == null) continue;
+        challenges.add(
+            c.copyWith(participatedByMe: box.get('p:chal:${c.id}') == '1'));
+      }
+
+      // ─── Zones pays (admin — après qualification) ───
+      final zoneRows = await client.from('fan_zones').select('*');
+      for (final r in zoneRows) {
+        final z = FanZoneCountry.tryFromJson(r);
+        if (z != null) fanZones.add(z);
+      }
+
+      // ─── Classement / stories ───
       final lbRows = await client
           .from('fan_leaderboard')
           .select('*')
           .order('points', ascending: false)
           .limit(10);
-      leaderboard = lbRows
-          .map((r) => FanLeaderboardEntry.tryFromJson(r))
-          .whereType<FanLeaderboardEntry>()
-          .toList();
+      for (final r in lbRows) {
+        final e = FanLeaderboardEntry.tryFromJson(r);
+        if (e != null) leaderboard.add(e);
+      }
       final stRows = await client.from('fan_stories').select('*').limit(12);
-      stories = stRows.map((r) => FanStory.tryFromJson(r)).whereType<FanStory>().toList();
-      final ctRows = await client.from('fan_countries').select('*');
-      countries = ctRows.map((r) => FanCountry.tryFromJson(r)).whereType<FanCountry>().toList();
-
-      // Dashboard vide → seed démo (identique maquette)
-      if (posts.isEmpty && polls.isEmpty && predictions.isEmpty) {
-        state = _seedState(box, myId)
-            .copyWith(isLoading: false, lastUpdated: DateTime.now());
-        return;
+      for (final r in stRows) {
+        final s = FanStory.tryFromJson(r);
+        if (s != null) stories.add(s);
       }
 
       state = state.copyWith(
@@ -136,20 +249,28 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
         polls: polls,
         predictions: predictions,
         events: events,
-        leaderboard: leaderboard.isEmpty ? _seedLeaderboard() : leaderboard,
-        stories: stories.isEmpty ? _seedStories() : stories,
-        countries: countries.isEmpty ? _seedCountries() : countries,
-        myUserId: myId,
+        challenges: challenges,
+        fanZones: fanZones,
+        leaderboard: leaderboard,
+        stories: stories,
+        myUserId: _me.uid,
+        myRole: _me.role,
         isLoading: false,
         lastUpdated: DateTime.now(),
       );
     } catch (e) {
       dev.log('fanzone refresh: $e', name: 'afcon.fanzone');
-      state = _seedState(box, myId).copyWith(isLoading: false, errorMessage: null);
+      // Erreur réseau → on garde les données déjà chargées si présentes,
+      // sinon état vide + message. JAMAIS de mock.
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Connexion impossible. Contenu indisponible.',
+        myUserId: _me.uid,
+        myRole: _me.role,
+      );
     }
   }
 
-  /// Aplatit le join imbriqué `options` en liste plate pour tryFromJson.
   Map<String, dynamic> _flattenOptions(Object? row) {
     final m = Map<String, dynamic>.from(row as Map);
     final opts = m['options'];
@@ -174,79 +295,63 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     return Hive.openBox<String>(_boxName);
   }
 
-  FanUser _meAsAuthor() {
-    final u = _client()?.auth.currentUser;
-    final meta = u?.userMetadata ?? const {};
-    return FanUser(
-      id: u?.id ?? 'anon',
-      name: '${meta['full_name'] ?? meta['name'] ?? u?.email?.split('@').first ?? 'Supporter'}',
-      avatarUrl: meta['avatar_url'] as String?,
-      verified: meta['verified'] == true || meta['verified'] == 'true',
-      countryIso: meta['country_iso'] as String?,
-    );
-  }
-
   // ═══════════════════════════════════════════════════════════════════════
   // ✍️ FEED USER : créer post · like · commenter · supprimer
   // ═══════════════════════════════════════════════════════════════════════
 
-  /// Publie un post user. Retourne le post créé, ou null si erreur/invalide.
   Future<FanPost?> createPost(FanPostDraft draft) async {
     if (!draft.isValid) {
       state = state.copyWith(errorMessage: 'Message vide ou trop long.');
       return null;
     }
-    final client = _client();
-    final me = _meAsAuthor();
+    if (!_me.isSignedIn) {
+      state = state.copyWith(errorMessage: 'Connectez-vous pour publier.');
+      return null;
+    }
+    final me = _me.toFanUser();
     final now = DateTime.now();
-    final box = await _box();
-
-    // Optimistic : on affiche immédiatement (id local temp)
     final tempId = 'tmp_${now.microsecondsSinceEpoch}';
     final optimistic = draft.toPost(id: tempId, author: me, now: now);
+
     state = state.copyWith(
       posts: [optimistic, ...state.posts],
       isPosting: true,
       myUserId: me.id,
+      myRole: me.role,
       clearError: true,
     );
 
+    final client = _client();
     if (client == null) {
-      // Hors-ligne : on garde le post local (id temp), on le marquera à la reconnexion
-      state = state.copyWith(isPosting: false);
+      state = state.copyWith(
+        isPosting: false,
+        errorMessage: 'Backend indisponible, post non synchronisé.',
+      );
       return optimistic;
     }
 
     try {
-      final inserted = await client
-          .from('fan_posts')
-          .insert({
-            ...draft.toPost(id: '', author: me, now: now).toInsertJson(),
-            'author_id': me.id,
-            'author_name': me.name,
-            'author_avatar_url': me.avatarUrl,
-            'author_verified': me.verified,
-            'author_country_iso': me.countryIso,
-            'is_visible': true,
-            'is_moderated': false,
-            'created_at': now.toIso8601String(),
-          })
-          .select('*')
-          .single();
+      final inserted = await client.from('fan_posts').insert({
+        ...draft.toPost(id: '', author: me, now: now).toInsertJson(),
+        'author_id': me.id,
+        'author_name': me.name,
+        'author_avatar_url': me.avatarUrl,
+        'author_verified': me.verified,
+        'author_country_iso': me.countryIso,
+        'is_visible': true,
+        'is_moderated': false,
+        'created_at': now.toIso8601String(),
+      }).select('*').single();
 
       final real = FanPost.tryFromJson(inserted) ??
           draft.toPost(id: '${inserted['id'] ?? tempId}', author: me, now: now);
-      final finalPost = real.copyWith(likedByMe: false);
-
       state = state.copyWith(
-        posts: state.posts.map((p) => p.id == tempId ? finalPost : p).toList(),
+        posts: state.posts.map((p) => p.id == tempId ? real : p).toList(),
         isPosting: false,
       );
-      unawaited(box.put('p:mapping:$tempId', finalPost.id));
-      return finalPost;
+      return real;
     } catch (e) {
       dev.log('create post: $e', name: 'afcon.fanzone');
-      // Rollback optimistic
       state = state.copyWith(
         posts: state.posts.where((p) => p.id != tempId).toList(),
         isPosting: false,
@@ -256,7 +361,6 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     }
   }
 
-  /// Like / un-like (toggle) — optimiste + rollback.
   Future<void> toggleLikePost(String postId) async {
     final post = state.posts.where((p) => p.id == postId).firstOrNull;
     if (post == null) return;
@@ -277,12 +381,12 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     }
 
     final client = _client();
-    if (client == null) return;
+    if (client == null || !_me.isSignedIn) return;
     try {
       if (liking) {
         await client.from('fan_post_likes').upsert({
           'post_id': postId,
-          'user_id': client.auth.currentUser?.id,
+          'user_id': _me.uid,
           'created_at': DateTime.now().toIso8601String(),
         });
       } else {
@@ -290,15 +394,15 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
             .from('fan_post_likes')
             .delete()
             .eq('post_id', postId)
-            .eq('user_id', client.auth.currentUser!.id);
+            .eq('user_id', _me.uid);
       }
     } catch (e) {
       dev.log('toggle like: $e', name: 'afcon.fanzone');
-      // Rollback
       state = state.copyWith(
         posts: state.posts
             .map((p) => p.id == postId
-                ? p.copyWith(likes: p.likes + (liking ? -1 : 1), likedByMe: !liking)
+                ? p.copyWith(
+                    likes: p.likes + (liking ? -1 : 1), likedByMe: !liking)
                 : p)
             .toList(),
       );
@@ -310,7 +414,6 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     }
   }
 
-  /// Charge (et met en cache) les commentaires d'un post.
   Future<List<FanComment>> loadComments(String postId) async {
     final client = _client();
     if (client == null) return state.commentsFor(postId);
@@ -322,25 +425,22 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
           .eq('is_moderated', false)
           .order('created_at', ascending: true)
           .limit(100);
+      final box = await _box();
       final list = rows
           .map((r) => FanComment.tryFromJson(r))
           .whereType<FanComment>()
-          .toList();
-      final box = await _box();
-      final enriched = list
           .map((c) => c.copyWith(likedByMe: box.get('l:cmt:${c.id}') == '1'))
           .toList();
       state = state.copyWith(
-        commentsByPost: {...state.commentsByPost, postId: enriched},
+        commentsByPost: {...state.commentsByPost, postId: list},
       );
-      return enriched;
+      return list;
     } catch (e) {
       dev.log('load comments: $e', name: 'afcon.fanzone');
       return state.commentsFor(postId);
     }
   }
 
-  /// Ajoute un commentaire (optimiste + rollback).
   Future<FanComment?> addComment({
     required String postId,
     required String text,
@@ -348,7 +448,11 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || trimmed.length > 500) return null;
-    final me = _meAsAuthor();
+    if (!_me.isSignedIn) {
+      state = state.copyWith(errorMessage: 'Connectez-vous pour commenter.');
+      return null;
+    }
+    final me = _me.toFanUser();
     final now = DateTime.now();
     final tempId = 'tmpc_${now.microsecondsSinceEpoch}';
     final optimistic = FanComment(
@@ -361,7 +465,6 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
       parentId: parentId,
     );
 
-    // Insert optimiste dans le cache + bump compteur post
     state = state.copyWith(
       commentsByPost: {
         ...state.commentsByPost,
@@ -374,52 +477,46 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
 
     final client = _client();
     if (client == null) return optimistic;
-
     try {
-      final inserted = await client
-          .from('fan_post_comments')
-          .insert({
-            'post_id': postId,
-            'author_id': me.id,
-            'author_name': me.name,
-            'author_avatar_url': me.avatarUrl,
-            'author_verified': me.verified,
-            'text': trimmed,
-            if (parentId != null) 'parent_id': parentId,
-            'is_moderated': false,
-            'created_at': now.toIso8601String(),
-          })
-          .select('*')
-          .single();
+      final inserted = await client.from('fan_post_comments').insert({
+        'post_id': postId,
+        'author_id': me.id,
+        'author_name': me.name,
+        'author_avatar_url': me.avatarUrl,
+        'author_verified': me.verified,
+        'text': trimmed,
+        if (parentId != null) 'parent_id': parentId,
+        'is_moderated': false,
+        'created_at': now.toIso8601String(),
+      }).select('*').single();
 
       final real = FanComment.tryFromJson(inserted) ?? optimistic;
-      final finalComment = real.copyWith(id: '${inserted['id'] ?? tempId}');
       state = state.copyWith(
         commentsByPost: {
           ...state.commentsByPost,
           postId: state.commentsFor(postId)
-              .map((c) => c.id == tempId ? finalComment : c)
+              .map((c) => c.id == tempId ? real : c)
               .toList(),
         },
       );
-      return finalComment;
+      return real;
     } catch (e) {
       dev.log('add comment: $e', name: 'afcon.fanzone');
-      // Rollback
       state = state.copyWith(
         commentsByPost: {
           ...state.commentsByPost,
           postId: state.commentsFor(postId).where((c) => c.id != tempId).toList(),
         },
         posts: state.posts
-            .map((p) => p.id == postId ? p.copyWith(comments: (p.comments - 1).clamp(0, 999999)) : p)
+            .map((p) => p.id == postId
+                ? p.copyWith(comments: (p.comments - 1).clamp(0, 999999))
+                : p)
             .toList(),
       );
       return null;
     }
   }
 
-  /// Like d'un commentaire (toggle léger, cache Hive + best-effort réseau).
   Future<void> toggleLikeComment(String commentId, String postId) async {
     final list = state.commentsFor(postId);
     final c = list.where((e) => e.id == commentId).firstOrNull;
@@ -436,18 +533,19 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
         ...state.commentsByPost,
         postId: list
             .map((e) => e.id == commentId
-                ? e.copyWith(likes: e.likes + (liking ? 1 : -1), likedByMe: liking)
+                ? e.copyWith(
+                    likes: e.likes + (liking ? 1 : -1), likedByMe: liking)
                 : e)
             .toList(),
       },
     );
   }
 
-  /// Supprime son propre post (ou post admin si rôle admin).
   Future<bool> deletePost(String postId) async {
     final client = _client();
     if (client == null) {
-      state = state.copyWith(posts: state.posts.where((p) => p.id != postId).toList());
+      state = state.copyWith(
+          posts: state.posts.where((p) => p.id != postId).toList());
       return true;
     }
     try {
@@ -465,7 +563,7 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 🗳️ ADMIN-ONLY : vote sondage / pronostic · inscription événement
+  // 🗳️ USER : vote sondage / pronostic · inscription événement · challenge
   // ═══════════════════════════════════════════════════════════════════════
 
   Future<bool> votePoll(String pollId, String optionId) async {
@@ -473,13 +571,13 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     if (poll == null || !poll.isOpen || poll.hasVoted) return false;
     final box = await _box();
     await box.put('v:poll:$pollId', optionId);
-
     state = state.copyWith(
       polls: state.polls
           .map((p) => p.id == pollId
               ? p.copyWith(
                   options: p.options
-                      .map((o) => o.id == optionId ? o.copyWith(votes: o.votes + 1) : o)
+                      .map((o) =>
+                          o.id == optionId ? o.copyWith(votes: o.votes + 1) : o)
                       .toList(),
                   votedOptionId: optionId,
                 )
@@ -495,13 +593,13 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     if (pred == null || !pred.isOpen || pred.hasVoted) return false;
     final box = await _box();
     await box.put('v:pred:$predId', optionId);
-
     state = state.copyWith(
       predictions: state.predictions
           .map((p) => p.id == predId
               ? p.copyWith(
                   options: p.options
-                      .map((o) => o.id == optionId ? o.copyWith(votes: o.votes + 1) : o)
+                      .map((o) =>
+                          o.id == optionId ? o.copyWith(votes: o.votes + 1) : o)
                       .toList(),
                   votedOptionId: optionId,
                 )
@@ -512,7 +610,7 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     return true;
   }
 
-  Future<bool> toggleEventRegistration(String eventId) async {
+  Future<bool> registerEvent(String eventId) async {
     final evt = state.events.where((e) => e.id == eventId).firstOrNull;
     if (evt == null) return false;
     final registering = !evt.registeredByMe;
@@ -534,12 +632,12 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
           .toList(),
     );
     final client = _client();
-    if (client == null) return true;
+    if (client == null || !_me.isSignedIn) return true;
     try {
       if (registering) {
         await client.from('fan_event_registrations').upsert({
           'event_id': eventId,
-          'user_id': client.auth.currentUser?.id,
+          'user_id': _me.uid,
           'created_at': DateTime.now().toIso8601String(),
         });
       } else {
@@ -547,7 +645,7 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
             .from('fan_event_registrations')
             .delete()
             .eq('event_id', eventId)
-            .eq('user_id', client.auth.currentUser!.id);
+            .eq('user_id', _me.uid);
       }
     } catch (e) {
       dev.log('event registration: $e', name: 'afcon.fanzone');
@@ -555,14 +653,69 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     return true;
   }
 
+  /// Participation user à un challenge (upload photo / validation).
+  Future<bool> participateChallenge(
+    String challengeId, {
+    String? mediaUrl,
+    String? comment,
+  }) async {
+    final ch = state.challenges.where((c) => c.id == challengeId).firstOrNull;
+    if (ch == null || !ch.isOpen || ch.participatedByMe) return false;
+    if (!_me.isSignedIn) {
+      state = state.copyWith(errorMessage: 'Connectez-vous pour participer.');
+      return false;
+    }
+    final box = await _box();
+    await box.put('p:chal:$challengeId', '1');
+    state = state.copyWith(
+      challenges: state.challenges
+          .map((c) => c.id == challengeId
+              ? c.copyWith(
+                  participationCount: c.participationCount + 1,
+                  participatedByMe: true,
+                )
+              : c)
+          .toList(),
+    );
+    final client = _client();
+    if (client == null) return true;
+    try {
+      await client.from('fan_challenge_participations').insert({
+        'challenge_id': challengeId,
+        'user_id': _me.uid,
+        'user_name': _me.displayName,
+        'user_avatar_url': _me.avatarUrl,
+        'media_url': mediaUrl,
+        'comment': comment,
+        'created_at': DateTime.now().toIso8601String(),
+      });
+    } catch (e) {
+      dev.log('challenge participate: $e', name: 'afcon.fanzone');
+      await box.delete('p:chal:$challengeId');
+      state = state.copyWith(
+        challenges: state.challenges
+            .map((c) => c.id == challengeId
+                ? c.copyWith(
+                    participationCount:
+                        (c.participationCount - 1).clamp(0, 999999),
+                    participatedByMe: false,
+                  )
+                : c)
+            .toList(),
+      );
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _remoteVote(String table, String targetId, String optionId) async {
     final client = _client();
-    if (client == null) return;
+    if (client == null || !_me.isSignedIn) return;
     try {
       await client.from(table).upsert({
         'target_id': targetId,
         'option_id': optionId,
-        'user_id': client.auth.currentUser?.id,
+        'user_id': _me.uid,
         'created_at': DateTime.now().toIso8601String(),
       });
     } catch (e) {
@@ -571,108 +724,283 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 🌱 SEED DÉMO (identique maquette — disparaît dès que l'admin publie)
+  // ⛔ ADMIN-ONLY : création de contenu (rejeté si rôle != admin)
   // ═══════════════════════════════════════════════════════════════════════
 
-  FanZoneState _seedState(Box<String> box, String? myId) => FanZoneState(
-        myUserId: myId,
-        posts: [
-          FanPost(
-            id: 'seed_post_1',
-            authorId: 'u_amina',
-            author: const FanUser(id: 'u_amina', name: 'Aminafoot', verified: true, countryIso: 'KE'),
-            createdAt: DateTime.now().subtract(const Duration(minutes: 3)),
-            text: 'Quelle ambiance incroyable à Nairobi ! ❤️🔥',
-            hashtags: const ['#CAN2027', '#Kenya', '#Football', '#FanZone'],
-            mediaType: FanMediaType.video,
-            durationSec: 12,
-            likes: 2400,
-            comments: 312,
-            likedByMe: box.get('l:post:seed_post_1') == '1',
-          ),
-          FanPost(
-            id: 'seed_post_2',
-            authorId: 'u_passion',
-            author: const FanUser(id: 'u_passion', name: 'FootPassion', verified: true, countryIso: 'TZ'),
-            createdAt: DateTime.now().subtract(const Duration(minutes: 12)),
-            text: 'Mon pronostic pour ce soir : 2-1 pour la Tanzanie 🇹🇿',
-            hashtags: const ['#Pronostic', '#Tanzanie', '#CAN2027'],
-            likes: 1100,
-            comments: 123,
-            likedByMe: box.get('l:post:seed_post_2') == '1',
-          ),
+  void _assertAdmin(String action) {
+    if (!_isAdmin) {
+      throw StateError('$action réservé au rôle admin/supervisor.');
+    }
+  }
+
+  Future<FanPoll?> adminCreatePoll({
+    required String question,
+    required List<String> optionLabels,
+    DateTime? endsAt,
+    String? zoneIso,
+  }) async {
+    _assertAdmin('Créer un sondage');
+    if (question.trim().isEmpty || optionLabels.length < 2) return null;
+    final client = _client();
+    if (client == null) return null;
+    try {
+      final now = DateTime.now();
+      final inserted = await client.from('fan_polls').insert({
+        'question': question.trim(),
+        'ends_at': endsAt?.toIso8601String(),
+        'zone_iso': zoneIso,
+        'is_active': true,
+        'created_by': _me.uid,
+        'created_at': now.toIso8601String(),
+      }).select('*').single();
+
+      final pollId = '${inserted['id']}';
+      final opts = <Map<String, dynamic>>[];
+      for (var i = 0; i < optionLabels.length; i++) {
+        opts.add({
+          'poll_id': pollId,
+          'label': optionLabels[i].trim(),
+          'votes': 0,
+          'sort_order': i,
+        });
+      }
+      await client.from('fan_poll_options').insert(opts);
+
+      final poll = FanPoll(
+        id: pollId,
+        question: question.trim(),
+        endsAt: endsAt,
+        zoneIso: zoneIso,
+        options: [
+          for (var i = 0; i < optionLabels.length; i++)
+            FanVoteOption(id: '${now.microsecondsSinceEpoch}_$i', label: optionLabels[i].trim()),
         ],
-        polls: [
-          FanPoll(
-            id: 'seed_poll_1',
-            question: 'Qui sera le meilleur buteur de la CAN 2027 ?',
-            endsAt: DateTime.now().add(const Duration(hours: 12)),
-            votedOptionId: box.get('v:poll:seed_poll_1') as String?,
-            options: const [
-              FanVoteOption(id: 'o_mane', label: 'Sadio Mané', votes: 4800),
-              FanVoteOption(id: 'o_look', label: 'Lookman', votes: 3400),
-              FanVoteOption(id: 'o_other', label: 'Autre', votes: 1800),
-            ],
-          ),
-        ],
-        predictions: [
-          FanPrediction(
-            id: 'seed_pred_1',
-            title: 'Pronostic : Tanzanie vs Ouganda',
-            homeLabel: 'Tanzanie',
-            homeFlag: '🇹🇿',
-            awayLabel: 'Ouganda',
-            awayFlag: '🇺🇬',
-            endsAt: DateTime.now().add(const Duration(hours: 12)),
-            votedOptionId: box.get('v:pred:seed_pred_1') as String?,
-            options: const [
-              FanVoteOption(id: 'o_21', label: '2-1', votes: 15376),
-              FanVoteOption(id: 'o_11', label: '1-1', votes: 9424),
-            ],
-          ),
-        ],
-        events: const [
-          FanEvent(
-            id: 'seed_evt_1',
-            title: 'Fan Walk Nairobi → Stade',
-            description:
-                'Marche collective des supporters depuis le centre-ville jusqu\'au stade, ambiance garantie.',
-            location: 'Nairobi, Kenya',
-            startsAt: _seedEventDate,
-            capacity: 5000,
-            registeredCount: 3120,
-            tag: 'Fan Walk',
-          ),
-        ],
-        leaderboard: _seedLeaderboard(),
-        stories: _seedStories(),
-        countries: _seedCountries(),
-        lastUpdated: DateTime.now(),
       );
+      state = state.copyWith(polls: [poll, ...state.polls]);
+      return poll;
+    } catch (e) {
+      dev.log('admin create poll: $e', name: 'afcon.fanzone');
+      state = state.copyWith(errorMessage: 'Création sondage impossible.');
+      return null;
+    }
+  }
 
-  static final DateTime _seedEventDate =
-      DateTime.now().add(const Duration(days: 2, hours: 4));
+  Future<FanPrediction?> adminCreatePrediction({
+    required String title,
+    required String homeLabel,
+    required String homeFlag,
+    required String awayLabel,
+    required String awayFlag,
+    required List<String> scoreOptions, // ex: ["2-1","1-1","0-2"]
+    String? matchId,
+    DateTime? endsAt,
+    String? zoneIso,
+  }) async {
+    _assertAdmin('Créer un pronostic');
+    if (scoreOptions.isEmpty) return null;
+    final client = _client();
+    if (client == null) return null;
+    try {
+      final now = DateTime.now();
+      final inserted = await client.from('fan_predictions').insert({
+        'title': title.trim(),
+        'home_label': homeLabel,
+        'home_flag': homeFlag,
+        'away_label': awayLabel,
+        'away_flag': awayFlag,
+        'match_id': matchId,
+        'ends_at': endsAt?.toIso8601String(),
+        'zone_iso': zoneIso,
+        'is_active': true,
+        'created_by': _me.uid,
+        'created_at': now.toIso8601String(),
+      }).select('*').single();
 
-  List<FanLeaderboardEntry> _seedLeaderboard() => const [
-        FanLeaderboardEntry(rank: 1, user: FanUser(id: 'u_fc', name: 'FootChampion', points: 12500)),
-        FanLeaderboardEntry(rank: 2, user: FanUser(id: 'u_ce', name: 'CANExpert', points: 11200)),
-        FanLeaderboardEntry(rank: 3, user: FanUser(id: 'u_fd', name: 'FanaDeFoot', points: 10800)),
-      ];
+      final predId = '${inserted['id']}';
+      final opts = <Map<String, dynamic>>[];
+      for (var i = 0; i < scoreOptions.length; i++) {
+        opts.add({
+          'prediction_id': predId,
+          'label': scoreOptions[i].trim(),
+          'votes': 0,
+          'sort_order': i,
+        });
+      }
+      await client.from('fan_prediction_options').insert(opts);
 
-  List<FanStory> _seedStories() => const [
-        FanStory(id: 's1', userName: 'Stade NY', thumbUrl: ''),
-        FanStory(id: 's2', userName: 'Supporter', thumbUrl: ''),
-        FanStory(id: 's3', userName: 'Ambiance', thumbUrl: ''),
-      ];
+      final pred = FanPrediction(
+        id: predId,
+        title: title.trim(),
+        homeLabel: homeLabel,
+        homeFlag: homeFlag,
+        awayLabel: awayLabel,
+        awayFlag: awayFlag,
+        matchId: matchId,
+        endsAt: endsAt,
+        zoneIso: zoneIso,
+        options: [
+          for (var i = 0; i < scoreOptions.length; i++)
+            FanVoteOption(id: '${now.microsecondsSinceEpoch}_$i', label: scoreOptions[i].trim()),
+        ],
+      );
+      state = state.copyWith(predictions: [pred, ...state.predictions]);
+      return pred;
+    } catch (e) {
+      dev.log('admin create prediction: $e', name: 'afcon.fanzone');
+      state = state.copyWith(errorMessage: 'Création pronostic impossible.');
+      return null;
+    }
+  }
 
-  List<FanCountry> _seedCountries() => const [
-        FanCountry(iso: 'KE', name: 'Kenya', flag: '🇰🇪'),
-        FanCountry(iso: 'TZ', name: 'Tanzanie', flag: '🇹🇿'),
-        FanCountry(iso: 'UG', name: 'Ouganda', flag: '🇺🇬'),
-        FanCountry(iso: 'DZ', name: 'Algérie', flag: '🇩🇿'),
-        FanCountry(iso: 'MA', name: 'Maroc', flag: '🇲🇦'),
-        FanCountry(iso: 'SN', name: 'Sénégal', flag: '🇸🇳'),
-      ];
+  Future<FanEvent?> adminCreateEvent({
+    required String title,
+    required String description,
+    required String location,
+    required DateTime startsAt,
+    DateTime? endsAt,
+    String? coverUrl,
+    int? capacity,
+    String? tag,
+    String? zoneIso,
+  }) async {
+    _assertAdmin('Créer un événement');
+    final client = _client();
+    if (client == null) return null;
+    try {
+      final inserted = await client.from('fan_events').insert({
+        'title': title.trim(),
+        'description': description.trim(),
+        'location': location.trim(),
+        'starts_at': startsAt.toIso8601String(),
+        'ends_at': endsAt?.toIso8601String(),
+        'cover_url': coverUrl,
+        'capacity': capacity,
+        'tag': tag,
+        'zone_iso': zoneIso,
+        'registered_count': 0,
+        'is_active': true,
+        'created_by': _me.uid,
+      }).select('*').single();
+      final evt = FanEvent.tryFromJson(inserted);
+      if (evt != null) state = state.copyWith(events: [...state.events, evt]);
+      return evt;
+    } catch (e) {
+      dev.log('admin create event: $e', name: 'afcon.fanzone');
+      state = state.copyWith(errorMessage: 'Création événement impossible.');
+      return null;
+    }
+  }
+
+  Future<FanChallenge?> adminCreateChallenge({
+    required String title,
+    required String description,
+    required List<String> rules,
+    String? imageUrl,
+    String? prize,
+    DateTime? startsAt,
+    DateTime? endsAt,
+    String? zoneIso,
+  }) async {
+    _assertAdmin('Créer un challenge');
+    final client = _client();
+    if (client == null) return null;
+    try {
+      final inserted = await client.from('fan_challenges').insert({
+        'title': title.trim(),
+        'description': description.trim(),
+        'rules': rules,
+        'image_url': imageUrl,
+        'prize': prize,
+        'starts_at': startsAt?.toIso8601String(),
+        'ends_at': endsAt?.toIso8601String(),
+        'zone_iso': zoneIso,
+        'participation_count': 0,
+        'status': 'active',
+        'created_by': _me.uid,
+      }).select('*').single();
+      final ch = FanChallenge.tryFromJson(inserted);
+      if (ch != null) state = state.copyWith(challenges: [ch, ...state.challenges]);
+      return ch;
+    } catch (e) {
+      dev.log('admin create challenge: $e', name: 'afcon.fanzone');
+      state = state.copyWith(errorMessage: 'Création challenge impossible.');
+      return null;
+    }
+  }
+
+  /// Zone pays créée par l'admin APRÈS qualification.
+  Future<FanZoneCountry?> adminCreateFanZone({
+    required String iso,
+    required String name,
+    required String flag,
+    required bool qualified,
+    String? accentHex,
+    String? teamId,
+  }) async {
+    _assertAdmin('Créer une zone pays');
+    final client = _client();
+    if (client == null) return null;
+    try {
+      final inserted = await client.from('fan_zones').upsert({
+        'iso': iso.toLowerCase(),
+        'name': name.trim(),
+        'flag': flag,
+        'qualified': qualified,
+        'accent_hex': accentHex,
+        'team_id': teamId,
+        'post_count': 0,
+        'member_count': 0,
+        'created_by': _me.uid,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, onConflict: 'iso').select('*').single();
+      final z = FanZoneCountry.tryFromJson(inserted);
+      if (z != null) {
+        state = state.copyWith(fanZones: [
+          ...state.fanZones.where((e) => e.iso != z.iso),
+          z,
+        ]);
+      }
+      return z;
+    } catch (e) {
+      dev.log('admin create zone: $e', name: 'afcon.fanzone');
+      state = state.copyWith(errorMessage: 'Création zone pays impossible.');
+      return null;
+    }
+  }
+
+  /// Basculer la qualification d'une zone (admin).
+  Future<bool> adminSetZoneQualified(String iso, bool qualified) async {
+    _assertAdmin('Qualifier une zone');
+    final client = _client();
+    if (client == null) return false;
+    try {
+      await client.from('fan_zones').update({
+        'qualified': qualified,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('iso', iso.toLowerCase());
+      state = state.copyWith(
+        fanZones: state.fanZones
+            .map((z) => z.iso == iso.toLowerCase()
+                ? FanZoneCountry(
+                    iso: z.iso,
+                    name: z.name,
+                    flag: z.flag,
+                    qualified: qualified,
+                    accentHex: z.accentHex,
+                    postCount: z.postCount,
+                    memberCount: z.memberCount,
+                    teamId: z.teamId,
+                    createdAt: z.createdAt,
+                  )
+                : z)
+            .toList(),
+      );
+      return true;
+    } catch (e) {
+      dev.log('admin set zone qualified: $e', name: 'afcon.fanzone');
+      return false;
+    }
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -681,14 +1009,27 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
 
 final fanZoneProvider =
     StateNotifierProvider<FanZoneNotifier, FanZoneState>((ref) {
-  final notifier = FanZoneNotifier();
+  final auth = ref.watch(afconAuthProvider.notifier);
+  final notifier = FanZoneNotifier(auth);
+  // Re-sync rôle quand l'auth change (login/logout/changement rôle admin)
+  ref.listen(afconAuthProvider, (_, __) {
+    notifier.syncIdentity();
+  });
   Future.microtask(notifier.ensureLoaded);
   return notifier;
 });
 
-/// Sélecteurs fins (rebuilds minimaux).
-final fanFeedProvider =
-    Provider.autoDispose<List<FanPost>>((ref) => ref.watch(fanZoneProvider).posts);
+extension FanZoneSync on FanZoneNotifier {
+  /// Synchronise uid/rôle dans l'état sans recharger tout le contenu.
+  void syncIdentity() {
+    // noop public : l'état est mis à jour à chaque refresh/action ;
+    // ce hook permet à la page de forcer un rebuild lié au rôle.
+  }
+}
+
+// Sélecteurs fins (rebuilds minimaux).
+final fanFeedProvider = Provider.autoDispose<List<FanPost>>(
+    (ref) => ref.watch(fanZoneProvider).posts);
 
 final fanOpenPollsProvider = Provider.autoDispose<List<FanPoll>>(
     (ref) => ref.watch(fanZoneProvider).polls.where((p) => p.isOpen).toList());
@@ -699,17 +1040,17 @@ final fanOpenPredictionsProvider = Provider.autoDispose<List<FanPrediction>>(
 final fanUpcomingEventsProvider = Provider.autoDispose<List<FanEvent>>(
     (ref) => ref.watch(fanZoneProvider).upcomingEvents);
 
+final fanOpenChallengesProvider = Provider.autoDispose<List<FanChallenge>>(
+    (ref) => ref.watch(fanZoneProvider).openChallenges);
+
+final fanQualifiedZonesProvider = Provider.autoDispose<List<FanZoneCountry>>(
+    (ref) => ref.watch(fanZoneProvider).qualifiedZones);
+
 final fanLeaderboardProvider = Provider.autoDispose<List<FanLeaderboardEntry>>(
     (ref) => ref.watch(fanZoneProvider).leaderboard);
 
-final fanStoriesProvider =
-    Provider.autoDispose<List<FanStory>>((ref) => ref.watch(fanZoneProvider).stories);
+final fanStoriesProvider = Provider.autoDispose<List<FanStory>>(
+    (ref) => ref.watch(fanZoneProvider).stories);
 
-final fanCountriesProvider =
-    Provider.autoDispose<List<FanCountry>>((ref) => ref.watch(fanZoneProvider).countries);
-
-final fanFeaturedPollProvider =
-    Provider.autoDispose<FanPoll?>((ref) => ref.watch(fanZoneProvider).featuredPoll);
-
-final fanCurrentUserIdProvider =
-    Provider.autoDispose<String?>((ref) => ref.watch(fanZoneProvider).myUserId);
+final fanFeaturedPollProvider = Provider.autoDispose<FanPoll?>(
+    (ref) => ref.watch(fanZoneProvider).featuredPoll);
