@@ -69,7 +69,7 @@ class _GroupStandingsPageState extends ConsumerState<GroupStandingsPage>
     final teams = state.groupStandings(widget.letter);
     final groupMatches = _getGroupMatches(state);
     final colorIndex = GroupLetter.values.indexOf(widget.letter);
-    final groupColor = AfconTheme.groupColors[colorIndex % AfconTheme.groupColors.length];
+    final groupColor = AfconGroupColors.ordered[colorIndex % AfconGroupColors.ordered.length];
 
     return Scaffold(
       backgroundColor: _kDark,
