@@ -337,7 +337,7 @@ import 'package:thix_id/presentation/thix_portfolio/pages/my_businesses_page.dar
 import 'package:thix_id/presentation/thix_portfolio/pages/business_public_page.dart';
 import 'package:thix_id/presentation/thix_portfolio/pages/business_studio_page.dart';
 import 'package:thix_id/presentation/thix_portfolio/pages/theme_studio_page.dart';
-
+import 'package:thix_id/presentation/afcon/core/afcon_routes.dart';
 import 'presentation/thix_incubator/incubator_router.dart';
 // ============================================================================
 // NO TRANSITION PAGE
@@ -575,6 +575,7 @@ class AppRouter {
         loc.startsWith('/thix-event') ||
         loc.startsWith('/thix-retrouve') ||
         loc.startsWith('/thix-weeding') ||
+        loc.startsWith('/afcon') || 
         loc.startsWith('/thix-reservation/delivery');
 
     final logged = auth.isAuthenticated;
@@ -1062,6 +1063,7 @@ GoRoute(
   builder: (_, s) => ThemeStudioPage(businessId: s.pathParameters['id']!),
 ),
         ...educationRoutes,
+        ...AfconRouter.routes,
         ...instructorRoutes,
         ...ThixMoneyRouter.routes,
         ...ThixWeedingRoutes.routes,
