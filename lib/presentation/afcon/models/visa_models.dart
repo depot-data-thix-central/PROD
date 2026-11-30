@@ -27,15 +27,19 @@ enum VisaType {
 }
 
 enum DestinationCountry {
-  kenya('KE', 'Kenya', '🇰🇪', 'Nairobi'),
-  tanzania('TZ', 'Tanzanie', '🇹🇿', 'Dodoma'),
-  uganda('UG', 'Ouganda', '🇺🇬', 'Kampala');
+  kenya('KE', 'Kenya', '🇰🇪', 'Nairobi', 'https://www.etakenya.go.ke'),
+  tanzania('TZ', 'Tanzanie', '🇹🇿', 'Dodoma', 'https://visa.immigration.go.tz'),
+  uganda('UG', 'Ouganda', '🇺🇬', 'Kampala', 'https://visas.immigration.go.ug');
 
-  const DestinationCountry(this.iso2, this.label, this.flag, this.capital);
+  const DestinationCountry(
+    this.iso2, this.label, this.flag, this.capital, this.officialUrl,
+  );
+
   final String iso2;
   final String label;
   final String flag;
   final String capital;
+  final String officialUrl; // ← AJOUT
 }
 
 class VisaResult {
