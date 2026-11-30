@@ -7,7 +7,6 @@
 // ─ Likes / bookmarks / lecture / commentaires persistés en Hive
 // ─ Optimistic updates avec rollback silencieux
 // ─ Offline-first : cache stale affiché si l'API échoue
-// ─ Zéro donnée simulée : le state reste vide tant que l'API ne répond pas
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -56,7 +55,9 @@ enum AfconNewsCategory {
       case AfconNewsCategory.official:
         return const <String>['official', 'caf', 'officiel'];
       case AfconNewsCategory.hosts:
-        return const <String>['host', 'stade', 'stadium', 'kenya', 'uganda', 'tanzania'];
+        return const <String>[
+          'host', 'stade', 'stadium', 'kenya', 'uganda', 'tanzania'
+        ];
     }
   }
 }
@@ -142,10 +143,11 @@ class AfconNewsComment {
   }
 
   String get initials {
-    final parts = authorName.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts = authorName.trim().split(RegExp(r'\s+')).toList();
     if (parts.isEmpty) return 'S';
     if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
-    return (parts.first.substring(0, 1) + parts.last.substring(0, 1)).toUpperCase();
+    return (parts.first.substring(0, 1) + parts.last.substring(0, 1))
+        .toUpperCase();
   }
 }
 
@@ -236,7 +238,7 @@ class AfconNewsState {
             : lastUpdated as DateTime?,
       );
 
-  // ─── Accès ───
+  // ─── Accès direct ───
 
   AfconNews? byId(String id) {
     for (final a in articles) {
@@ -356,7 +358,6 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
   int _token = 0;
   bool _initialized = false;
 
-  // Fallback mémoire si Hive indisponible.
   final Map<String, String> _mem = <String, String>{};
 
   @override
@@ -398,7 +399,7 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
     );
   }
 
-  // ─── Préférences : lecture / écriture ───
+  // ─── Préférences ───
 
   String? _read(String key) {
     try {
@@ -648,7 +649,6 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
     );
   }
 
-  /// Retourne un message d'erreur ou null si succès.
   Future<String?> postComment(String id, String rawBody) async {
     final body = AfconSanitizer.sanitizeText(rawBody).trim();
     if (body.length < 3) return 'Votre commentaire est trop court.';
