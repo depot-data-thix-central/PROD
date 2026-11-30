@@ -1,21 +1,16 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// 📁 ROUTE : lib/presentation/afcon/widgets/month_calendar_widget.dart
-// ═══════════════════════════════════════════════════════════════════════════
-// 🗓️ VUE MOIS CAN 2027 — table_calendar (déjà dans le pubspec)
-// ─ Pastilles par statut : 🔴 live / 🟡 à venir / 🟢 terminé + compteur du jour
-// ─ Groupement par jour EAT (journée stade) ou local selon les préférences
-// ─ Cellules traitées comme dates pures (UTC neutre) → immunisé DST/fuseaux
-// ─ Header custom (pas de locale table_calendar → zéro dépendance symbols)
-// ─ Légende intégrée, thème AfconMatchTheme, aucune logique métier
+// 📁 lib/presentation/afcon/widgets/month_calendar_widget.dart
+// 🗓️ VUE MOIS — CHARTE CLAIRE PRO (maquettes thix Hub)
+// ─ Carte blanche, titre navy, chevrons bleu roi, sélection roi,
+//   pastilles sémantiques (live rouge / à venir roi / terminé vert)
 // ═══════════════════════════════════════════════════════════════════════════
 
-      // 🗓️ VUE MOIS CAN 2027 — table_calendar 3.2 (pastilles + compteurs).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart';
 
-import '../core/afcon_match_theme.dart';
+import '../core/afcon_light_theme.dart';
 import '../models/afcon_models.dart';
 import '../services/afcon_timezone_service.dart';
 
@@ -39,7 +34,6 @@ class AfconMonthCalendar extends ConsumerWidget {
   final void Function(DateTime selected, DateTime focused) onDaySelected;
   final ValueChanged<DateTime>? onPageChanged;
 
-  /// Cellules = dates pures (minuit UTC) : comparaison y/m/d sans fuseau.
   static DateTime _cellKey(DateTime d) => DateTime.utc(d.year, d.month, d.day);
 
   @override
@@ -55,7 +49,7 @@ class AfconMonthCalendar extends ConsumerWidget {
     }
 
     return Container(
-      decoration: AfconMatchTheme.card(),
+      decoration: AfconLight.cardDecoration(),
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
       child: Column(
         children: [
@@ -72,46 +66,46 @@ class AfconMonthCalendar extends ConsumerWidget {
             onDaySelected: onDaySelected,
             onPageChanged: onPageChanged,
             eventLoader: (d) => byDay[_cellKey(d)] ?? const [],
-            // ✅ FIX CI : le formateur de titre vit dans HeaderStyle (3.2).
             headerStyle: HeaderStyle(
               titleCentered: true,
               formatButtonVisible: false,
-              titleTextStyle: AfconMatchTheme.sectionTitle,
+              titleTextStyle: AfconLight.sectionTitle,
               titleTextFormatter: (date, locale) => _monthTitle(date),
               headerPadding: const EdgeInsets.symmetric(vertical: 12),
-              leftChevronIcon: const Icon(Icons.chevron_left,
-                  color: AfconMatchTheme.primaryGold),
-              rightChevronIcon: const Icon(Icons.chevron_right,
-                  color: AfconMatchTheme.primaryGold),
+              leftChevronIcon:
+                  const Icon(Icons.chevron_left, color: AfconLight.royal),
+              rightChevronIcon:
+                  const Icon(Icons.chevron_right, color: AfconLight.royal),
             ),
             daysOfWeekStyle: DaysOfWeekStyle(
-              weekdayStyle: AfconMatchTheme.caption,
-              weekendStyle: AfconMatchTheme.caption,
+              weekdayStyle:
+                  AfconLight.caption.copyWith(color: AfconLight.muted),
+              weekendStyle:
+                  AfconLight.caption.copyWith(color: AfconLight.muted),
               dowTextFormatter: (date, _) => _dow(date),
             ),
             calendarStyle: CalendarStyle(
               cellMargin: const EdgeInsets.all(3),
-              defaultTextStyle: AfconMatchTheme.cardTitle,
-              weekendTextStyle: AfconMatchTheme.cardTitle,
+              defaultTextStyle: AfconLight.cardTitle,
+              weekendTextStyle: AfconLight.cardTitle,
               outsideTextStyle:
-                  AfconMatchTheme.cardTitle.copyWith(color: Colors.white24),
+                  AfconLight.cardTitle.copyWith(color: AfconLight.faint),
               disabledTextStyle:
-                  AfconMatchTheme.cardTitle.copyWith(color: Colors.white24),
-              todayTextStyle: AfconMatchTheme.cardTitle.copyWith(
-                color: AfconMatchTheme.primaryGold,
+                  AfconLight.cardTitle.copyWith(color: AfconLight.faint),
+              todayTextStyle: AfconLight.cardTitle.copyWith(
+                color: AfconLight.royal,
                 fontWeight: FontWeight.bold,
               ),
-              selectedTextStyle: AfconMatchTheme.cardTitle.copyWith(
-                color: AfconMatchTheme.midnightBlack,
+              selectedTextStyle: AfconLight.cardTitle.copyWith(
+                color: Colors.white,
                 fontWeight: FontWeight.bold,
               ),
               todayDecoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                    color: AfconMatchTheme.primaryGold.withOpacity(0.6)),
+                border: Border.all(color: AfconLight.royal.withOpacity(0.5)),
               ),
               selectedDecoration: const BoxDecoration(
-                color: AfconMatchTheme.primaryGold,
+                color: AfconLight.royal,
                 shape: BoxShape.circle,
               ),
               markersMaxCount: 1,
@@ -161,9 +155,9 @@ class _DayMarkers extends StatelessWidget {
     final hasFinished = events.any((m) => m.status.isCompleted);
 
     final dots = <Color>[
-      if (hasLive) AfconMatchTheme.liveRed,
-      if (hasUpcoming) AfconMatchTheme.primaryGold,
-      if (hasFinished) AfconMatchTheme.greenLight,
+      if (hasLive) AfconLight.liveRed,
+      if (hasUpcoming) AfconLight.royal,
+      if (hasFinished) AfconLight.success,
     ];
 
     return Padding(
@@ -173,19 +167,15 @@ class _DayMarkers extends StatelessWidget {
         children: [
           for (final color in dots) ...[
             Container(
-              width: hasLive && color == AfconMatchTheme.liveRed ? 6 : 5,
-              height: hasLive && color == AfconMatchTheme.liveRed ? 6 : 5,
+              width: 5,
+              height: 5,
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
             const SizedBox(width: 2),
           ],
-          Text(
-            '${events.length}',
-            style: AfconMatchTheme.badge.copyWith(
-              fontSize: 8,
-              color: AfconMatchTheme.textFaint,
-            ),
-          ),
+          Text('${events.length}',
+              style: AfconLight.badge
+                  .copyWith(fontSize: 8, color: AfconLight.faint)),
         ],
       ),
     );
@@ -206,18 +196,19 @@ class _Legend extends StatelessWidget {
                 decoration:
                     BoxDecoration(color: color, shape: BoxShape.circle)),
             const SizedBox(width: 4),
-            Text(label, style: AfconMatchTheme.caption),
+            Text(label,
+                style: AfconLight.caption.copyWith(color: AfconLight.muted)),
           ],
         );
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        item(AfconMatchTheme.liveRed, 'Live'),
+        item(AfconLight.liveRed, 'Live'),
         const SizedBox(width: 14),
-        item(AfconMatchTheme.primaryGold, 'À venir'),
+        item(AfconLight.royal, 'À venir'),
         const SizedBox(width: 14),
-        item(AfconMatchTheme.greenLight, 'Terminé'),
+        item(AfconLight.success, 'Terminé'),
       ],
     );
   }
