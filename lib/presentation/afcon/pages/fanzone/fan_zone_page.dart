@@ -538,17 +538,19 @@ const Map<String, Map<String, String>> _kFStrings = {
 // ═══════════════════════════════════════════════════════════════════════════
 
 class FanZonePage extends ConsumerStatefulWidget {
-  const FanZonePage({super.key});
+  const FanZonePage({super.key, this.initialTab = 0});
+  final int initialTab; // 0 Accueil · 1 Par Pays · 2 Pronostics · 3 Votes · 4 Événements
   @override
   ConsumerState<FanZonePage> createState() => _FanZonePageState();
 }
 
 class _FanZonePageState extends ConsumerState<FanZonePage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 5, vsync: this);
-  final ScrollController _scroll = ScrollController();
-  final TextEditingController _composer = TextEditingController();
-
+  late final TabController _tabs = TabController(
+    length: 5,
+    vsync: this,
+    initialIndex: widget.initialTab < 0 ? 0 : (widget.initialTab > 4 ? 4 : widget.initialTab),
+  );
   @override
   void initState() {
     super.initState();
