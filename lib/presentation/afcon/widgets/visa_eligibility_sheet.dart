@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/visa_eligibility.dart';
 import '../services/visa_eligibility_service.dart';
-
+import 'package:supabase_flutter/supabase_flutter.dart';
 const _kGreen = Color(0xFF006B3F);
 const _kYellow = Color(0xFFFFD500);
 const _kRed = Color(0xFFE5322D);
@@ -27,7 +27,7 @@ class VisaEligibilitySheet extends StatefulWidget {
 }
 
 class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
-  final _svc = VisaEligibilityService();
+  final _svc = VisaEligibilityService(supabase: Supabase.instance.client);
 
   // Form
   String _nationality = 'France';
