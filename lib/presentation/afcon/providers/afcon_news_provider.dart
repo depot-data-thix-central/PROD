@@ -1,551 +1,765 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 ROUTE : lib/presentation/afcon/providers/afcon_news_provider.dart
 // ═══════════════════════════════════════════════════════════════════════════
-// 📰 PROVIDER NEWS CAN 2027 - Riverpod AsyncNotifier
-// ─ Pagination infinie (20 articles/page)
-// ─ Cache intelligent avec TTL (Breaking: 1min, Normal: 5min)
-// ─ Catégories : Flash, Tactique, Interviews, Insolite, Officiel
-// ─ Likes, vues, favoris (optimistic updates)
-// ─ Sécurité : Sanitization XSS, rate limiting, auth required
+// 📰 NEWS CAN 2027 — Riverpod SANS codegen, sans freezed, sans seed
+// ─ AfconNewsState immuable manuelle (copyWith + sentinel nullable)
+// ─ Catégories, tris, filtres, recherche debounce
+// ─ Likes / bookmarks / lecture / commentaires persistés en Hive
+// ─ Optimistic updates avec rollback silencieux
+// ─ Offline-first : cache stale affiché si l'API échoue
+// ─ Zéro donnée simulée : le state reste vide tant que l'API ne répond pas
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
 import 'dart:convert';
-import 'package:dio/dio.dart';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../models/afcon_models.dart';
-
-part 'afcon_news_provider.g.dart';
+import 'afcon_match_provider.dart'
+    show AfconApiClient, userTokenProvider, errorLoggerProvider;
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ⚙️ CONFIGURATION
+// 🏷️ CATÉGORIES & TRIS
 // ═══════════════════════════════════════════════════════════════════════════
 
-class NewsConfig {
-  NewsConfig._();
-  static const String baseUrl = 'https://api.afcon2027.thixhub.com/v1/news';
-  static const int pageSize = 20;
-  static const Duration breakingCacheTtl = Duration(minutes: 1);
-  static const Duration normalCacheTtl = Duration(minutes: 5);
-  static const Duration featuredCacheTtl = Duration(minutes: 10);
-  static const int maxBodyLength = 5000; // Protection XSS
-  static const int maxTitleLength = 200;
-}
+enum AfconNewsCategory {
+  all('Tout', '🗞️'),
+  flash('Flash', '⚡'),
+  matches('Matchs', '⚽'),
+  teams('Sélections', '🛡️'),
+  players('Joueurs', '👤'),
+  analysis('Analyses', '📊'),
+  official('Officiel', '🏛️'),
+  hosts('Pays hôtes', '🏟️');
 
-enum NewsCategory {
-  all,
-  breaking,
-  tactical,
-  interviews,
-  insider,
-  official,
-  fan_zone;
+  const AfconNewsCategory(this.label, this.emoji);
+  final String label;
+  final String emoji;
 
-  String get label {
+  List<String> get keys {
     switch (this) {
-      case NewsCategory.all: return 'Toutes';
-      case NewsCategory.breaking: return '🔴 Flash';
-      case NewsCategory.tactical: return '📋 Tactique';
-      case NewsCategory.interviews: return '🎤 Interviews';
-      case NewsCategory.insider: return '🤫 Insolite';
-      case NewsCategory.official: return '📢 Officiel';
-      case NewsCategory.fan_zone: return '🎉 Fan Zone';
-    }
-  }
-
-  String get apiValue {
-    switch (this) {
-      case NewsCategory.all: return 'all';
-      case NewsCategory.breaking: return 'breaking';
-      case NewsCategory.tactical: return 'tactical';
-      case NewsCategory.interviews: return 'interviews';
-      case NewsCategory.insider: return 'insider';
-      case NewsCategory.official: return 'official';
-      case NewsCategory.fan_zone: return 'fan_zone';
+      case AfconNewsCategory.all:
+        return const <String>[];
+      case AfconNewsCategory.flash:
+        return const <String>['flash', 'breaking'];
+      case AfconNewsCategory.matches:
+        return const <String>['match', 'groupe', 'poule'];
+      case AfconNewsCategory.teams:
+        return const <String>['team', 'selection', 'équipe'];
+      case AfconNewsCategory.players:
+        return const <String>['player', 'joueur'];
+      case AfconNewsCategory.analysis:
+        return const <String>['analysis', 'analyse', 'tactique'];
+      case AfconNewsCategory.official:
+        return const <String>['official', 'caf', 'officiel'];
+      case AfconNewsCategory.hosts:
+        return const <String>['host', 'stade', 'stadium', 'kenya', 'uganda', 'tanzania'];
     }
   }
 }
 
+enum AfconNewsSort {
+  recent('Récents'),
+  popular('Populaires'),
+  trending('Tendances');
+
+  const AfconNewsSort(this.label);
+  final String label;
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
-// 📦 STATE
+// 💬 COMMENTAIRE
 // ═══════════════════════════════════════════════════════════════════════════
 
-@freezed
-class NewsState with _$NewsState {
-  const NewsState._();
+@immutable
+class AfconNewsComment {
+  final String id;
+  final String articleId;
+  final String authorName;
+  final String body;
+  final DateTime createdAt;
+  final int likes;
+  final bool isMine;
+  final bool isPending;
+  final bool isLocalOnly;
 
-  const factory NewsState({
-    @Default([]) List<AfconNews> articles,
-    @Default([]) List<AfconNews> featuredArticles,
-    @Default([]) List<AfconNews> breakingNews,
-    @Default({}) Map<String, AfconNews> articlesById,
-    @Default(false) bool isLoading,
-    @Default(false) bool isLoadingMore,
-    @Default(false) bool hasMore,
-    @Default(0) int currentPage,
-    String? errorMessage,
-    NewsCategory selectedCategory,
-    @Default([]) List<String> favoriteArticleIds,
-    @Default({}) Map<String, int> likeCounts,
-    DateTime? lastUpdated,
-  }) = _NewsState;
+  const AfconNewsComment({
+    required this.id,
+    required this.articleId,
+    required this.authorName,
+    required this.body,
+    required this.createdAt,
+    this.likes = 0,
+    this.isMine = false,
+    this.isPending = false,
+    this.isLocalOnly = false,
+  });
 
-  List<AfconNews> get sortedArticles {
-    final list = List<AfconNews>.from(articles);
-    list.sort((a, b) {
-      // Breaking news en premier
-      if (a.isBreakingNews && !b.isBreakingNews) return -1;
-      if (!a.isBreakingNews && b.isBreakingNews) return 1;
-      // Puis par date décroissante
-      return b.publishedAt.compareTo(a.publishedAt);
-    });
+  AfconNewsComment copyWith({int? likes, bool? isPending, bool? isLocalOnly}) =>
+      AfconNewsComment(
+        id: id,
+        articleId: articleId,
+        authorName: authorName,
+        body: body,
+        createdAt: createdAt,
+        likes: likes ?? this.likes,
+        isMine: isMine,
+        isPending: isPending ?? this.isPending,
+        isLocalOnly: isLocalOnly ?? this.isLocalOnly,
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'articleId': articleId,
+        'authorName': authorName,
+        'body': body,
+        'createdAt': createdAt.toIso8601String(),
+        'likes': likes,
+        'isMine': isMine,
+        'isLocalOnly': isLocalOnly,
+      };
+
+  static AfconNewsComment? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final m = raw.map((k, v) => MapEntry(k.toString(), v));
+    DateTime date(Object? v) =>
+        DateTime.tryParse(v?.toString() ?? '') ?? DateTime.now();
+    return AfconNewsComment(
+      id: m['id']?.toString() ?? '',
+      articleId: m['articleId']?.toString() ?? '',
+      authorName: AfconSanitizer.sanitizeText(
+        m['authorName']?.toString() ?? 'Supporter',
+      ),
+      body: AfconSanitizer.sanitizeText(m['body']?.toString() ?? ''),
+      createdAt: date(m['createdAt']),
+      likes: int.tryParse(m['likes']?.toString() ?? '0') ?? 0,
+      isMine: m['isMine'] == true,
+      isLocalOnly: m['isLocalOnly'] == true,
+    );
+  }
+
+  String get initials {
+    final parts = authorName.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'S';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts.first.substring(0, 1) + parts.last.substring(0, 1)).toUpperCase();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 📦 STATE IMMUBLE
+// ═══════════════════════════════════════════════════════════════════════════
+
+@immutable
+class AfconNewsState {
+  final List<AfconNews> articles;
+  final Set<String> likedIds;
+  final Set<String> bookmarkedIds;
+  final Set<String> readIds;
+  final Map<String, List<AfconNewsComment>> commentsByArticle;
+  final Set<String> loadingCommentsFor;
+  final bool isLoading;
+  final bool isLoadingMore;
+  final bool isRefreshing;
+  final bool isOffline;
+  final String? error;
+  final int page;
+  final bool hasMore;
+  final AfconNewsCategory category;
+  final AfconNewsSort sort;
+  final String query;
+  final DateTime? lastUpdated;
+
+  const AfconNewsState({
+    this.articles = const <AfconNews>[],
+    this.likedIds = const <String>{},
+    this.bookmarkedIds = const <String>{},
+    this.readIds = const <String>{},
+    this.commentsByArticle = const <String, List<AfconNewsComment>>{},
+    this.loadingCommentsFor = const <String>{},
+    this.isLoading = false,
+    this.isLoadingMore = false,
+    this.isRefreshing = false,
+    this.isOffline = false,
+    this.error,
+    this.page = 0,
+    this.hasMore = true,
+    this.category = AfconNewsCategory.all,
+    this.sort = AfconNewsSort.recent,
+    this.query = '',
+    this.lastUpdated,
+  });
+
+  static const Object _unset = Object();
+
+  AfconNewsState copyWith({
+    List<AfconNews>? articles,
+    Set<String>? likedIds,
+    Set<String>? bookmarkedIds,
+    Set<String>? readIds,
+    Map<String, List<AfconNewsComment>>? commentsByArticle,
+    Set<String>? loadingCommentsFor,
+    bool? isLoading,
+    bool? isLoadingMore,
+    bool? isRefreshing,
+    bool? isOffline,
+    Object? error = _unset,
+    int? page,
+    bool? hasMore,
+    AfconNewsCategory? category,
+    AfconNewsSort? sort,
+    String? query,
+    Object? lastUpdated = _unset,
+  }) =>
+      AfconNewsState(
+        articles: articles ?? this.articles,
+        likedIds: likedIds ?? this.likedIds,
+        bookmarkedIds: bookmarkedIds ?? this.bookmarkedIds,
+        readIds: readIds ?? this.readIds,
+        commentsByArticle: commentsByArticle ?? this.commentsByArticle,
+        loadingCommentsFor: loadingCommentsFor ?? this.loadingCommentsFor,
+        isLoading: isLoading ?? this.isLoading,
+        isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+        isRefreshing: isRefreshing ?? this.isRefreshing,
+        isOffline: isOffline ?? this.isOffline,
+        error: identical(error, _unset) ? this.error : error as String?,
+        page: page ?? this.page,
+        hasMore: hasMore ?? this.hasMore,
+        category: category ?? this.category,
+        sort: sort ?? this.sort,
+        query: query ?? this.query,
+        lastUpdated: identical(lastUpdated, _unset)
+            ? this.lastUpdated
+            : lastUpdated as DateTime?,
+      );
+
+  // ─── Accès ───
+
+  AfconNews? byId(String id) {
+    for (final a in articles) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  int likesOf(AfconNews n) =>
+      n.likesCount + (likedIds.contains(n.id) ? 1 : 0);
+
+  bool isLiked(String id) => likedIds.contains(id);
+  bool isBookmarked(String id) => bookmarkedIds.contains(id);
+  bool isRead(String id) => readIds.contains(id);
+
+  List<AfconNewsComment> commentsOf(String id) =>
+      commentsByArticle[id] ?? const <AfconNewsComment>[];
+
+  bool isLoadingComments(String id) => loadingCommentsFor.contains(id);
+
+  // ─── Sélecteurs dérivés ───
+
+  List<AfconNews> get visible {
+    var list = articles.toList();
+
+    if (category != AfconNewsCategory.all) {
+      if (category == AfconNewsCategory.flash) {
+        list = list.where((a) => a.isBreakingNews).toList();
+      } else {
+        final keys = category.keys;
+        list = list.where((a) {
+          final c = (a.category ?? '').toLowerCase();
+          return keys.any(c.contains);
+        }).toList();
+      }
+    }
+
+    final q = query.trim().toLowerCase();
+    if (q.length >= 2) {
+      list = list.where((a) {
+        return a.sanitizedTitle.toLowerCase().contains(q) ||
+            a.plainBody.toLowerCase().contains(q) ||
+            a.tags.any((t) => t.toLowerCase().contains(q));
+      }).toList();
+    }
+
+    switch (sort) {
+      case AfconNewsSort.recent:
+        list.sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+        break;
+      case AfconNewsSort.popular:
+        list.sort((a, b) => likesOf(b).compareTo(likesOf(a)));
+        break;
+      case AfconNewsSort.trending:
+        list.sort((a, b) => b.trendingScore.compareTo(a.trendingScore));
+        break;
+    }
     return list;
   }
 
-  bool isFavorite(String articleId) => favoriteArticleIds.contains(articleId);
-  int getLikeCount(String articleId) => likeCounts[articleId] ?? 0;
+  List<AfconNews> get breaking =>
+      articles.where((a) => a.isBreakingNews).toList()
+        ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+
+  List<AfconNews> get featured {
+    final f = articles.where((a) => a.isFeatured).toList()
+      ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+    if (f.length >= 3) return f;
+    final fallback = visible.take(6).toList();
+    return fallback.isEmpty ? articles.take(6).toList() : fallback;
+  }
+
+  List<AfconNews> get bookmarked =>
+      articles.where((a) => bookmarkedIds.contains(a.id)).toList()
+        ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+
+  int get unreadCount =>
+      articles.where((a) => !readIds.contains(a.id)).length;
+
+  List<AfconNews> relatedTo(AfconNews news, {int limit = 4}) {
+    final tags = news.tags.map((t) => t.toLowerCase()).toSet();
+    final teams = news.relatedTeamIds.toSet();
+    final scored = <MapEntry<AfconNews, int>>[];
+    for (final a in articles) {
+      if (a.id == news.id) continue;
+      var score = 0;
+      score += a.tags.where((t) => tags.contains(t.toLowerCase())).length * 3;
+      score += a.relatedTeamIds.where(teams.contains).length * 4;
+      if (a.category == news.category) score += 1;
+      if (score > 0) scored.add(MapEntry<AfconNews, int>(a, score));
+    }
+    scored.sort((a, b) => b.value.compareTo(a.value));
+    return scored.take(limit).map((e) => e.key).toList();
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🎯 NOTIFIER PRINCIPAL
+// 🎯 NOTIFIER
 // ═══════════════════════════════════════════════════════════════════════════
 
-@Riverpod(keepAlive: true)
-class AfconNewsNotifier extends _$AfconNewsNotifier {
-  late final Dio _dio;
-  late final Box<String> _cacheBox;
-  Timer? _breakingRefreshTimer;
-  final Set<String> _likedArticles = {}; // Local state pour optimistic updates
+class AfconNewsNotifier extends Notifier<AfconNewsState> {
+  static const int _pageSize = 6;
+  static const Duration _cooldown = Duration(seconds: 15);
+  static const int _maxComment = 500;
+
+  static const String _kLiked = 'afcon_news_liked';
+  static const String _kBookmarked = 'afcon_news_bookmarked';
+  static const String _kRead = 'afcon_news_read';
+  static const String _kComments = 'afcon_news_comments';
+
+  static const String _boxName = 'afcon_cache';
+
+  AfconApiClient? _api;
+  Box<String>? _box;
+  Timer? _debounce;
+  DateTime? _lastCommentAt;
+  int _token = 0;
+  bool _initialized = false;
+
+  // Fallback mémoire si Hive indisponible.
+  final Map<String, String> _mem = <String, String>{};
 
   @override
-  NewsState build() {
-    _dio = Dio(BaseOptions(
-      baseUrl: NewsConfig.baseUrl,
-      connectTimeout: const Duration(seconds: 8),
-      receiveTimeout: const Duration(seconds: 12),
-      headers: {
-        'Accept': 'application/json',
-        'X-Client': 'afcon-app-v1',
-      },
-    ));
-
-    _cacheBox = Hive.box<String>('afcon_news_cache');
-
-    // Ajouter intercepteurs
-    _dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) {
-        // Ajouter token si disponible
-        final token = ref.read(userTokenProvider);
-        if (token != null) {
-          options.headers['Authorization'] = 'Bearer $token';
-        }
-        handler.next(options);
-      },
-      onError: (err, handler) {
-        _logError(err);
-        handler.next(err);
-      },
-    ));
-
+  AfconNewsState build() {
     ref.onDispose(() {
-      _breakingRefreshTimer?.cancel();
-      _dio.close();
+      _debounce?.cancel();
+      _api?.dispose();
     });
-
-    // Auto-refresh breaking news toutes les 60s
-    _startBreakingNewsRefresh();
-
-    return const NewsState(selectedCategory: NewsCategory.all);
+    Future.microtask(initialize);
+    return const AfconNewsState(isLoading: true);
   }
 
-  // ═════════════════════════════════════════════════════════════════════
-  // 🚀 INITIALISATION
-  // ═════════════════════════════════════════════════════════════════════
+  void _log(String m) => ref.read(errorLoggerProvider).log(m);
 
   Future<void> initialize() async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    if (_initialized) return;
+    _initialized = true;
+    _openBox();
+    _hydrate();
+    _ensureApi();
+    await _fetch(0, reset: true, silent: true);
+  }
+
+  void _openBox() {
     try {
-      await Future.wait([
-        _loadFeaturedArticles(),
-        _loadBreakingNews(),
-        _loadArticles(page: 0, reset: true),
-      ]);
+      if (Hive.isBoxOpen(_boxName)) {
+        _box = Hive.box<String>(_boxName);
+      }
+    } catch (_) {
+      _box = null;
+    }
+  }
+
+  void _ensureApi() {
+    _api ??= AfconApiClient(
+      getToken: () => ref.read(userTokenProvider),
+      onErrorLogger: (e) => ref.read(errorLoggerProvider).log(e),
+      cacheBox: _box,
+    );
+  }
+
+  // ─── Préférences : lecture / écriture ───
+
+  String? _read(String key) {
+    try {
+      return _box?.get(key) ?? _mem[key];
+    } catch (_) {
+      return _mem[key];
+    }
+  }
+
+  Future<void> _write(String key, String value) async {
+    _mem[key] = value;
+    try {
+      await _box?.put(key, value);
+    } catch (_) {}
+  }
+
+  Set<String> _readSet(String key) {
+    final raw = _read(key);
+    if (raw == null || raw.isEmpty) return <String>{};
+    try {
+      final list = jsonDecode(raw);
+      if (list is List) return list.map((e) => e.toString()).toSet();
+    } catch (_) {}
+    return <String>{};
+  }
+
+  Future<void> _writeSet(String key, Set<String> value) =>
+      _write(key, jsonEncode(value.toList()));
+
+  void _hydrate() {
+    state = state.copyWith(
+      likedIds: _readSet(_kLiked),
+      bookmarkedIds: _readSet(_kBookmarked),
+      readIds: _readSet(_kRead),
+    );
+    final raw = _read(_kComments);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final restored = <String, List<AfconNewsComment>>{};
+      decoded.forEach((k, v) {
+        if (v is List) {
+          final parsed = v
+              .map(AfconNewsComment.tryParse)
+              .whereType<AfconNewsComment>()
+              .toList();
+          if (parsed.isNotEmpty) restored[k.toString()] = parsed;
+        }
+      });
+      state = state.copyWith(commentsByArticle: restored);
+    } catch (_) {}
+  }
+
+  // ─── Parsing défensif ───
+
+  List<Map<String, dynamic>> _list(Map<String, dynamic> res) {
+    final raw = res['data'] ?? res['items'] ?? res['results'];
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+        .toList();
+  }
+
+  List<AfconNews> _parseNews(Map<String, dynamic> res) {
+    final out = <AfconNews>[];
+    for (final m in _list(res)) {
+      try {
+        out.add(AfconNews.fromJson(m));
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  // ─── Fetch ───
+
+  Future<void> _fetch(int page, {bool reset = false, bool silent = false}) async {
+    final token = ++_token;
+    if (!silent) {
       state = state.copyWith(
+        isLoading: reset,
+        isLoadingMore: !reset,
+        error: null,
+      );
+    }
+    try {
+      _ensureApi();
+      final res = await _api!.get<Map<String, dynamic>>(
+        '/news',
+        queryParameters: <String, dynamic>{
+          'page': page,
+          'limit': _pageSize,
+          'competition': 'afcon-2027',
+          'lang': 'fr',
+        },
+        cacheTtl: const Duration(minutes: 3),
+      );
+      if (token != _token) return;
+
+      final incoming = _parseNews(res);
+      final map = <String, AfconNews>{
+        for (final a in (reset ? const <AfconNews>[] : state.articles)) a.id: a,
+      };
+      for (final a in incoming) {
+        map[a.id] = a;
+      }
+      final merged = map.values.toList()
+        ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+
+      state = state.copyWith(
+        articles: merged,
+        page: page,
+        hasMore: incoming.length == _pageSize,
         isLoading: false,
+        isLoadingMore: false,
+        isRefreshing: false,
+        isOffline: false,
+        error: null,
         lastUpdated: DateTime.now(),
       );
-    } catch (e, stack) {
-      _logError(e, stack);
+    } catch (e) {
+      if (token != _token) return;
+      _log('news_fetch: $e');
       state = state.copyWith(
         isLoading: false,
-        errorMessage: 'Impossible de charger les actualités. Vérifiez votre connexion.',
+        isLoadingMore: false,
+        isRefreshing: false,
+        isOffline: true,
+        hasMore: false,
+        error: 'Actualités indisponibles hors connexion.',
+        lastUpdated: state.lastUpdated,
       );
     }
   }
 
-  // ═════════════════════════════════════════════════════════════════════
-  // 📥 CHARGEMENT ARTICLES (Pagination)
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> _loadArticles({required int page, bool reset = false}) async {
-    final cacheKey = 'articles_${state.selectedCategory.apiValue}_$page';
-
-    // Essai cache
-    if (!reset) {
-      final cached = _cacheBox.get(cacheKey);
-      if (cached != null) {
-        final entry = jsonDecode(cached) as Map<String, dynamic>;
-        final cachedAt = DateTime.fromMillisecondsSinceEpoch(entry['timestamp'] as int);
-        if (DateTime.now().difference(cachedAt) < NewsConfig.normalCacheTtl) {
-          final articles = (entry['data'] as List)
-              .map((e) => AfconNews.fromJson(e as Map<String, dynamic>))
-              .toList();
-          state = state.copyWith(
-            articles: reset ? articles : [...state.articles, ...articles],
-            currentPage: page,
-            hasMore: articles.length == NewsConfig.pageSize,
-          );
-          return;
-        }
-      }
-    }
-
-    // Appel API
-    try {
-      final response = await _dio.get('/articles', queryParameters: {
-        'page': page,
-        'limit': NewsConfig.pageSize,
-        'category': state.selectedCategory.apiValue,
-        'published': true,
-      });
-
-      final data = response.data as Map<String, dynamic>;
-      final articlesList = (data['data'] as List? ?? [])
-          .map((e) => _sanitizeAndParseArticle(e as Map<String, dynamic>))
-          .toList();
-
-      // Mise en cache
-      await _cacheBox.put(cacheKey, jsonEncode({
-        'timestamp': DateTime.now().millisecondsSinceEpoch,
-        'data': articlesList.map((a) => a.toJson()).toList(),
-      }));
-
-      state = state.copyWith(
-        articles: reset ? articlesList : [...state.articles, ...articlesList],
-        articlesById: {
-          ...state.articlesById,
-          for (var a in articlesList) a.id: a,
-        },
-        currentPage: page,
-        hasMore: articlesList.length == NewsConfig.pageSize,
-      );
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout) {
-        throw Exception('Délai dépassé. Réessayez.');
-      }
-      rethrow;
-    }
+  Future<void> refresh() async {
+    state = state.copyWith(isRefreshing: true);
+    await _fetch(0, reset: true, silent: true);
   }
 
-  Future<void> loadMoreArticles() async {
-    if (state.isLoadingMore || !state.hasMore) return;
-    state = state.copyWith(isLoadingMore: true);
-    try {
-      await _loadArticles(page: state.currentPage + 1);
-    } finally {
-      state = state.copyWith(isLoadingMore: false);
-    }
+  Future<void> loadMore() async {
+    if (state.isLoadingMore || !state.hasMore || state.isLoading) return;
+    await _fetch(state.page + 1);
   }
 
-  Future<void> refreshArticles() async {
-    await _loadArticles(page: 0, reset: true);
-    state = state.copyWith(lastUpdated: DateTime.now());
+  // ─── Filtres ───
+
+  void setCategory(AfconNewsCategory c) {
+    if (state.category == c) return;
+    state = state.copyWith(category: c);
   }
 
-  // ═════════════════════════════════════════════════════════════════════
-  // 🔴 BREAKING NEWS (Auto-refresh 60s)
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> _loadBreakingNews() async {
-    try {
-      final response = await _dio.get('/breaking', queryParameters: {'limit': 5});
-      final data = response.data as Map<String, dynamic>;
-      final breakingList = (data['data'] as List? ?? [])
-          .map((e) => _sanitizeAndParseArticle(e as Map<String, dynamic>))
-          .toList();
-
-      state = state.copyWith(breakingNews: breakingList);
-    } catch (e) {
-      // Silent fail pour breaking news
-      _logError('Breaking news load failed: $e');
-    }
+  void setSort(AfconNewsSort s) {
+    if (state.sort == s) return;
+    state = state.copyWith(sort: s);
   }
 
-  void _startBreakingNewsRefresh() {
-    _breakingRefreshTimer?.cancel();
-    _breakingRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) async {
-      if (state.breakingNews.isNotEmpty) {
-        await _loadBreakingNews();
-      }
+  void setQuery(String raw) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      final clean = AfconSanitizer.sanitizeText(raw, maxLength: 60).trim();
+      state = state.copyWith(query: clean);
     });
   }
 
-  // ═════════════════════════════════════════════════════════════════════
-  // ⭐ ARTICLES À LA UNE
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> _loadFeaturedArticles() async {
-    try {
-      final response = await _dio.get('/featured', queryParameters: {'limit': 6});
-      final data = response.data as Map<String, dynamic>;
-      final featuredList = (data['data'] as List? ?? [])
-          .map((e) => _sanitizeAndParseArticle(e as Map<String, dynamic>))
-          .toList();
-
-      state = state.copyWith(featuredArticles: featuredList);
-    } catch (e) {
-      _logError('Featured articles load failed: $e');
-    }
+  void clearQuery() {
+    _debounce?.cancel();
+    state = state.copyWith(query: '');
   }
 
-  // ═════════════════════════════════════════════════════════════════════
-  // 🔍 FILTRAGE PAR CATÉGORIE
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> setCategory(NewsCategory category) async {
-    if (state.selectedCategory == category) return;
-    state = state.copyWith(selectedCategory: category, isLoading: true);
-    try {
-      await _loadArticles(page: 0, reset: true);
-      state = state.copyWith(isLoading: false);
-    } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: '$e');
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // ❤️ LIKES (Optimistic Updates)
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> toggleLike(String articleId) async {
-    final isLiked = _likedArticles.contains(articleId);
-    final currentCount = state.likeCounts[articleId] ?? 0;
-
-    // Optimistic update
-    _likedArticles.add(articleId);
+  void resetFilters() {
+    _debounce?.cancel();
     state = state.copyWith(
-      likeCounts: {
-        ...state.likeCounts,
-        articleId: currentCount + 1,
+      category: AfconNewsCategory.all,
+      sort: AfconNewsSort.recent,
+      query: '',
+    );
+  }
+
+  // ─── Actions utilisateur ───
+
+  Future<void> toggleLike(String id) async {
+    final next = Set<String>.from(state.likedIds);
+    final wasLiked = next.contains(id);
+    wasLiked ? next.remove(id) : next.add(id);
+    state = state.copyWith(likedIds: next);
+    await _writeSet(_kLiked, next);
+    try {
+      await _api?.post<dynamic>(
+        '/news/$id/${wasLiked ? 'unlike' : 'like'}',
+        <String, dynamic>{},
+      );
+    } catch (_) {
+      _log('like_sync_deferred:$id');
+    }
+  }
+
+  Future<void> toggleBookmark(String id) async {
+    final next = Set<String>.from(state.bookmarkedIds);
+    next.contains(id) ? next.remove(id) : next.add(id);
+    state = state.copyWith(bookmarkedIds: next);
+    await _writeSet(_kBookmarked, next);
+  }
+
+  Future<void> markAsRead(String id) async {
+    if (state.readIds.contains(id)) return;
+    final next = Set<String>.from(state.readIds)..add(id);
+    state = state.copyWith(readIds: next);
+    await _writeSet(_kRead, next);
+  }
+
+  // ─── Commentaires ───
+
+  Future<void> loadComments(String id) async {
+    if (state.isLoadingCommentsFor.contains(id)) return;
+    if (state.commentsOf(id).isNotEmpty) return;
+    _ensureApi();
+    state = state.copyWith(
+      loadingCommentsFor: <String>{...state.loadingCommentsFor, id},
+    );
+    var loaded = const <AfconNewsComment>[];
+    try {
+      final res = await _api!.get<Map<String, dynamic>>(
+        '/news/$id/comments',
+        queryParameters: <String, dynamic>{'limit': 20},
+        cacheTtl: const Duration(seconds: 45),
+      );
+      loaded = _list(res)
+          .map(AfconNewsComment.tryParse)
+          .whereType<AfconNewsComment>()
+          .toList();
+    } catch (e) {
+      _log('loadComments($id): $e');
+    }
+    final mine = state.commentsOf(id).where((c) => c.isMine).toList();
+    final merged = <AfconNewsComment>[
+      ...mine,
+      ...loaded.where((c) => !c.isMine),
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    state = state.copyWith(
+      commentsByArticle: <String, List<AfconNewsComment>>{
+        ...state.commentsByArticle,
+        id: merged,
+      },
+      loadingCommentsFor: <String>{...state.loadingCommentsFor}..remove(id),
+    );
+  }
+
+  /// Retourne un message d'erreur ou null si succès.
+  Future<String?> postComment(String id, String rawBody) async {
+    final body = AfconSanitizer.sanitizeText(rawBody).trim();
+    if (body.length < 3) return 'Votre commentaire est trop court.';
+    if (body.length > _maxComment) return 'Maximum $_maxComment caractères.';
+
+    final last = _lastCommentAt;
+    if (last != null) {
+      final elapsed = DateTime.now().difference(last);
+      if (elapsed < _cooldown) {
+        return 'Patientez ${_cooldown.inSeconds - elapsed.inSeconds} s.';
+      }
+    }
+
+    _ensureApi();
+    final optimistic = AfconNewsComment(
+      id: 'c_${DateTime.now().microsecondsSinceEpoch}',
+      articleId: id,
+      authorName: 'Vous',
+      body: body,
+      createdAt: DateTime.now(),
+      isMine: true,
+      isPending: true,
+    );
+    _lastCommentAt = DateTime.now();
+    state = state.copyWith(
+      commentsByArticle: <String, List<AfconNewsComment>>{
+        ...state.commentsByArticle,
+        id: <AfconNewsComment>[...state.commentsOf(id), optimistic],
       },
     );
 
+    var localOnly = true;
     try {
-      await _dio.post('/$articleId/like');
-    } catch (e) {
-      // Rollback
-      _likedArticles.remove(articleId);
-      state = state.copyWith(
-        likeCounts: {
-          ...state.likeCounts,
-          articleId: currentCount,
-        },
+      await _api!.post<dynamic>(
+        '/news/$id/comments',
+        <String, dynamic>{'body': body},
       );
-      _logError('Like failed: $e');
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // ⭐ FAVORIS
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> toggleFavorite(String articleId) async {
-    final isFavorite = state.favoriteArticleIds.contains(articleId);
-    final newFavorites = isFavorite
-        ? state.favoriteArticleIds.where((id) => id != articleId).toList()
-        : [...state.favoriteArticleIds, articleId];
-
-    // Optimistic update
-    state = state.copyWith(favoriteArticleIds: newFavorites);
-
-    try {
-      if (isFavorite) {
-        await _dio.delete('/$articleId/favorite');
-      } else {
-        await _dio.post('/$articleId/favorite');
-      }
+      localOnly = false;
     } catch (e) {
-      // Rollback
-      state = state.copyWith(
-        favoriteArticleIds: isFavorite
-            ? [...newFavorites, articleId]
-            : newFavorites.where((id) => id != articleId).toList(),
-      );
-      _logError('Favorite toggle failed: $e');
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 📊 INCRÉMENTER VUES
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<void> incrementViews(String articleId) async {
-    try {
-      await _dio.post('/$articleId/view');
-      final article = state.articlesById[articleId];
-      if (article != null) {
-        state = state.copyWith(
-          articlesById: {
-            ...state.articlesById,
-            articleId: article.copyWith(viewsCount: article.viewsCount + 1),
-          },
-        );
-      }
-    } catch (e) {
-      // Silent fail pour les vues
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 🔍 RECHERCHE
-  // ═════════════════════════════════════════════════════════════════════
-
-  Future<List<AfconNews>> searchArticles(String query) async {
-    final sanitized = AfconSanitizer.sanitizeText(query).toLowerCase().trim();
-    if (sanitized.length < 2) return [];
-
-    try {
-      final response = await _dio.get('/search', queryParameters: {
-        'q': sanitized,
-        'limit': 20,
-      });
-      final data = response.data as Map<String, dynamic>;
-      return (data['data'] as List? ?? [])
-          .map((e) => _sanitizeAndParseArticle(e as Map<String, dynamic>))
-          .toList();
-    } catch (e) {
-      _logError('Search failed: $e');
-      return [];
-    }
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 🛡️ SANITIZATION & PARSING
-  // ═════════════════════════════════════════════════════════════════════
-
-  AfconNews _sanitizeAndParseArticle(Map<String, dynamic> json) {
-    // Sanitize les champs texte avant parsing
-    final sanitizedJson = Map<String, dynamic>.from(json);
-
-    if (sanitizedJson['title'] is String) {
-      sanitizedJson['title'] = AfconSanitizer.sanitizeText(sanitizedJson['title'] as String);
-    }
-    if (sanitizedJson['body'] is String) {
-      sanitizedJson['body'] = AfconSanitizer.sanitizeHtml(sanitizedJson['body'] as String);
-    }
-    if (sanitizedJson['author'] is String) {
-      sanitizedJson['author'] = AfconSanitizer.sanitizeText(sanitizedJson['author'] as String);
+      _log('postComment_sync: $e');
     }
 
-    // Tronquer le body si trop long (protection mémoire)
-    if (sanitizedJson['body'] is String &&
-        (sanitizedJson['body'] as String).length > NewsConfig.maxBodyLength) {
-      sanitizedJson['body'] = (sanitizedJson['body'] as String)
-          .substring(0, NewsConfig.maxBodyLength);
-    }
-
-    return AfconNews.fromJson(sanitizedJson);
-  }
-
-  // ═════════════════════════════════════════════════════════════════════
-  // 📝 LOGGING SÉCURISÉ
-  // ═════════════════════════════════════════════════════════════════════
-
-  void _logError(Object error, [StackTrace? stack]) {
-    // Ne jamais logger les tokens ou PII
-    final sanitizedMessage = error.toString().replaceAll(RegExp(r'Bearer [^\s]+'), 'Bearer ***');
-    assert(() {
-      // ignore: avoid_print
-      print('[AfconNews] Error: $sanitizedMessage');
-      return true;
-    }());
-    // TODO: Intégrer Sentry / Firebase Crashlytics
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 🔧 PROVIDERS ANNEXES
-// ═══════════════════════════════════════════════════════════════════════════
-
-@Riverpod(keepAlive: true)
-String? userToken(Ref ref) => null; // TODO: Remplacer par votre provider d'auth
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 📰 PROVIDER : ARTICLE DÉTAILLÉ (Lazy loading par ID)
-// ═══════════════════════════════════════════════════════════════════════════
-
-@riverpod
-Future<AfconNews?> articleDetail(Ref ref, String articleId) async {
-  final notifier = ref.watch(afconNewsNotifierProvider.notifier);
-  final state = ref.watch(afconNewsNotifierProvider);
-
-  // Vérifier si déjà en cache
-  if (state.articlesById.containsKey(articleId)) {
-    return state.articlesById[articleId];
-  }
-
-  // Sinon charger depuis l'API
-  try {
-    final notifierInstance = ref.read(afconNewsNotifierProvider.notifier);
-    // On utilise une méthode interne du notifier pour charger un article spécifique
-    // Cette logique est simplifiée - en prod, on ferait un appel API dédié
-    return state.articlesById[articleId];
-  } catch (e) {
+    state = state.copyWith(
+      commentsByArticle: <String, List<AfconNewsComment>>{
+        ...state.commentsByArticle,
+        id: state
+            .commentsOf(id)
+            .map((c) => c.id == optimistic.id
+                ? c.copyWith(isPending: false, isLocalOnly: localOnly)
+                : c)
+            .toList(),
+      },
+    );
+    await _persistComments();
     return null;
   }
+
+  Future<void> likeComment(String articleId, String commentId) async {
+    state = state.copyWith(
+      commentsByArticle: <String, List<AfconNewsComment>>{
+        ...state.commentsByArticle,
+        articleId: state
+            .commentsOf(articleId)
+            .map((c) => c.id == commentId ? c.copyWith(likes: c.likes + 1) : c)
+            .toList(),
+      },
+    );
+    await _persistComments();
+  }
+
+  Future<void> deleteComment(String articleId, String commentId) async {
+    state = state.copyWith(
+      commentsByArticle: <String, List<AfconNewsComment>>{
+        ...state.commentsByArticle,
+        articleId: state
+            .commentsOf(articleId)
+            .where((c) => !(c.id == commentId && c.isMine))
+            .toList(),
+      },
+    );
+    await _persistComments();
+  }
+
+  Future<void> _persistComments() async {
+    final mine = <String, List<Map<String, dynamic>>>{};
+    state.commentsByArticle.forEach((key, list) {
+      final own = list.where((c) => c.isMine).map((c) => c.toJson()).toList();
+      if (own.isNotEmpty) mine[key] = own;
+    });
+    await _write(_kComments, jsonEncode(mine));
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 📰 PROVIDER : ARTICLES PAR ÉQUIPE (News liées à une équipe)
+// 🌳 PROVIDERS
 // ═══════════════════════════════════════════════════════════════════════════
 
-@riverpod
-List<AfconNews> newsByTeam(Ref ref, String teamId) {
-  final state = ref.watch(afconNewsNotifierProvider);
-  return state.articles
-      .where((article) => article.relatedTeamIds.contains(teamId))
-      .toList()
-    ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
-}
+final NotifierProvider<AfconNewsNotifier, AfconNewsState> afconNewsProvider =
+    NotifierProvider<AfconNewsNotifier, AfconNewsState>(AfconNewsNotifier.new);
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 📰 PROVIDER : ARTICLES PAR MATCH (News liées à un match)
-// ═══════════════════════════════════════════════════════════════════════════
+final Provider<List<AfconNews>> afconVisibleNewsProvider =
+    Provider<List<AfconNews>>((ref) => ref.watch(afconNewsProvider).visible);
 
-@riverpod
-List<AfconNews> newsByMatch(Ref ref, String matchId) {
-  final state = ref.watch(afconNewsNotifierProvider);
-  return state.articles
-      .where((article) => article.relatedMatchIds.contains(matchId))
-      .toList()
-    ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
-}
+final Provider<List<AfconNews>> afconFeaturedNewsProvider =
+    Provider<List<AfconNews>>((ref) => ref.watch(afconNewsProvider).featured);
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 📰 PROVIDER : TEMPS ÉCOULÉ FORMATÉ
-// ═══════════════════════════════════════════════════════════════════════════
+final Provider<List<AfconNews>> afconBreakingNewsProvider =
+    Provider<List<AfconNews>>((ref) => ref.watch(afconNewsProvider).breaking);
 
-String formatTimeAgo(DateTime publishedAt) {
-  final diff = DateTime.now().difference(publishedAt);
+final Provider<List<AfconNews>> afconBookmarkedNewsProvider =
+    Provider<List<AfconNews>>((ref) => ref.watch(afconNewsProvider).bookmarked);
 
-  if (diff.inMinutes < 1) return "À l'instant";
-  if (diff.inMinutes < 60) return 'Il y a ${diff.inMinutes} min';
-  if (diff.inHours < 24) return 'Il y a ${diff.inHours}h';
-  if (diff.inDays < 7) return 'Il y a ${diff.inDays}j';
-  if (diff.inDays < 30) return 'Il y a ${(diff.inDays / 7).floor()} sem.';
-  if (diff.inDays < 365) return 'Il y a ${(diff.inDays / 30).floor()} mois';
-  return 'Il y a ${(diff.inDays / 365).floor()} an${(diff.inDays / 365).floor() > 1 ? 's' : ''}';
-}
+final Provider<int> afconNewsUnreadCountProvider =
+    Provider<int>((ref) => ref.watch(afconNewsProvider).unreadCount);
