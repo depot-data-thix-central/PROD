@@ -9,8 +9,7 @@ import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-
+import 'package:intl/intl.dart' hide TextDirection;
 import '../core/afcon_hero_settings.dart';
 
 typedef AfcStrings = Map<String, Map<String, String>>;
