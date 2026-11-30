@@ -966,7 +966,7 @@ class _ScheduleMatchCard extends StatelessWidget {
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
-                                '${stadium.name}, ${stadium.city}',
+                              '${stadium?.name ?? 'Stade'} · ${stadium?.city ?? '—'}',
                                 style: const TextStyle(color: Colors.white38, fontSize: 10),
                                 overflow: TextOverflow.ellipsis,
                               ),
