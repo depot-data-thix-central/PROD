@@ -614,7 +614,7 @@ class AfconNewsNotifier extends Notifier<AfconNewsState> {
   // ─── Commentaires ───
 
   Future<void> loadComments(String id) async {
-    if (state.isLoadingCommentsFor.contains(id)) return;
+    if (state.isLoadingComments(id)) return;
     if (state.commentsOf(id).isNotEmpty) return;
     _ensureApi();
     state = state.copyWith(
