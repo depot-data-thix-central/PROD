@@ -1,8 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/providers/fanzone_provider.dart
-// 🎉 PROVIDER FAN ZONE — ZÉRO MOCK · GATING ADMIN STRICT
+// 🎉 PROVIDER FAN ZONE — ZÉRO MOCK · GATING ADMIN STRICT  (✴️ CORRIGÉ)
 // ─ Auth : afconAuthProvider (rôle depuis Supabase user_metadata.role)
-// ─ isAdminProvider : cache/affiche les boutons de création admin
+// ─ isAdminProvider / fanCurrentUserIdProvider : identité LIVE (réactif login/logout)
 // ─ USER : createPost · toggleLikePost · addComment · loadComments · deletePost
 //          votePoll · votePrediction · registerEvent · participateChallenge
 // ─ ADMIN : adminCreatePoll/Prediction/Event/Challenge/FanZone (rejet si !admin)
@@ -75,15 +75,22 @@ class AfconAuthNotifier extends StateNotifier<AfconAuth> {
     _bootstrap();
   }
 
-  StreamSubscription<AuthState>? _sub;
+  // ✴️ FIX #1 — typage dynamic = compatible supabase_flutter 1.x (AuthState)
+  //    ET 2.x (record (AuthState, AuthSession?)). On ne dépend jamais du
+  //    payload : on relit currentSession, garanti présent dans toutes les versions.
+  StreamSubscription<dynamic>? _sub;
 
   void _bootstrap() {
     try {
       final client = Supabase.instance.client;
       state = AfconAuth.fromSession(client.auth.currentSession);
-      _sub = client.auth.onAuthStateChange.listen((data) {
-        state = AfconAuth.fromSession(data.session);
-      }, onError: (e) => dev.log('auth stream: $e', name: 'afcon.auth'));
+      _sub = client.auth.onAuthStateChange.listen(
+        (_) {
+          // Ignoré volontairement : on relit la session courante.
+          state = AfconAuth.fromSession(client.auth.currentSession);
+        },
+        onError: (e) => dev.log('auth stream: $e', name: 'afcon.auth'),
+      );
     } catch (e) {
       dev.log('auth bootstrap: $e', name: 'afcon.auth');
     }
@@ -102,8 +109,9 @@ final afconAuthProvider =
 });
 
 /// ⛔ Les boutons « Créer sondage / pronostic / challenge / événement / zone pays »
-/// ne s'affichent QUE si isAdmin == true.
-final isAdminProvider = Provider<bool>((ref) => ref.watch(afconAuthProvider).isAdmin);
+/// ne s'affichent QUE si isAdmin == true. (LIVE : lit la source auth, pas le miroir state.)
+final isAdminProvider =
+    Provider<bool>((ref) => ref.watch(afconAuthProvider).isAdmin);
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 🎉 FAN ZONE — NOTIFIER
@@ -118,6 +126,33 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
 
   AfconAuth get _me => _auth.state;
   bool get _isAdmin => _me.isAdmin;
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // ✴️ FIX #2 — identité SYNC réelle (remplace l'ancienne extension no-op).
+  //    copyWith ne peut PAS mettre myUserId à null (null ?? ancien = ancien),
+  //    donc à la déconnexion il FAUT reconstruire l'état pour clear l'uid.
+  // ═══════════════════════════════════════════════════════════════════════
+  void syncIdentity() {
+    if (!mounted) return;
+    final s = state;
+    state = FanZoneState(
+      posts: s.posts,
+      polls: s.polls,
+      predictions: s.predictions,
+      events: s.events,
+      challenges: s.challenges,
+      fanZones: s.fanZones,
+      leaderboard: s.leaderboard,
+      stories: s.stories,
+      commentsByPost: s.commentsByPost,
+      myUserId: _me.uid,   // null si déconnecté → clear effectif
+      myRole: _me.role,    // 'user' par défaut
+      isLoading: s.isLoading,
+      isPosting: s.isPosting,
+      errorMessage: s.errorMessage,
+      lastUpdated: s.lastUpdated,
+    );
+  }
 
   // ═══════════════════════════════════════════════════════════════════════
   // 🔌 CHARGEMENT (Supabase uniquement — aucun seed)
@@ -163,6 +198,7 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
           .from('fan_posts')
           .select('*')
           .eq('is_visible', true)
+          .eq('is_moderated', false)
           .order('created_at', ascending: false)
           .limit(40);
       for (final r in postRows) {
@@ -680,7 +716,9 @@ class FanZoneNotifier extends StateNotifier<FanZoneState> {
     final client = _client();
     if (client == null) return true;
     try {
-      await client.from('fan_challenge_participations').insert({
+      // ✴️ FIX #3 — upsert (idempotent) au lieu de insert : la PK
+      // (challenge_id,user_id) ne peut plus rejeter une re-participation.
+      await client.from('fan_challenge_participations').upsert({
         'challenge_id': challengeId,
         'user_id': _me.uid,
         'user_name': _me.displayName,
@@ -1011,21 +1049,15 @@ final fanZoneProvider =
     StateNotifierProvider<FanZoneNotifier, FanZoneState>((ref) {
   final auth = ref.watch(afconAuthProvider.notifier);
   final notifier = FanZoneNotifier(auth);
-  // Re-sync rôle quand l'auth change (login/logout/changement rôle admin)
-  ref.listen(afconAuthProvider, (_, __) {
-    notifier.syncIdentity();
-  });
+  // ✴️ FIX #2 — re-sync identité à chaque changement auth (login/logout/rôle).
+  ref.listen(afconAuthProvider, (_, __) => notifier.syncIdentity());
   Future.microtask(notifier.ensureLoaded);
   return notifier;
 });
 
-extension FanZoneSync on FanZoneNotifier {
-  /// Synchronise uid/rôle dans l'état sans recharger tout le contenu.
-  void syncIdentity() {
-    // noop public : l'état est mis à jour à chaque refresh/action ;
-    // ce hook permet à la page de forcer un rebuild lié au rôle.
-  }
-}
+// ✴️ FIX #4 — identité LIVE (ne dépend pas du miroir state, toujours à jour).
+final fanCurrentUserIdProvider =
+    Provider<String?>((ref) => ref.watch(afconAuthProvider).uid);
 
 // Sélecteurs fins (rebuilds minimaux).
 final fanFeedProvider = Provider.autoDispose<List<FanPost>>(
