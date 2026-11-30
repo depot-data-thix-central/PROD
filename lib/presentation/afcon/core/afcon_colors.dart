@@ -3,11 +3,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 🎨 DESIGN SYSTEM CAN 2027 — Source unique de vérité chromatique
 // ─ Palette CAF : Or / Vert africain / Rouge passion
-// ─ Thème sombre par défaut (lisibilité stade + économie OLED)
-// ─ Tokens sémantiques : statut match, pays hôte, position classement
+// ─ Thème sombre par défaut
 // ─ Dégradés héro & cartes
 // ─ Générateur ThemeData Material 3 complet
-// ─ Aucune couleur hardcodée dans les pages : tout passe par ici
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
@@ -18,9 +16,7 @@ import '../models/afcon_models.dart';
 // 🎨 PALETTE BRUTE
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Valeurs brutes, organisées par famille. Les pages utilisent [AfconColors].
 abstract final class AfconPalette {
-  // ─── Identité CAF ───
   static const Color gold = Color(0xFFFFB800);
   static const Color goldLight = Color(0xFFFFD75E);
   static const Color goldDark = Color(0xFFCC9300);
@@ -31,68 +27,57 @@ abstract final class AfconPalette {
   static const Color redLight = Color(0xFFFF6B6B);
   static const Color redDark = Color(0xFFB8050F);
 
-  // ─── Surfaces sombres ───
   static const Color dark = Color(0xFF0A0E21);
   static const Color darkAlt = Color(0xFF0E1230);
   static const Color cardBg = Color(0xFF1A1F3A);
   static const Color surface = Color(0xFF232A4D);
   static const Color surfaceLight = Color(0xFF2D3561);
 
-  // ─── Accents secondaires ───
   static const Color blue = Color(0xFF2E9BFF);
   static const Color violet = Color(0xFF9333EA);
   static const Color teal = Color(0xFF14B8A6);
   static const Color amber = Color(0xFFF59E0B);
 
-  // ─── Métaux (podium) ───
   static const Color silver = Color(0xFFC9D4E4);
   static const Color bronze = Color(0xFFCD7F32);
 
-  // ─── Pays hôtes ───
   static const Color kenya = Color(0xFF006600);
   static const Color uganda = Color(0xFFFCDC04);
   static const Color tanzania = Color(0xFF1EB53A);
 
-  // ─── Texte sur fond sombre ───
   static const Color textPrimary = Color(0xFFFFFFFF);
-  static const Color textSecondary = Color(0xB3FFFFFF); // 70%
-  static const Color textTertiary = Color(0x80FFFFFF); // 50%
-  static const Color textDisabled = Color(0x40FFFFFF); // 25%
+  static const Color textSecondary = Color(0xB3FFFFFF);
+  static const Color textTertiary = Color(0x80FFFFFF);
+  static const Color textDisabled = Color(0x40FFFFFF);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 🧭 ACCESSEURS SÉMANTIQUES
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Utilisation dans les widgets : `AfconColors.live`, `AfconColors.card`, …
 abstract final class AfconColors {
-  // ─── Marque ───
   static const Color primary = AfconPalette.gold;
   static const Color secondary = AfconPalette.green;
   static const Color accent = AfconPalette.red;
 
-  // ─── Fonds ───
   static const Color background = AfconPalette.dark;
   static const Color backgroundAlt = AfconPalette.darkAlt;
   static const Color card = AfconPalette.cardBg;
   static const Color surface = AfconPalette.surface;
   static const Color surfaceLight = AfconPalette.surfaceLight;
-  static const Color divider = Color(0x14FFFFFF); // blanc 8%
+  static const Color divider = Color(0x14FFFFFF);
 
-  // ─── Texte ───
   static const Color text = AfconPalette.textPrimary;
   static const Color textSubtle = AfconPalette.textSecondary;
   static const Color textFaint = AfconPalette.textTertiary;
   static const Color textDisabled = AfconPalette.textDisabled;
 
-  // ─── Statut de match ───
   static const Color live = AfconPalette.red;
   static const Color upcoming = AfconPalette.gold;
   static const Color finished = AfconPalette.greenLight;
   static const Color postponed = AfconPalette.amber;
   static const Color cancelled = AfconPalette.textDisabled;
 
-  /// Couleur associée à un [MatchStatus].
   static Color forStatus(MatchStatus status) {
     switch (status) {
       case MatchStatus.live:
@@ -112,35 +97,16 @@ abstract final class AfconColors {
     }
   }
 
-  // ─── Résultats / feedback ───
   static const Color success = AfconPalette.greenLight;
   static const Color error = AfconPalette.red;
   static const Color warning = AfconPalette.amber;
   static const Color info = AfconPalette.blue;
 
-  // ─── Classement ───
   static const Color qualified = AfconPalette.greenLight;
   static const Color bestThird = AfconPalette.gold;
   static const Color eliminated = AfconPalette.red;
-  static const Color neutral = Color(0x40FFFFFF);
+  static const Color host = AfconPalette.gold;
 
-  /// Couleur de l'indicateur de position dans un classement.
-  static Color forQualification(QualificationStatus status) {
-    switch (status) {
-      case QualificationStatus.qualified:
-        return qualified;
-      case QualificationStatus.bestThird:
-        return bestThird;
-      case QualificationStatus.eliminated:
-        return eliminated;
-      case QualificationStatus.host:
-        return primary;
-      case QualificationStatus.none:
-        return neutral;
-    }
-  }
-
-  // ─── Différence de buts ───
   static const Color goalDiffPositive = AfconPalette.greenLight;
   static const Color goalDiffNegative = AfconPalette.red;
   static const Color goalDiffNeutral = AfconPalette.textTertiary;
@@ -151,7 +117,6 @@ abstract final class AfconColors {
     return goalDiffNeutral;
   }
 
-  // ─── Podium ───
   static const Color goldMedal = AfconPalette.gold;
   static const Color silverMedal = AfconPalette.silver;
   static const Color bronzeMedal = AfconPalette.bronze;
@@ -169,7 +134,6 @@ abstract final class AfconColors {
     }
   }
 
-  // ─── Pays hôte ───
   static Color forHost(AfconCountry country) {
     switch (country) {
       case AfconCountry.kenya:
@@ -183,22 +147,10 @@ abstract final class AfconColors {
     }
   }
 
-  /// Couleur d'accent d'un groupe (A → H) pour les cartes de poule.
   static Color forGroup(int index) {
-    const cycle = [
-      AfconPalette.gold,
-      AfconPalette.green,
-      AfconPalette.red,
-      AfconPalette.blue,
-      AfconPalette.violet,
-      AfconPalette.redLight,
-      AfconPalette.greenLight,
-      AfconPalette.amber,
-    ];
-    return cycle[index % cycle.length];
+    return AfconGroupColors.ordered[index % AfconGroupColors.ordered.length];
   }
 
-  // ─── Postes de joueurs ───
   static Color forPosition(PlayerPosition position) {
     switch (position) {
       case PlayerPosition.goalkeeper:
@@ -212,15 +164,14 @@ abstract final class AfconColors {
     }
   }
 
-  // ─── Catégories éditoriales ───
   static Color forNewsCategory(String? raw) {
     final c = (raw ?? '').toLowerCase();
-    if (c.contains('flash') || c.contains('breaking')) return red;
-    if (c.contains('analyse') || c.contains('tactique')) return violet;
-    if (c.contains('stade') || c.contains('host')) return greenLight;
-    if (c.contains('official') || c.contains('caf')) return blue;
-    if (c.contains('player') || c.contains('joueur')) return gold;
-    return gold;
+    if (c.contains('flash') || c.contains('breaking')) return AfconPalette.red;
+    if (c.contains('analyse') || c.contains('tactique')) return AfconPalette.violet;
+    if (c.contains('stade') || c.contains('host')) return AfconPalette.greenLight;
+    if (c.contains('official') || c.contains('caf')) return AfconPalette.blue;
+    if (c.contains('player') || c.contains('joueur')) return AfconPalette.gold;
+    return AfconPalette.gold;
   }
 }
 
@@ -229,7 +180,6 @@ abstract final class AfconColors {
 // ═══════════════════════════════════════════════════════════════════════════
 
 abstract final class AfconGradients {
-  /// Fond héro des en-têtes de page.
   static const LinearGradient hero = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -237,14 +187,12 @@ abstract final class AfconGradients {
     stops: [0.0, 0.6, 1.0],
   );
 
-  /// Carte standard en relief.
   static const LinearGradient card = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [AfconPalette.cardBg, AfconPalette.surfaceLight],
   );
 
-  /// Bandeau live.
   static LinearGradient liveBanner = LinearGradient(
     colors: [
       AfconPalette.red.withOpacity(0.15),
@@ -252,7 +200,6 @@ abstract final class AfconGradients {
     ],
   );
 
-  /// Overlay lecture sur image (bas d'image).
   static const LinearGradient imageOverlay = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -264,7 +211,6 @@ abstract final class AfconGradients {
     stops: [0.25, 0.68, 1.0],
   );
 
-  /// Dégradé or pour éléments premium (finale, trophée).
   static const LinearGradient goldPremium = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -276,6 +222,26 @@ abstract final class AfconGradients {
         end: Alignment.bottomRight,
         colors: [color.withOpacity(0.22), AfconPalette.cardBg],
       );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🎨 COULEURS PAR GROUPE (A → H)
+// ═══════════════════════════════════════════════════════════════════════════
+
+abstract final class AfconGroupColors {
+  static const List<Color> ordered = <Color>[
+    Color(0xFFFFB800), // A — Or
+    Color(0xFF006233), // B — Vert
+    Color(0xFFE30613), // C — Rouge
+    Color(0xFF1E90FF), // D — Bleu
+    Color(0xFF9333EA), // E — Violet
+    Color(0xFFEF4444), // F — Corail
+    Color(0xFF10B981), // G — Émeraude
+    Color(0xFFF59E0B), // H — Ambre
+  ];
+
+  static Color of(GroupLetter letter) =>
+      ordered[letter.index % ordered.length];
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -409,8 +375,6 @@ abstract final class AfconTheme {
       ),
       progressIndicatorTheme:
           const ProgressIndicatorThemeData(color: AfconPalette.gold),
-      refreshIndicatorTheme:
-          const RefreshIndicatorThemeData(color: AfconPalette.gold),
     );
   }
 }
