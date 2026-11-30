@@ -37,7 +37,9 @@ enum ScheduleFilter { all, groupStage, knockout, hostsOnly }
 // ═══════════════════════════════════════════════════════════════════════════
 
 class MatchSchedulePage extends ConsumerStatefulWidget {
-  const MatchSchedulePage({super.key});
+  final String? initialTeamId;
+
+  const MatchSchedulePage({super.key, this.initialTeamId});
 
   @override
   ConsumerState<MatchSchedulePage> createState() => _MatchSchedulePageState();
@@ -60,6 +62,7 @@ class _MatchSchedulePageState extends ConsumerState<MatchSchedulePage>
   @override
   void initState() {
     super.initState();
+    _teamIdFilter = widget.initialTeamId;
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(_onTabChanged);
   }
@@ -966,7 +969,7 @@ class _ScheduleMatchCard extends StatelessWidget {
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
-                              '${stadium?.name ?? 'Stade'} · ${stadium?.city ?? '—'}',
+                                '${stadium?.name ?? 'Stade'} · ${stadium?.city ?? '—'}',
                                 style: const TextStyle(color: Colors.white38, fontSize: 10),
                                 overflow: TextOverflow.ellipsis,
                               ),
