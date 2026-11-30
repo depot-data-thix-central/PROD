@@ -17,7 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-
+import 'package:intl/intl.dart' hide TextDirection;
 import '../../core/afcon_light_theme.dart';
 import '../../models/afcon_models.dart';
 import '../../providers/afcon_favorites_provider.dart';
