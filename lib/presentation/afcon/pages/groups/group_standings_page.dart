@@ -15,7 +15,7 @@ import '../../models/afcon_models.dart';
 import '../../providers/afcon_match_provider.dart';
 import '../teams/team_detail_page.dart';
 import '../matches/match_detail_page.dart';
-
+import 'package:thix_id/presentation/afcon/core/afcon_colors.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 // 🎨 CHARTE GRAPHIQUE (partagée avec le module)
 // ═══════════════════════════════════════════════════════════════════════════
