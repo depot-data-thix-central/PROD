@@ -407,12 +407,12 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
                     ),
                   ),
                   _sliderRow(
-                    label: 'Voile',
+                    label: 'Voile & Flou',
                     valueText: '${(_draft.veil * 100).round()} %',
                     slider: Slider(
-                      value: _draft.veil.clamp(0.0, 0.9),
+                      value: _draft.veil.clamp(0.0, 1.0),
                       min: 0.0,
-                      max: 0.9,
+                      max: 1.0, // ✅ Modifié pour aller jusqu'à 100%
                       activeColor: p,
                       onChanged: (v) => _apply(_draft.copyWith(veil: v)),
                     ),
@@ -420,10 +420,10 @@ class _HubCustomizeSheetState extends State<HubCustomizeSheet> {
                   const SizedBox(height: 12),
 
                   // ── COULEUR DU VOILE (le blanc) ──
-                  _title('Couleur du voile (le blanc)'),
+                  _title('Couleur du voile / verre dépoli'),
                   const SizedBox(height: 4),
                   const Text(
-                    '0 % = aucune couche sur la photo (qualité maximale). '
+                    '0 % = photo nette sans voile. 100 % = effet verre dépoli opaque. '
                     'Sur un voile sombre, les textes passent en blanc automatiquement.',
                     style: TextStyle(color: HomeTheme.inkSoft, fontSize: 11.5, height: 1.35),
                   ),
