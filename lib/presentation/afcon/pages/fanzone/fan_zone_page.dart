@@ -2221,3 +2221,1386 @@ class _PredictionCard extends ConsumerWidget {
                     if (pred.endsAt != null)
                       Text(
                           l.t('ends_in',
+                              args: {'t': _ExpressPollCard._remaining(pred.endsAt!)}),
+                          style: const TextStyle(
+                              color: _kOrange,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🗳️ ONGLET VOTES (sondages + défis — admin crée · user vote/participe)
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _VotesTab extends ConsumerWidget {
+  final bool isAdmin;
+  final VoidCallback onOpenPoll;
+  final VoidCallback onOpenChallenge;
+  const _VotesTab({
+    required this.isAdmin,
+    required this.onOpenPoll,
+    required this.onOpenChallenge,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(fanZoneProvider);
+    final l = _FL.of(context);
+    final polls = state.polls.where((p) => p.isOpen).toList();
+    final challenges = state.openChallenges;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 120),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // ─── Sondages ───
+          Row(
+            children: [
+              Expanded(
+                child: _SectionHeader(
+                    title: l.t('votes_title'),
+                    icon: Icons.how_to_vote_rounded,
+                    color: _kOrange),
+              ),
+              if (isAdmin)
+                TextButton.icon(
+                  onPressed: onOpenPoll,
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(l.t('btn_poll'),
+                      style: const TextStyle(
+                          color: _kOrange,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (polls.isEmpty)
+            _Glass(
+              child: _EmptyState(
+                icon: Icons.poll_outlined,
+                title: l.t('polls_empty'),
+                sub: l.t('predictions_empty_sub'),
+                color: _kOrange,
+              ),
+            )
+          else
+            for (final p in polls) _ExpressPollCard(poll: p),
+
+          const SizedBox(height: 18),
+
+          // ─── Défis ───
+          Row(
+            children: [
+              Expanded(
+                child: _SectionHeader(
+                    title: l.t('challenges_title'),
+                    icon: Icons.celebration_rounded,
+                    color: _kLime),
+              ),
+              if (isAdmin)
+                TextButton.icon(
+                  onPressed: onOpenChallenge,
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(l.t('btn_challenge'),
+                      style: const TextStyle(
+                          color: _kLime,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (challenges.isEmpty)
+            _Glass(
+              child: _EmptyState(
+                icon: Icons.celebration_outlined,
+                title: l.t('challenges_empty'),
+                sub: l.t('predictions_empty_sub'),
+                color: _kLime,
+              ),
+            )
+          else
+            for (final c in challenges) _ChallengeCard(challenge: c),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChallengeCard extends ConsumerWidget {
+  final FanChallenge challenge;
+  const _ChallengeCard({required this.challenge});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = _FL.of(context);
+    final hasMedia =
+        challenge.imageUrl != null && challenge.imageUrl!.isNotEmpty;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _kLime.withOpacity(0.40)),
+        boxShadow: [
+          BoxShadow(
+            color: _kGreen.withOpacity(0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (hasMedia)
+            AspectRatio(
+              aspectRatio: 16 / 8,
+              child: CachedNetworkImage(
+                imageUrl: challenge.imageUrl!,
+                fit: BoxFit.cover,
+                placeholder: (_, __) => Container(color: _kLine),
+                errorWidget: (_, __, ___) => Container(
+                  color: _kLime.withOpacity(0.15),
+                  child: const Icon(Icons.celebration_rounded,
+                      color: _kLime, size: 34),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.celebration_rounded,
+                        color: _kLime, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(challenge.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: _kText,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(challenge.description,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: _kMuted, fontSize: 12, height: 1.4)),
+                if (challenge.prize != null &&
+                    challenge.prize!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.card_giftcard_rounded,
+                          size: 14, color: _kYellow),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(challenge.prize!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: _kGreenDeep,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                ],
+                if (challenge.rules.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  for (final r in challenge.rules.take(3))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            margin: const EdgeInsets.only(top: 5),
+                            width: 5,
+                            height: 5,
+                            decoration: const BoxDecoration(
+                              color: _kLime,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(r,
+                                style: const TextStyle(
+                                    color: _kMuted,
+                                    fontSize: 10.5,
+                                    height: 1.3)),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Icon(Icons.groups_rounded,
+                        size: 14, color: _kFaint),
+                    const SizedBox(width: 5),
+                    Text('${challenge.participationCount}',
+                        style: const TextStyle(
+                            color: _kMuted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                    FilledButton.icon(
+                      onPressed:
+                          challenge.participatedByMe || !challenge.isOpen
+                              ? null
+                              : () async {
+                                  HapticFeedback.selectionClick();
+                                  final ok = await ref
+                                      .read(fanZoneProvider.notifier)
+                                      .participateChallenge(challenge.id);
+                                  if (ok && context.mounted) {
+                                    ScaffoldMessenger.of(context)
+                                        .showSnackBar(SnackBar(
+                                      content: Text(l.t('part_success'),
+                                          style: const TextStyle(
+                                              color: Colors.white)),
+                                      backgroundColor: _kLime,
+                                      behavior: SnackBarBehavior.floating,
+                                      duration:
+                                          const Duration(seconds: 2),
+                                    ));
+                                  }
+                                },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: challenge.participatedByMe
+                            ? _kFaint
+                            : _kLime,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 9),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: Icon(
+                          challenge.participatedByMe
+                              ? Icons.check_rounded
+                              : Icons.add_rounded,
+                          size: 16),
+                      label: Text(
+                          challenge.participatedByMe
+                              ? l.t('participated')
+                              : l.t('participate'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 11.5)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 📅 ONGLET ÉVÉNEMENTS (admin crée · user s'inscrit)
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _EventsTab extends ConsumerWidget {
+  final bool isAdmin;
+  final VoidCallback onOpenEvent;
+  const _EventsTab({required this.isAdmin, required this.onOpenEvent});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(fanZoneProvider);
+    final l = _FL.of(context);
+    final events = state.upcomingEvents;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 120),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _SectionHeader(
+                    title: l.t('events_title'),
+                    icon: Icons.event_rounded,
+                    color: _kGreenDeep),
+              ),
+              if (isAdmin)
+                TextButton.icon(
+                  onPressed: onOpenEvent,
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(l.t('btn_event'),
+                      style: const TextStyle(
+                          color: _kGreenDeep,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (events.isEmpty)
+            _Glass(
+              child: _EmptyState(
+                icon: Icons.event_busy_rounded,
+                title: l.t('events_empty'),
+                sub: l.t('predictions_empty_sub'),
+                color: _kGreenDeep,
+              ),
+            )
+          else
+            for (final e in events) _EventCard(event: e),
+        ],
+      ),
+    );
+  }
+}
+
+class _EventCard extends ConsumerWidget {
+  final FanEvent event;
+  const _EventCard({required this.event});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = _FL.of(context);
+    final spots = event.capacity != null
+        ? (event.capacity! - event.registeredCount).clamp(0, 999999)
+        : null;
+    final hasCover =
+        event.coverUrl != null && event.coverUrl!.isNotEmpty;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _kLine),
+        boxShadow: [
+          BoxShadow(
+            color: _kGreen.withOpacity(0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (hasCover)
+            AspectRatio(
+              aspectRatio: 16 / 7,
+              child: CachedNetworkImage(
+                imageUrl: event.coverUrl!,
+                fit: BoxFit.cover,
+                placeholder: (_, __) => Container(color: _kLine),
+                errorWidget: (_, __, ___) => Container(
+                  color: _kGreen.withOpacity(0.12),
+                  child: const Icon(Icons.event_rounded,
+                      color: _kGreen, size: 34),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    // Bloc date (calendrier)
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            _kGreen.withOpacity(0.14),
+                            _kYellow.withOpacity(0.16),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _kGreen.withOpacity(0.25)),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${event.startsAt.day}',
+                              style: const TextStyle(
+                                  color: _kGreenDeep,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.0)),
+                          Text(_monthShort(event.startsAt),
+                              style: const TextStyle(
+                                  color: _kGreen,
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.4)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(event.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: _kText,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(Icons.place_rounded,
+                                  size: 12, color: _kFaint),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(event.location,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: _kMuted, fontSize: 11)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              const Icon(Icons.schedule_rounded,
+                                  size: 12, color: _kFaint),
+                              const SizedBox(width: 4),
+                              Text(_timeOf(event.startsAt),
+                                  style: const TextStyle(
+                                      color: _kMuted, fontSize: 11)),
+                              if (event.tag != null &&
+                                  event.tag!.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: _kCyan.withOpacity(0.14),
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: Text(event.tag!,
+                                      style: const TextStyle(
+                                          color: _kCyan,
+                                          fontSize: 8.5,
+                                          fontWeight: FontWeight.w800)),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(event.description,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: _kMuted, fontSize: 12, height: 1.4)),
+                const SizedBox(height: 12),
+                // Jauge de remplissage si capacité connue
+                if (event.capacity != null && event.capacity! > 0) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: event.fillRatio,
+                            minHeight: 6,
+                            backgroundColor: _kLine,
+                            valueColor: AlwaysStoppedAnimation(
+                                event.isFull ? _kRed : _kGreen),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text('${event.registeredCount}/${event.capacity}',
+                          style: const TextStyle(
+                              color: _kMuted,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Row(
+                  children: [
+                    if (spots != null)
+                      Expanded(
+                        child: Text(
+                            event.isFull
+                                ? l.t('full')
+                                : l.t('spots_left', args: {'n': '$spots'}),
+                            style: TextStyle(
+                                color: event.isFull ? _kRed : _kGreen,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800)),
+                      )
+                    else
+                      const Spacer(),
+                    FilledButton.icon(
+                      onPressed: event.isFull && !event.registeredByMe
+                          ? null
+                          : () async {
+                              HapticFeedback.selectionClick();
+                              final ok = await ref
+                                  .read(fanZoneProvider.notifier)
+                                  .registerEvent(event.id);
+                              if (ok && context.mounted) {
+                                ScaffoldMessenger.of(context)
+                                    .showSnackBar(SnackBar(
+                                  content: Text(l.t('reg_success'),
+                                      style: const TextStyle(
+                                          color: Colors.white)),
+                                  backgroundColor: _kGreen,
+                                  behavior: SnackBarBehavior.floating,
+                                  duration: const Duration(seconds: 2),
+                                ));
+                              }
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor:
+                            event.registeredByMe ? _kFaint : _kGreen,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 9),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: Icon(
+                          event.registeredByMe
+                              ? Icons.check_rounded
+                              : Icons.person_add_alt_1_rounded,
+                          size: 16),
+                      label: Text(
+                          event.registeredByMe
+                              ? l.t('registered')
+                              : l.t('register'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 11.5)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _monthShort(DateTime d) {
+    const m = [
+      'JAN', 'FEV', 'MAR', 'AVR', 'MAI', 'JUI',
+      'JUL', 'AOU', 'SEP', 'OCT', 'NOV', 'DEC'
+    ];
+    return m[(d.month - 1).clamp(0, 11)];
+  }
+
+  static String _timeOf(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ⛔ SHEETS ADMIN (création — adminCreate* gardées par le notifier)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Coque blanche verre dépoli commune à toutes les sheets admin.
+class _AdminSheetShell extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final Widget child;
+  const _AdminSheetShell({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _FL.of(context);
+    return Directionality(
+      textDirection: l.isRtl ? TextDirection.rtl : TextDirection.ltr,
+      child: DraggableScrollableSheet(
+        initialChildSize: 0.72,
+        minChildSize: 0.5,
+        maxChildSize: 0.92,
+        expand: false,
+        builder: (context, scroll) => Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(24)),
+            border: const Border(top: BorderSide(color: _kLine)),
+          ),
+          child: ListView(
+            controller: scroll,
+            padding: EdgeInsets.fromLTRB(
+                18, 12, 18, MediaQuery.of(context).viewInsets.bottom + 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: _kGreen.withOpacity(0.25),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: color.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: color.withOpacity(0.3)),
+                    ),
+                    child: Icon(icon, color: color, size: 18),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(title,
+                        style: const TextStyle(
+                            color: _kText,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900)),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: _kRed.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: _kRed.withOpacity(0.35)),
+                    ),
+                    child: Text(l.t('admin_only'),
+                        style: const TextStyle(
+                            color: _kRed,
+                            fontSize: 8,
+                            fontWeight: FontWeight.w900)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              child,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Champ texte standardisé pour les forms admin.
+class _AdminField extends StatelessWidget {
+  final TextEditingController ctrl;
+  final String label;
+  final int maxLines;
+  final TextInputType? kb;
+  final String? hint;
+  const _AdminField({
+    required this.ctrl,
+    required this.label,
+    this.maxLines = 1,
+    this.kb,
+    this.hint,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: ctrl,
+        maxLines: maxLines,
+        keyboardType: kb,
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          labelStyle: const TextStyle(color: _kMuted, fontSize: 12),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: _kLine)),
+          enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: _kLine)),
+          focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: _kGreen, width: 1.6)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bouton « Enregistrer » réutilisable (état loading inclus).
+class _AdminSaveButton extends StatelessWidget {
+  final bool saving;
+  final Color color;
+  final VoidCallback onPressed;
+  const _AdminSaveButton({
+    required this.saving,
+    required this.color,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _FL.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: FilledButton.icon(
+          onPressed: saving ? null : onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: color,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14)),
+          ),
+          icon: saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white))
+              : const Icon(Icons.check_rounded, size: 18),
+          label: Text(saving ? '…' : l.t('save'),
+              style:
+                  const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── 1. SONDAGE ───
+class _AdminPollSheet extends ConsumerStatefulWidget {
+  const _AdminPollSheet();
+  @override
+  ConsumerState<_AdminPollSheet> createState() => _AdminPollSheetState();
+}
+
+class _AdminPollSheetState extends ConsumerState<_AdminPollSheet> {
+  final _q = TextEditingController();
+  final _opts = TextEditingController();
+  final _ends = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _opts.text = '';
+  }
+
+  @override
+  void dispose() {
+    _q.dispose();
+    _opts.dispose();
+    _ends.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final l = _FL.of(context);
+    final options = _opts.text
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (_q.text.trim().isEmpty || options.length < 2) {
+      _snack(l.t('error_generic'), _kRed);
+      return;
+    }
+    setState(() => _saving = true);
+    final res = await ref.read(fanZoneProvider.notifier).adminCreatePoll(
+          question: _q.text.trim(),
+          optionLabels: options,
+          endsAt: DateTime.tryParse(_ends.text.trim()),
+        );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (res != null) {
+      Navigator.pop(context);
+      _snack(l.t('publish_success'), _kGreen);
+    } else {
+      _snack(ref.read(fanZoneProvider).errorMessage ?? l.t('error_generic'),
+          _kRed);
+    }
+  }
+
+  void _snack(String msg, Color bg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(color: Colors.white)),
+      backgroundColor: bg,
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _FL.of(context);
+    return _AdminSheetShell(
+      title: l.t('btn_poll'),
+      icon: Icons.poll_rounded,
+      color: _kOrange,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _AdminField(ctrl: _q, label: l.t('f_question')),
+          _AdminField(
+              ctrl: _opts,
+              label: l.t('f_options'),
+              maxLines: 5,
+              hint: 'Option 1\nOption 2\nOption 3'),
+          _AdminField(
+              ctrl: _ends,
+              label: l.t('f_ends'),
+              hint: '2027-06-20 18:00',
+              kb: TextInputType.datetime),
+          _AdminSaveButton(
+              saving: _saving, color: _kOrange, onPressed: _save),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── 2. PRONOSTIC ───
+class _AdminPredictionSheet extends ConsumerStatefulWidget {
+  const _AdminPredictionSheet();
+  @override
+  ConsumerState<_AdminPredictionSheet> createState() =>
+      _AdminPredictionSheetState();
+}
+
+class _AdminPredictionSheetState
+    extends ConsumerState<_AdminPredictionSheet> {
+  final _title = TextEditingController();
+  final _home = TextEditingController();
+  final _homeFlag = TextEditingController(text: '🏳️');
+  final _away = TextEditingController();
+  final _awayFlag = TextEditingController(text: '🏳️');
+  final _scores = TextEditingController();
+  final _ends = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _home.dispose();
+    _homeFlag.dispose();
+    _away.dispose();
+    _awayFlag.dispose();
+    _scores.dispose();
+    _ends.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final l = _FL.of(context);
+    final scores = _scores.text
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (_title.text.trim().isEmpty ||
+        _home.text.trim().isEmpty ||
+        _away.text.trim().isEmpty ||
+        scores.isEmpty) {
+      _snack(l.t('error_generic'), _kRed);
+      return;
+    }
+    setState(() => _saving = true);
+    final res = await ref
+        .read(fanZoneProvider.notifier)
+        .adminCreatePrediction(
+          title: _title.text.trim(),
+          homeLabel: _home.text.trim(),
+          homeFlag:
+              _homeFlag.text.trim().isEmpty ? '🏳️' : _homeFlag.text.trim(),
+          awayLabel: _away.text.trim(),
+          awayFlag:
+              _awayFlag.text.trim().isEmpty ? '🏳️' : _awayFlag.text.trim(),
+          scoreOptions: scores,
+          endsAt: DateTime.tryParse(_ends.text.trim()),
+        );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (res != null) {
+      Navigator.pop(context);
+      _snack(l.t('publish_success'), _kGreen);
+    } else {
+      _snack(ref.read(fanZoneProvider).errorMessage ?? l.t('error_generic'),
+          _kRed);
+    }
+  }
+
+  void _snack(String msg, Color bg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(color: Colors.white)),
+      backgroundColor: bg,
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _FL.of(context);
+    return _AdminSheetShell(
+      title: l.t('btn_prediction'),
+      icon: Icons.emoji_events_rounded,
+      color: _kRed,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _AdminField(ctrl: _title, label: l.t('f_title')),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                  child: _AdminField(ctrl: _home, label: l.t('f_home'))),
+              const SizedBox(width: 8),
+              SizedBox(
+                  width: 72,
+                  child: _AdminField(ctrl: _homeFlag, label: l.t('f_flag'))),
+            ],
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                  child: _AdminField(ctrl: _away, label: l.t('f_away'))),
+              const SizedBox(width: 8),
+              SizedBox(
+                  width: 72,
+                  child: _AdminField(ctrl: _awayFlag, label: l.t('f_flag'))),
+            ],
+          ),
+          _AdminField(
+              ctrl: _scores,
+              label: l.t('f_scores'),
+              maxLines: 4,
+              hint: '2-1\n1-1\n0-2'),
+          _AdminField(
+              ctrl: _ends,
+              label: l.t('f_ends'),
+              hint: '2027-06-20 18:00',
+              kb: TextInputType.datetime),
+          _AdminSaveButton(
+              saving: _saving, color: _kRed, onPressed: _save),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── 3. DÉFI / CHALLENGE ───
+class _AdminChallengeSheet extends ConsumerStatefulWidget {
+  const _AdminChallengeSheet();
+  @override
+  ConsumerState<_AdminChallengeSheet> createState() =>
+      _AdminChallengeSheetState();
+}
+
+class _AdminChallengeSheetState
+    extends ConsumerState<_AdminChallengeSheet> {
+  final _title = TextEditingController();
+  final _desc = TextEditingController();
+  final _rules = TextEditingController();
+  final _prize = TextEditingController();
+  final _image = TextEditingController();
+  final _ends = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _desc.dispose();
+    _rules.dispose();
+    _prize.dispose();
+    _image.dispose();
+    _ends.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final l = _FL.of(context);
+    if (_title.text.trim().isEmpty) {
+      _snack(l.t('error_generic'), _kRed);
+      return;
+    }
+    setState(() => _saving = true);
+    final res = await ref
+        .read(fanZoneProvider.notifier)
+        .adminCreateChallenge(
+          title: _title.text.trim(),
+          description: _desc.text.trim(),
+          rules: _rules.text
+              .split('\n')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList(),
+          prize: _prize.text.trim().isEmpty ? null : _prize.text.trim(),
+          imageUrl: _image.text.trim().isEmpty ? null : _image.text.trim(),
+          endsAt: DateTime.tryParse(_ends.text.trim()),
+        );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (res != null) {
+      Navigator.pop(context);
+      _snack(l.t('publish_success'), _kGreen);
+    } else {
+      _snack(ref.read(fanZoneProvider).errorMessage ?? l.t('error_generic'),
+          _kRed);
+    }
+  }
+
+  void _snack(String msg, Color bg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(color: Colors.white)),
+      backgroundColor: bg,
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _FL.of(context);
+    return _AdminSheetShell(
+      title: l.t('btn_challenge'),
+      icon: Icons.celebration_rounded,
+      color: _kLime,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _AdminField(ctrl: _title, label: l.t('f_title')),
+          _AdminField(ctrl: _desc, label: l.t('f_desc'), maxLines: 3),
+          _AdminField(
+              ctrl: _rules,
+              label: l.t('f_rules'),
+              maxLines: 4,
+              hint: 'Règle 1\nRègle 2'),
+          _AdminField(ctrl: _prize, label: l.t('f_prize')),
+          _AdminField(ctrl: _image, label: 'Image URL'),
+          _AdminField(
+              ctrl: _ends,
+              label: l.t('f_ends'),
+              hint: '2027-07-01 23:59',
+              kb: TextInputType.datetime),
+          _AdminSaveButton(
+              saving: _saving, color: _kLime, onPressed: _save),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── 4. ÉVÉNEMENT ───
+class _AdminEventSheet extends ConsumerStatefulWidget {
+  const _AdminEventSheet();
+  @override
+  ConsumerState<_AdminEventSheet> createState() => _AdminEventSheetState();
+}
+
+class _AdminEventSheetState extends ConsumerState<_AdminEventSheet> {
+  final _title = TextEditingController();
+  final _desc = TextEditingController();
+  final _loc = TextEditingController();
+  final _cap = TextEditingController();
+  final _cover = TextEditingController();
+  final _tag = TextEditingController();
+  DateTime _start = DateTime.now().add(const Duration(days: 1));
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _desc.dispose();
+    _loc.dispose();
+    _cap.dispose();
+    _cover.dispose();
+    _tag.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _start,
+      firstDate: now.subtract(const Duration(days: 1)),
+      lastDate: now.add(const Duration(days: 730)),
+      helpText: _FL.of(context).t('f_start'),
+    );
+    if (picked == null) return;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_start),
+    );
+    setState(() => _start = t == null
+        ? DateTime(picked.year, picked.month, picked.day)
+        : DateTime(picked.year, picked.month, picked.day, t.hour, t.minute));
+  }
+
+  Future<void> _save() async {
+    final l = _FL.of(context);
+    if (_title.text.trim().isEmpty || _loc.text.trim().isEmpty) {
+      _snack(l.t('error_generic'), _kRed);
+      return;
+    }
+    setState(() => _saving = true);
+    final res = await ref.read(fanZoneProvider.notifier).adminCreateEvent(
+          title: _title.text.trim(),
+          description: _desc.text.trim(),
+          location: _loc.text.trim(),
+          startsAt: _start,
+          capacity: int.tryParse(_cap.text.trim()),
+          coverUrl: _cover.text.trim().isEmpty ? null : _cover.text.trim(),
+          tag: _tag.text.trim().isEmpty ? null : _tag.text.trim(),
+        );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (res != null) {
+      Navigator.pop(context);
+      _snack(l.t('publish_success'), _kGreen);
+    } else {
+      _snack(ref.read(fanZoneProvider).errorMessage ?? l.t('error_generic'),
+          _kRed);
+    }
+  }
+
+  void _snack(String msg, Color bg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(color: Colors.white)),
+      backgroundColor: bg,
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _FL.of(context);
+    return _AdminSheetShell(
+      title: l.t('btn_event'),
+      icon: Icons.event_rounded,
+      color: _kGreenDeep,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _AdminField(ctrl: _title, label: l.t('f_title')),
+          _AdminField(ctrl: _desc, label: l.t('f_desc'), maxLines: 3),
+          _AdminField(ctrl: _loc, label: l.t('f_location')),
+          // Sélecteur de date/heure
+          InkWell(
+            onTap: _pickDate,
+            borderRadius: BorderRadius.circular(12),
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: l.t('f_start'),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: _kLine)),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: _kLine)),
+                suffixIcon: const Icon(Icons.calendar_month_rounded,
+                    color: _kGreen, size: 18),
+              ),
+              child: Text(
+                  '${_start.day.toString().padLeft(2, '0')}/'
+                  '${_start.month.toString().padLeft(2, '0')}/'
+                  '${_start.year} '
+                  '${_start.hour.toString().padLeft(2, '0')}:'
+                  '${_start.minute.toString().padLeft(2, '0')}',
+                  style: const TextStyle(color: _kText, fontSize: 13)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _AdminField(
+              ctrl: _cap,
+              label: l.t('f_capacity'),
+              kb: TextInputType.number),
+          _AdminField(ctrl: _cover, label: 'Cover URL'),
+          _AdminField(ctrl: _tag, label: 'Tag', hint: 'Fan Walk, Concert…'),
+          _AdminSaveButton(
+              saving: _saving, color: _kGreenDeep, onPressed: _save),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── 5. ZONE PAYS (créée après qualification) ───
+class _AdminZoneSheet extends ConsumerStatefulWidget {
+  const _AdminZoneSheet();
+  @override
+  ConsumerState<_AdminZoneSheet> createState() => _AdminZoneSheetState();
+}
+
+class _AdminZoneSheetState extends ConsumerState<_AdminZoneSheet> {
+  final _iso = TextEditingController();
+  final _name = TextEditingController();
+  final _flag = TextEditingController(text: '🏳️');
+  final _accent = TextEditingController();
+  bool _qualified = true;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _iso.dispose();
+    _name.dispose();
+    _flag.dispose();
+    _accent.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final l = _FL.of(context);
+    final iso = _iso.text.trim().toUpperCase();
+    if (iso.length != 2 || _name.text.trim().isEmpty) {
+      _snack(l.t('error_generic'), _kRed);
+      return;
+    }
+    setState(() => _saving = true);
+    final res = await ref.read(fanZoneProvider.notifier).adminCreateFanZone(
+          iso: iso,
+          name: _name.text.trim(),
+          flag: _flag.text.trim().isEmpty ? '🏳️' : _flag.text.trim(),
+          qualified: _qualified,
+          accentHex: _accent.text.trim().isEmpty ? null : _accent.text.trim(),
+        );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (res != null) {
+      Navigator.pop(context);
+      _snack(l.t('publish_success'), _kGreen);
+    } else {
+      _snack(ref.read(fanZoneProvider).errorMessage ?? l.t('error_generic'),
+          _kRed);
+    }
+  }
+
+  void _snack(String msg, Color bg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(color: Colors.white)),
+      backgroundColor: bg,
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _FL.of(context);
+    return _AdminSheetShell(
+      title: l.t('countries_title'),
+      icon: Icons.public_rounded,
+      color: _kCyan,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Aide : la zone n'est visible des users que si qualified = true
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: _kCyan.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _kCyan.withOpacity(0.25)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.info_outline_rounded,
+                    color: _kCyan, size: 16),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(l.t('countries_empty_sub'),
+                      style: const TextStyle(
+                          color: _kMuted, fontSize: 10.5, height: 1.35)),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                  width: 90,
+                  child: _AdminField(ctrl: _iso, label: l.t('f_iso'), hint: 'KE')),
+              const SizedBox(width: 8),
+              Expanded(child: _AdminField(ctrl: _name, label: l.t('f_name'))),
+            ],
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                  width: 90,
+                  child: _AdminField(ctrl: _flag, label: l.t('f_flag'))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child:
+                      _AdminField(ctrl: _accent, label: l.t('f_accent'), hint: '#006B3F')),
+            ],
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.t('f_qualified'),
+                style: const TextStyle(color: _kText, fontSize: 13)),
+            value: _qualified,
+            activeColor: _kCyan,
+            onChanged: (v) => setState(() => _qualified = v),
+          ),
+          _AdminSaveButton(
+              saving: _saving, color: _kCyan, onPressed: _save),
+        ],
+      ),
+    );
+  }
+}
