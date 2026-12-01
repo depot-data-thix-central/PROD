@@ -1,13 +1,10 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/pages/fanzone/fan_zone_page.dart
-// 🎉 FAN ZONE CAN 2027 — design charte officielle CLAIR (d'après la maquette)
-// ─ Pastilles : Accueil · Espaces · Pronostics · Votes · Événements
-// ─ Accueil : fil (compositeur + posts) + colonne droite RÉTRACTABLE
-//   (repos = 50 % de sa largeur · agrandie · masquée)
-// ─ Autres activités · « À ne pas manquer » (admin : photo + texte)
-// ─ Barre du bas : Fan Zone · Pronostics · ✏️ · Événements · Profil
-// ─ Création (sondage / pronostic / défi / événement / à la une / espace) = ADMIN
-// ─ 5 langues (EN FR SW PT AR) + lecture de droite à gauche pour l'arabe
+// 🎉 FAN ZONE CAN 2027 — refonte « vrai réseau social »
+// ─ Accueil = stories horizontales + compositeur + fil PLEINE LARGEUR
+// ─ Découvrir = match du jour · classement · espaces · sondage · activités ·
+//   « À ne pas manquer » (l'ancienne colonne latérale, en pleine largeur)
+// ─ Icônes réduites · post cards agrandies · 5 langues + RTL
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:ui' as ui;
@@ -29,8 +26,6 @@ import '../../widgets/fanzone_sidebar.dart';
 import '../../widgets/fanzone_strings.dart';
 import 'fan_zone_country_page.dart';
 
-enum _Sb { collapsed, rest, full }
-
 class FanZonePage extends ConsumerStatefulWidget {
   const FanZonePage({super.key, this.initialTab = 0});
   final int initialTab;
@@ -42,8 +37,7 @@ class FanZonePage extends ConsumerStatefulWidget {
 class _FanZonePageState extends ConsumerState<FanZonePage> {
   final _scroll = ScrollController();
   final _composerKey = GlobalKey<FanComposerState>();
-  late int _tab = widget.initialTab.clamp(0, 4);
-  _Sb _sb = _Sb.rest;
+  late int _tab = widget.initialTab.clamp(0, 5);
 
   @override
   void initState() {
@@ -192,28 +186,28 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
                       pinned: true,
                       elevation: 0,
                       scrolledUnderElevation: 0,
-                      toolbarHeight: 60,
+                      toolbarHeight: 56,
                       backgroundColor: Colors.transparent,
                       surfaceTintColor: Colors.transparent,
                       iconTheme: const IconThemeData(color: AfcColors.text),
                       flexibleSpace: afcGlassFlex(),
-                      title: Row(children: [const _Logo(size: 34), const SizedBox(width: 10), Expanded(child: afcBarTitle('${l.f('title')} · CAN 2027', l.f('hosts_line')))]),
+                      title: Row(children: [const _Logo(size: 30), const SizedBox(width: 9), Expanded(child: afcBarTitle('${l.f('title')} · CAN 2027', l.f('hosts_line')))]),
                       actions: [
-                        if (isAdmin) Container(margin: const EdgeInsetsDirectional.only(end: 4), padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3), decoration: BoxDecoration(color: AfcColors.red.withOpacity(0.12), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.admin_panel_settings_rounded, size: 15, color: AfcColors.red)),
-                        IconButton(tooltip: l.f('refresh'), icon: const Icon(Icons.refresh_rounded, color: AfcColors.green), onPressed: () => ref.read(fanZoneProvider.notifier).refresh()),
+                        if (isAdmin) Container(margin: const EdgeInsetsDirectional.only(end: 4), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: AfcColors.red.withOpacity(0.12), borderRadius: BorderRadius.circular(9)), child: const Icon(Icons.admin_panel_settings_rounded, size: 13, color: AfcColors.red)),
+                        IconButton(tooltip: l.f('refresh'), iconSize: 20, icon: const Icon(Icons.refresh_rounded, color: AfcColors.green), onPressed: () => ref.read(fanZoneProvider.notifier).refresh()),
                         const SizedBox(width: 4),
                       ],
                     ),
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 130),
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 120),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _Pills(
                               index: _tab,
                               onChanged: _goTab,
-                              items: [(Icons.home_rounded, l.f('tab_home')), (Icons.public_rounded, l.f('tab_countries')), (Icons.emoji_events_rounded, l.f('tab_predictions')), (Icons.how_to_vote_rounded, l.f('tab_votes')), (Icons.event_rounded, l.f('tab_events'))],
+                              items: [(Icons.home_rounded, l.f('tab_home')), (Icons.public_rounded, l.f('tab_countries')), (Icons.emoji_events_rounded, l.f('tab_predictions')), (Icons.how_to_vote_rounded, l.f('tab_votes')), (Icons.event_rounded, l.f('tab_events')), (Icons.explore_rounded, l.f('tab_discover'))],
                             ),
                             const SizedBox(height: 12),
                             if (state.errorMessage != null) ...[_ErrorBanner(message: state.errorMessage!, onDismiss: () => ref.read(fanZoneProvider.notifier).clearError()), const SizedBox(height: 12)],
@@ -222,6 +216,7 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
                             if (_tab == 2) _predictions(l, state, isAdmin),
                             if (_tab == 3) _votes(l, state, isAdmin),
                             if (_tab == 4) _events(l, state, isAdmin),
+                            if (_tab == 5) _discover(l, state, isAdmin),
                           ],
                         ),
                       ),
@@ -260,7 +255,7 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
     );
   }
 
-  // ───────────────────────── ACCUEIL ─────────────────────────
+  // ───────────────────────── ACCUEIL = FIL PUR ─────────────────────────
 
   Widget _home(AfcLang l, FanZoneState state, bool isAdmin) {
     final actions = isAdmin
@@ -278,65 +273,33 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
           ]
         : const <FanComposerAction>[];
 
-    final feed = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 📸 Stories horizontales (comme un vrai réseau social)
+        _StoriesBar(stories: state.stories, addLabel: l.f('story_add'), onAdd: _addStory, onView: _viewStory),
+        const SizedBox(height: 12),
+        // ✍️ Compositeur pleine largeur
         FanComposer(key: _composerKey, primary: actions, more: more, canOfficial: isAdmin),
         const SizedBox(height: 12),
-        if (state.posts.isEmpty)
+        // 📰 Fil pleine largeur → post cards agrandies
+        if (state.isLoading && state.posts.isEmpty)
+          const Padding(padding: EdgeInsets.symmetric(vertical: 40), child: Center(child: CircularProgressIndicator(color: AfcColors.green)))
+        else if (state.posts.isEmpty)
           AfcGlass(child: FanEmpty(icon: Icons.forum_rounded, title: l.f('empty_feed'), sub: l.f('empty_feed_sub')))
         else
           for (final p in state.posts) FanPostCard(post: p),
       ],
     );
+  }
 
+  // ───────────────────────── DÉCOUVRIR (ex-colonne latérale) ─────────────────────────
+
+  Widget _discover(AfcLang l, FanZoneState state, bool isAdmin) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LayoutBuilder(builder: (context, c) {
-          final full = (c.maxWidth * 0.54).clamp(210.0, 430.0).toDouble();
-          final rest = full / 2; // repos = 50 %
-          final target = _sb == _Sb.full ? full : (_sb == _Sb.rest ? rest : 0.0);
-          final compact = target < 170;
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: feed),
-              const SizedBox(width: 8),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-                alignment: AlignmentDirectional.topEnd,
-                child: target == 0
-                    ? _RevealTab(tooltip: l.f('sb_show'), onTap: () => setState(() => _sb = _Sb.rest))
-                    : SizedBox(
-                        width: target,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  _MiniBtn(
-                                    icon: _sb == _Sb.full ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
-                                    tooltip: _sb == _Sb.full ? l.f('sb_rest') : l.f('sb_wide'),
-                                    onTap: () => setState(() => _sb = _sb == _Sb.full ? _Sb.rest : _Sb.full),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  _MiniBtn(icon: Icons.visibility_off_rounded, tooltip: l.f('sb_hide'), onTap: () => setState(() => _sb = _Sb.collapsed)),
-                                ],
-                              ),
-                            ),
-                            FanSidebar(compact: compact, onTab: _goTab, onOpenZone: _openZone, onAddStory: _addStory, onViewStory: _viewStory),
-                          ],
-                        ),
-                      ),
-              ),
-            ],
-          );
-        }),
+        FanSidebar(compact: false, onTab: _goTab, onOpenZone: _openZone, onAddStory: _addStory, onViewStory: _viewStory),
         const SizedBox(height: 14),
         _activities(l),
         const SizedBox(height: 14),
@@ -347,26 +310,26 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
 
   Widget _activities(AfcLang l) {
     return AfcGlass(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           FanHeader(title: l.f('activities_title'), icon: Icons.grid_view_rounded),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           GridView.count(
             crossAxisCount: 3,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            childAspectRatio: 1.15,
+            mainAxisSpacing: 10,
+            childAspectRatio: 1.25,
             children: [
-              AfcDot(icon: Icons.quiz_rounded, label: l.f('act_quiz'), color: AfcColors.orange, size: 42, onTap: () => _soon(l.f('act_quiz'))),
-              AfcDot(icon: Icons.celebration_rounded, label: l.f('act_challenges'), color: AfcColors.lime, size: 42, onTap: () => _goTab(3)),
-              AfcDot(icon: Icons.photo_library_rounded, label: l.f('act_gallery'), color: AfcColors.cyan, size: 42, onTap: () => _media(video: false)),
-              AfcDot(icon: Icons.smart_display_rounded, label: l.f('act_videos'), color: AfcColors.red, size: 42, onTap: () => _media(video: true)),
-              AfcDot(icon: Icons.event_rounded, label: l.f('act_events'), color: AfcColors.greenDeep, size: 42, onTap: () => _goTab(4)),
-              AfcDot(icon: Icons.forum_rounded, label: l.f('act_chat'), color: AfcColors.green, size: 42, onTap: () => _goTab(0)),
+              AfcDot(icon: Icons.quiz_rounded, label: l.f('act_quiz'), color: AfcColors.orange, size: 36, onTap: () => _soon(l.f('act_quiz'))),
+              AfcDot(icon: Icons.celebration_rounded, label: l.f('act_challenges'), color: AfcColors.lime, size: 36, onTap: () => _goTab(3)),
+              AfcDot(icon: Icons.photo_library_rounded, label: l.f('act_gallery'), color: AfcColors.cyan, size: 36, onTap: () => _media(video: false)),
+              AfcDot(icon: Icons.smart_display_rounded, label: l.f('act_videos'), color: AfcColors.red, size: 36, onTap: () => _media(video: true)),
+              AfcDot(icon: Icons.event_rounded, label: l.f('act_events'), color: AfcColors.greenDeep, size: 36, onTap: () => _goTab(4)),
+              AfcDot(icon: Icons.forum_rounded, label: l.f('act_chat'), color: AfcColors.green, size: 36, onTap: () => _goTab(0)),
             ],
           ),
         ],
@@ -386,7 +349,7 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
           icon: Icons.public_rounded,
           color: AfcColors.cyan,
           subtitle: l.f('countries_title'),
-          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), onPressed: () => _sheet(const FanAdminZoneSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.green, size: 28)) : null,
+          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), iconSize: 24, onPressed: () => _sheet(const FanAdminZoneSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.green)) : null,
         ),
         const SizedBox(height: 12),
         if (zones.isEmpty)
@@ -414,7 +377,7 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
           title: l.f('predictions_title'),
           icon: Icons.emoji_events_rounded,
           color: AfcColors.red,
-          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), onPressed: () => _sheet(const FanAdminPredictionSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.red, size: 28)) : null,
+          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), iconSize: 24, onPressed: () => _sheet(const FanAdminPredictionSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.red)) : null,
         ),
         const SizedBox(height: 12),
         if (preds.isEmpty)
@@ -437,7 +400,7 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
           title: l.f('votes_title'),
           icon: Icons.how_to_vote_rounded,
           color: AfcColors.orange,
-          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), onPressed: () => _sheet(const FanAdminPollSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.orange, size: 28)) : null,
+          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), iconSize: 24, onPressed: () => _sheet(const FanAdminPollSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.orange)) : null,
         ),
         const SizedBox(height: 12),
         if (polls.isEmpty)
@@ -449,7 +412,7 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
           title: l.f('challenges_title'),
           icon: Icons.celebration_rounded,
           color: AfcColors.lime,
-          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), onPressed: () => _sheet(const FanAdminChallengeSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.green, size: 28)) : null,
+          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), iconSize: 24, onPressed: () => _sheet(const FanAdminChallengeSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.green)) : null,
         ),
         const SizedBox(height: 12),
         if (challenges.isEmpty)
@@ -471,7 +434,7 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
           title: l.f('events_title'),
           icon: Icons.event_rounded,
           color: AfcColors.greenDeep,
-          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), onPressed: () => _sheet(const FanAdminEventSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.green, size: 28)) : null,
+          trailing: isAdmin ? IconButton(tooltip: l.f('admin_create'), iconSize: 24, onPressed: () => _sheet(const FanAdminEventSheet()), icon: const Icon(Icons.add_circle_rounded, color: AfcColors.green)) : null,
         ),
         const SizedBox(height: 12),
         if (events.isEmpty)
@@ -479,6 +442,111 @@ class _FanZonePageState extends ConsumerState<FanZonePage> {
         else
           for (final e in events) FanEventCard(event: e),
       ],
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 📸 STORIES HORIZONTALES
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _StoriesBar extends StatelessWidget {
+  final List<FanStory> stories;
+  final String addLabel;
+  final VoidCallback onAdd;
+  final ValueChanged<FanStory> onView;
+  const _StoriesBar({required this.stories, required this.addLabel, required this.onAdd, required this.onView});
+
+  @override
+  Widget build(BuildContext context) {
+    return AfcGlass(
+      radius: 20,
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+      child: SizedBox(
+        height: 86,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: stories.length + 1,
+          separatorBuilder: (_, __) => const SizedBox(width: 10),
+          itemBuilder: (_, i) {
+            if (i == 0) return _AddStoryBubble(label: addLabel, onTap: onAdd);
+            final s = stories[i - 1];
+            return _StoryBubble(story: s, onTap: () => onView(s));
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _StoryBubble extends StatelessWidget {
+  final FanStory story;
+  final VoidCallback onTap;
+  const _StoryBubble({required this.story, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 60,
+        child: Column(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              padding: const EdgeInsets.all(2.5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: story.seen ? null : const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [AfcColors.lime, AfcColors.green, AfcColors.yellow]),
+                border: story.seen ? Border.all(color: AfcColors.faint, width: 1.5) : null,
+              ),
+              child: Container(
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                padding: const EdgeInsets.all(2),
+                child: ClipOval(
+                  child: story.thumbUrl.isEmpty
+                      ? Container(color: AfcColors.line, child: const Icon(Icons.person_rounded, color: AfcColors.faint, size: 22))
+                      : CachedNetworkImage(imageUrl: story.thumbUrl, width: 46, height: 46, fit: BoxFit.cover, placeholder: (_, __) => Container(color: AfcColors.line), errorWidget: (_, __, ___) => Container(color: AfcColors.line, child: const Icon(Icons.person_rounded, color: AfcColors.faint, size: 22))),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(story.userName, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: AfcColors.muted, fontSize: 9, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddStoryBubble extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  const _AddStoryBubble({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: SizedBox(
+        width: 60,
+        child: Column(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: AfcColors.green.withOpacity(0.06), border: Border.all(color: AfcColors.green.withOpacity(0.4), width: 1.5)),
+              child: const Icon(Icons.add_rounded, color: AfcColors.green, size: 24),
+            ),
+            const SizedBox(height: 4),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: AfcColors.green, fontSize: 9, fontWeight: FontWeight.w800)),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -511,7 +579,7 @@ class _Logo extends StatelessWidget {
   }
 }
 
-/// Pastilles horizontales (Accueil · Espaces · Pronostics · Votes · Événements).
+/// Pastilles horizontales — icônes 14, texte 11 (réduit).
 class _Pills extends StatelessWidget {
   final int index;
   final ValueChanged<int> onChanged;
@@ -521,30 +589,30 @@ class _Pills extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 44,
+      height: 38,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, __) => const SizedBox(width: 7),
         itemBuilder: (_, i) {
           final sel = i == index;
           return GestureDetector(
             onTap: () => onChanged(i),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: sel ? AfcColors.green : Colors.white.withOpacity(0.88),
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(19),
                 border: Border.all(color: sel ? AfcColors.green : AfcColors.line),
-                boxShadow: sel ? [BoxShadow(color: AfcColors.green.withOpacity(0.28), blurRadius: 12, offset: const Offset(0, 4))] : null,
+                boxShadow: sel ? [BoxShadow(color: AfcColors.green.withOpacity(0.28), blurRadius: 10, offset: const Offset(0, 3))] : null,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(items[i].$1, size: 17, color: sel ? Colors.white : AfcColors.muted),
-                  const SizedBox(width: 6),
-                  Text(items[i].$2, style: TextStyle(color: sel ? Colors.white : AfcColors.text, fontSize: 12, fontWeight: FontWeight.w800)),
+                  Icon(items[i].$1, size: 14, color: sel ? Colors.white : AfcColors.muted),
+                  const SizedBox(width: 5),
+                  Text(items[i].$2, style: TextStyle(color: sel ? Colors.white : AfcColors.text, fontSize: 11, fontWeight: FontWeight.w800)),
                 ],
               ),
             ),
@@ -570,7 +638,7 @@ class _ErrorBanner extends StatelessWidget {
       border: AfcColors.red.withOpacity(0.35),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded, color: AfcColors.red, size: 16),
+          const Icon(Icons.error_outline_rounded, color: AfcColors.red, size: 15),
           const SizedBox(width: 8),
           Expanded(child: Text(message, style: const TextStyle(color: AfcColors.muted, fontSize: 10.5, height: 1.3))),
           TextButton(
@@ -584,64 +652,10 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
-/// Petit bouton rond de la colonne droite (agrandir / masquer).
-class _MiniBtn extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-  const _MiniBtn({required this.icon, required this.tooltip, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(color: Colors.white.withOpacity(0.9), shape: BoxShape.circle, border: Border.all(color: AfcColors.line)),
-          child: Icon(icon, size: 15, color: AfcColors.green),
-        ),
-      ),
-    );
-  }
-}
-
-/// Onglet affiché quand la colonne droite est masquée : un tap la rouvre.
-class _RevealTab extends StatelessWidget {
-  final String tooltip;
-  final VoidCallback onTap;
-  const _RevealTab({required this.tooltip, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: Container(
-          width: 26,
-          height: 76,
-          decoration: BoxDecoration(color: Colors.white.withOpacity(0.92), borderRadius: BorderRadius.circular(14), border: Border.all(color: AfcColors.line), boxShadow: [BoxShadow(color: AfcColors.green.withOpacity(0.10), blurRadius: 10, offset: const Offset(0, 4))]),
-          child: Icon(rtl ? Icons.chevron_right_rounded : Icons.chevron_left_rounded, color: AfcColors.green, size: 22),
-        ),
-      ),
-    );
-  }
-}
-
-/// Barre du bas : Fan Zone · Pronostics · ✏️ · Événements · Profil.
+/// Barre du bas — icônes 22, FAB 48 (réduit).
 class _FanNav extends StatelessWidget {
   final int tab;
-  final List<String> labels; // [fan zone, pronostics, événements, profil]
+  final List<String> labels;
   final VoidCallback onFan;
   final VoidCallback onPred;
   final VoidCallback onEvents;
@@ -653,15 +667,15 @@ class _FanNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), boxShadow: [BoxShadow(color: AfcColors.green.withOpacity(0.20), blurRadius: 28, offset: const Offset(0, 10))]),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: AfcColors.green.withOpacity(0.20), blurRadius: 24, offset: const Offset(0, 8))]),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
+        borderRadius: BorderRadius.circular(28),
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Container(
-            height: 68,
+            height: 64,
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: BoxDecoration(color: Colors.white.withOpacity(0.93), borderRadius: BorderRadius.circular(30), border: Border.all(color: AfcColors.glassBorder, width: 1.2)),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(0.93), borderRadius: BorderRadius.circular(28), border: Border.all(color: AfcColors.glassBorder, width: 1.2)),
             child: Row(
               children: [
                 Expanded(child: _NavItem(icon: Icons.home_rounded, label: labels[0], active: tab == 0, onTap: onFan)),
@@ -677,15 +691,15 @@ class _FanNav extends StatelessWidget {
                       },
                       child: Center(
                         child: Container(
-                          width: 54,
-                          height: 54,
+                          width: 48,
+                          height: 48,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [AfcColors.lime, AfcColors.green]),
                             border: Border.all(color: Colors.white, width: 3),
-                            boxShadow: [BoxShadow(color: AfcColors.green.withOpacity(0.40), blurRadius: 14, offset: const Offset(0, 6))],
+                            boxShadow: [BoxShadow(color: AfcColors.green.withOpacity(0.40), blurRadius: 12, offset: const Offset(0, 5))],
                           ),
-                          child: const Icon(Icons.edit_rounded, color: Colors.white, size: 25),
+                          child: const Icon(Icons.edit_rounded, color: Colors.white, size: 21),
                         ),
                       ),
                     ),
@@ -721,9 +735,9 @@ class _NavItem extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 25),
+            Icon(icon, color: color, size: 22),
             const SizedBox(height: 3),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 10, fontWeight: active ? FontWeight.w900 : FontWeight.w700)),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 9.5, fontWeight: active ? FontWeight.w900 : FontWeight.w700)),
           ],
         ),
       ),
