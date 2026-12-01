@@ -28,7 +28,7 @@ import 'news/afcon_news_detail_page.dart';
 import 'stadiums/stadium_map_page.dart';
 import 'visa_eligibility_page.dart';
 import 'shop/afcon_shop_page.dart';
-
+import 'rules/afcon_rules_page.dart'; 
 
 // ─── Charte officielle CAN 2027 ───
 const _kGreen = Color(0xFF006B3F);
@@ -484,7 +484,7 @@ void _openFanZone(int tab) => _push(FanZonePage(initialTab: tab));
   onMedical: _openMedical,
   onAlertInfo: () => _showNewsSheet(l),
   onTickets: () => _comingSoon(l.t('svc_tickets'), l),
-  onRules: () => _showGuide(_GuideType.rules),
+  onRules: () => _push(const AfconRulesPage()), 
   onVisa: () => _push(const VisaEligibilityPage()),
   onCustoms: () => _showGuide(_GuideType.customs),
   onShop: () => _push(const AfconShopPage()), 
@@ -793,7 +793,7 @@ class _ServicesPanel extends StatelessWidget {
       _Service(Icons.medical_services_rounded, _kRed, l.t('svc_medical'), onMedical),
       _Service(Icons.restaurant_rounded, _kOrange, l.t('svc_restaurants'), () => comingSoon(l.t('svc_restaurants'))),
       _Service(Icons.shopping_bag_rounded, _kGreen, l.t('svc_shop'), onShop, badge: l.t('badge_new')),
-      _Service(Icons.gavel_rounded, _kGreen, l.t('svc_rules'), onRules, badge: l.t('badge_new')),
+      _Service(Icons.gavel_rounded, _kGreen, l.t('svc_rules'), onRules, badge: l.t('badge_official')),
       _Service(Icons.travel_explore_rounded, _kCyan, l.t('svc_visa'), onVisa, badge: l.t('badge_new')),
       _Service(Icons.luggage_rounded, _kOrange, l.t('svc_customs'), onCustoms, badge: l.t('badge_new')),
       _Service(Icons.campaign_rounded, _kRed, l.t('svc_alert'), onAlertInfo),
