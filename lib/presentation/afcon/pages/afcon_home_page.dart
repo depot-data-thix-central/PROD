@@ -27,6 +27,9 @@ import 'matches/match_schedule_page.dart';
 import 'news/afcon_news_detail_page.dart';
 import 'stadiums/stadium_map_page.dart';
 import 'visa_eligibility_page.dart';
+import 'shop/afcon_shop_page.dart';
+
+
 // ─── Charte officielle CAN 2027 ───
 const _kGreen = Color(0xFF006B3F);
 const _kGreenDeep = Color(0xFF0B4D33);
@@ -482,11 +485,9 @@ void _openFanZone(int tab) => _push(FanZonePage(initialTab: tab));
   onAlertInfo: () => _showNewsSheet(l),
   onTickets: () => _comingSoon(l.t('svc_tickets'), l),
   onRules: () => _showGuide(_GuideType.rules),
-  
-  // ✅ MODIFICATION ICI : Ouvre la page plein écran
   onVisa: () => _push(const VisaEligibilityPage()),
-  
   onCustoms: () => _showGuide(_GuideType.customs),
+  onShop: () => _push(const AfconShopPage()), 
   comingSoon: (s) => _comingSoon(s, l),
 ),
                             
@@ -776,11 +777,11 @@ class _Service {
 }
 
 class _ServicesPanel extends StatelessWidget {
-  final VoidCallback onMatchs, onNavette, onMedical, onAlertInfo, onTickets, onRules, onVisa, onCustoms;
+  final VoidCallback onMatchs, onNavette, onMedical, onAlertInfo, onTickets, onRules, onVisa, onCustoms, onShop;
   final void Function(String) comingSoon;
   final _L l;
-  const _ServicesPanel({required this.onMatchs, required this.onNavette, required this.onMedical, required this.onAlertInfo, required this.onTickets, required this.onRules, required this.onVisa, required this.onCustoms, required this.comingSoon, required this.l});
-
+  const _ServicesPanel({required this.onMatchs, required this.onNavette, required this.onMedical, required this.onAlertInfo, required this.onTickets, required this.onRules, required this.onVisa, required this.onCustoms, required this.onShop, required this.comingSoon, required this.l});
+  
   @override
   Widget build(BuildContext context) {
     final services = <_Service>[
@@ -791,7 +792,7 @@ class _ServicesPanel extends StatelessWidget {
       _Service(Icons.park_rounded, _kLime, l.t('svc_tourism'), () => comingSoon(l.t('svc_tourism'))),
       _Service(Icons.medical_services_rounded, _kRed, l.t('svc_medical'), onMedical),
       _Service(Icons.restaurant_rounded, _kOrange, l.t('svc_restaurants'), () => comingSoon(l.t('svc_restaurants'))),
-      _Service(Icons.shopping_bag_rounded, _kGreen, l.t('svc_shop'), () => comingSoon(l.t('svc_shop'))),
+      _Service(Icons.shopping_bag_rounded, _kGreen, l.t('svc_shop'), onShop, badge: l.t('badge_new')),
       _Service(Icons.gavel_rounded, _kGreen, l.t('svc_rules'), onRules, badge: l.t('badge_new')),
       _Service(Icons.travel_explore_rounded, _kCyan, l.t('svc_visa'), onVisa, badge: l.t('badge_new')),
       _Service(Icons.luggage_rounded, _kOrange, l.t('svc_customs'), onCustoms, badge: l.t('badge_new')),
