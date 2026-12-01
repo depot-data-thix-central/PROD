@@ -286,7 +286,6 @@ class _TimelineItem extends StatelessWidget {
     final color = afconRuleColor(section.colorKey);
     return IntrinsicHeight(
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        // Gouttière numérotée
         SizedBox(width: 38, child: Column(children: [
           Container(
             width: 26, height: 26,
@@ -296,7 +295,6 @@ class _TimelineItem extends StatelessWidget {
           ),
           if (!last) Expanded(child: Container(width: 2, margin: const EdgeInsets.symmetric(vertical: 3), color: color.withOpacity(0.22))),
         ])),
-        // Carte
         Expanded(child: _Card(section: section, lang: lang, videoLabel: videoLabel, stadiumLabel: stadiumLabel, expanded: expanded, onToggle: onToggle, onStadiums: onStadiums, preview: preview, featured: featured, featuredLabel: featuredLabel)),
       ]),
     );
@@ -344,7 +342,6 @@ class _Card extends StatelessWidget {
                 ]),
                 const SizedBox(height: 8),
                 Row(children: [
-                  // Langues remplies
                   for (final c in kRuleLangs)
                     Container(
                       margin: const EdgeInsetsDirectional.only(end: 3),
@@ -362,7 +359,7 @@ class _Card extends StatelessWidget {
           AnimatedCrossFade(
             duration: const Duration(milliseconds: 220),
             crossFadeState: expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-            firstChild: const SizedBox(width: double.infinity),
+            firstChild: const SizedBox.shrink(),
             secondChild: Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
