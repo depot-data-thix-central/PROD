@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// 📁 lib/presentation/afcon/pages/hotels/hotel_manager_page.dart
-// 🏢 Espace hôtelier : mes hôtels · offres · réservations · modération admin
+// 📁 lib/presentation/afcon/pages/hotels/hotel_manager_page.dart  (v2)
+// 🏢 Espace hôtelier : hôtels · CHAMBRES · offres · réservations · modération
 //    + HotelFormPage (créer/modifier) + HotelMyBookingsPage (voyageur)
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -10,9 +10,11 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'hotel_detail_page.dart';
+import 'hotel_extra.dart';
 import 'hotel_hero_admin_sheet.dart';
 import 'hotel_models.dart';
 import 'hotel_repository.dart';
+import 'hotel_rooms_tab.dart';
 import 'hotel_ui.dart';
 
 Future<bool> _confirm(BuildContext context, HL l) async {
@@ -70,6 +72,7 @@ class HotelManagerPage extends ConsumerWidget {
     final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
     final tabs = <Tab>[
       Tab(icon: const Icon(Icons.apartment_rounded, size: 18), text: l.t('tab_hotels')),
+      Tab(icon: const Icon(Icons.bed_rounded, size: 18), text: l.tx('tab_rooms')),
       Tab(icon: const Icon(Icons.local_offer_rounded, size: 18), text: l.t('tab_offers')),
       Tab(icon: const Icon(Icons.book_online_rounded, size: 18), text: l.t('tab_bookings')),
       if (isAdmin) Tab(icon: const Icon(Icons.admin_panel_settings_rounded, size: 18), text: l.t('tab_admin')),
@@ -98,6 +101,7 @@ class HotelManagerPage extends ConsumerWidget {
             TabBarView(
               children: [
                 const _MyHotelsTab(),
+                const HotelRoomsTab(),
                 const _OffersTab(),
                 const _BookingsTab(),
                 if (isAdmin) const _AdminTab(),
@@ -152,71 +156,73 @@ class _MyHotelsTab extends ConsumerWidget {
                 ? HGlass(child: SizedBox(width: double.infinity, child: Text(l.t('no_hotels'), textAlign: TextAlign.center, style: hT(12.5, w: FontWeight.w600, c: HC.faint))))
                 : Column(
                     children: [
-                      for (final h in list)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: HGlass(
-                            padding: const EdgeInsets.all(11),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(14),
-                                      child: SizedBox(width: 68, height: 68, child: HImage(h.coverUrl)),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(h.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(14, w: FontWeight.w900)),
-                                          const SizedBox(height: 2),
-                                          Text('${h.city} · ${h.flag}', style: hT(11, w: FontWeight.w600, c: HC.muted)),
-                                          const SizedBox(height: 4),
-                                          Text('${l.t('from')} ${hMoney(h.priceFrom, h.currency)}${l.t('per_night')}',
-                                              style: hT(11.5, c: HC.green)),
-                                        ],
+                      for (var i = 0; i < list.length; i++)
+                        HReveal(
+                          index: i,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: HGlass(
+                              padding: const EdgeInsets.all(11),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(14),
+                                        child: SizedBox(width: 68, height: 68, child: HImage(list[i].coverUrl)),
                                       ),
-                                    ),
-                                    HStatusBadge(h.status),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(list[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(14, w: FontWeight.w900)),
+                                            const SizedBox(height: 2),
+                                            Text('${list[i].city} · ${list[i].flag}', style: hT(11, w: FontWeight.w600, c: HC.muted)),
+                                            const SizedBox(height: 4),
+                                            Text('${l.t('from')} ${hMoney(list[i].priceFrom, list[i].currency)}${l.t('per_night')}', style: hT(11.5, c: HC.green)),
+                                          ],
+                                        ),
+                                      ),
+                                      HStatusBadge(list[i].status),
+                                    ],
+                                  ),
+                                  if (list[i].status == 'pending') ...[
+                                    const SizedBox(height: 8),
+                                    Text(l.t('pending_note'), style: hT(10.5, w: FontWeight.w600, c: HC.orange, h: 1.35)),
                                   ],
-                                ),
-                                if (h.status == 'pending') ...[
-                                  const SizedBox(height: 8),
-                                  Text(l.t('pending_note'), style: hT(10.5, w: FontWeight.w600, c: HC.orange, h: 1.35)),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 4,
+                                    children: [
+                                      TextButton.icon(
+                                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HotelDetailPage(hotelId: list[i].id))),
+                                        icon: const Icon(Icons.visibility_rounded, size: 16),
+                                        label: Text(l.t('view'), style: hT(11, c: HC.cyan)),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HotelFormPage(hotel: list[i]))),
+                                        icon: const Icon(Icons.edit_rounded, size: 16, color: HC.green),
+                                        label: Text(l.t('edit'), style: hT(11, c: HC.green)),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: () async {
+                                          if (!await _confirm(context, l)) return;
+                                          try {
+                                            await HotelRepo.deleteHotel(list[i].id);
+                                            refreshHotels(ref);
+                                          } catch (e) {
+                                            if (context.mounted) hSnack(context, l.t('err_generic', a: {'e': '$e'}));
+                                          }
+                                        },
+                                        icon: const Icon(Icons.delete_rounded, size: 16, color: HC.red),
+                                        label: Text(l.t('delete'), style: hT(11, c: HC.red)),
+                                      ),
+                                    ],
+                                  ),
                                 ],
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 4,
-                                  children: [
-                                    TextButton.icon(
-                                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HotelDetailPage(hotelId: h.id))),
-                                      icon: const Icon(Icons.visibility_rounded, size: 16),
-                                      label: Text(l.t('view'), style: hT(11, c: HC.cyan)),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HotelFormPage(hotel: h))),
-                                      icon: const Icon(Icons.edit_rounded, size: 16, color: HC.green),
-                                      label: Text(l.t('edit'), style: hT(11, c: HC.green)),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: () async {
-                                        if (!await _confirm(context, l)) return;
-                                        try {
-                                          await HotelRepo.deleteHotel(h.id);
-                                          refreshHotels(ref);
-                                        } catch (e) {
-                                          if (context.mounted) hSnack(context, l.t('err_generic', a: {'e': '$e'}));
-                                        }
-                                      },
-                                      icon: const Icon(Icons.delete_rounded, size: 16, color: HC.red),
-                                      label: Text(l.t('delete'), style: hT(11, c: HC.red)),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -272,9 +278,7 @@ class _OffersTabState extends ConsumerState<_OffersTab> {
               isExpanded: true,
               value: selected.id,
               hint: Text(l.t('select_hotel')),
-              items: [
-                for (final h in hotels) DropdownMenuItem(value: h.id, child: Text(h.name, style: hT(13), overflow: TextOverflow.ellipsis)),
-              ],
+              items: [for (final h in hotels) DropdownMenuItem(value: h.id, child: Text(h.name, style: hT(13), overflow: TextOverflow.ellipsis))],
               onChanged: (v) => setState(() => _hotelId = v),
             ),
           ),
@@ -320,8 +324,7 @@ class _OffersTabState extends ConsumerState<_OffersTab> {
                                       '${hMoney(o.finalPrice, selected.currency)}${l.t('per_night')}${o.discountPercent > 0 ? '  (-${o.discountPercent}%)' : ''}',
                                       style: hT(11.5, c: HC.green),
                                     ),
-                                    if (o.validTo != null)
-                                      Text(l.t('valid_until', a: {'d': l.date(o.validTo!)}), style: hT(10, w: FontWeight.w600, c: HC.faint)),
+                                    if (o.validTo != null) Text(l.t('valid_until', a: {'d': l.date(o.validTo!)}), style: hT(10, w: FontWeight.w600, c: HC.faint)),
                                   ],
                                 ),
                               ),
@@ -677,6 +680,10 @@ class _BookingsTabState extends ConsumerState<_BookingsTab> {
                           ),
                           const SizedBox(height: 4),
                           Text(b.guestName, style: hT(15, w: FontWeight.w900)),
+                          if ((b.roomName ?? '').isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            HPill(icon: Icons.bed_rounded, text: b.roomName!, color: HC.cyan),
+                          ],
                           const SizedBox(height: 6),
                           Row(
                             children: [
@@ -699,11 +706,7 @@ class _BookingsTabState extends ConsumerState<_BookingsTab> {
                             children: [
                               Text(hMoney(b.totalPrice, b.currency), style: hT(16, c: HC.green, w: FontWeight.w900)),
                               const Spacer(),
-                              IconButton(
-                                onPressed: () => _tel(b.guestPhone),
-                                icon: const Icon(Icons.call_rounded, color: HC.green),
-                                tooltip: b.guestPhone,
-                              ),
+                              IconButton(onPressed: () => _tel(b.guestPhone), icon: const Icon(Icons.call_rounded, color: HC.green), tooltip: b.guestPhone),
                               if (b.status == 'pending') ...[
                                 OutlinedButton(
                                   onPressed: () => _set(b, 'cancelled'),
@@ -732,7 +735,7 @@ class _BookingsTabState extends ConsumerState<_BookingsTab> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🛡️ MODÉRATION (ADMIN)
+// 🛡️ MODÉRATION (ADMIN) : approuver · à la une · À L'AFFICHE · PLUS RÉSERVÉS
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _AdminTab extends ConsumerWidget {
@@ -799,15 +802,21 @@ class _AdminTab extends ConsumerWidget {
                               HStatusBadge(h.status),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 6,
+                          const SizedBox(height: 8),
+                          Row(
                             children: [
+                              HAdminFlags(isRoom: false, id: h.id, spotlight: h.isSpotlight, topBooked: h.isTopBooked, size: 34),
+                              const Spacer(),
                               TextButton(
                                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HotelDetailPage(hotelId: h.id))),
                                 child: Text(l.t('view'), style: hT(11, c: HC.cyan)),
                               ),
+                            ],
+                          ),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            children: [
                               if (h.status != 'approved')
                                 FilledButton(
                                   onPressed: () => run(() => HotelRepo.moderate(h.id, 'approved')),
@@ -972,8 +981,7 @@ class _HotelFormPageState extends ConsumerState<HotelFormPage> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
       );
 
-  Widget _tf(TextEditingController c, String label,
-      {IconData? icon, TextInputType? kb, int lines = 1, bool req = false}) {
+  Widget _tf(TextEditingController c, String label, {IconData? icon, TextInputType? kb, int lines = 1, bool req = false}) {
     final l = HL.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -1104,6 +1112,8 @@ class _HotelFormPageState extends ConsumerState<HotelFormPage> {
                 ),
               ],
             ),
+            Text(l.tx('r_hint'), style: hT(10, w: FontWeight.w500, c: HC.faint, h: 1.4)),
+            const SizedBox(height: 10),
             _tf(_desc, l.t('f_desc'), icon: Icons.notes_rounded, lines: 4),
             _tf(_near, l.t('f_near'), icon: Icons.stadium_rounded),
             _tf(_dist, l.t('f_distance'), icon: Icons.straighten_rounded, kb: const TextInputType.numberWithOptions(decimal: true)),
@@ -1148,11 +1158,7 @@ class _HotelFormPageState extends ConsumerState<HotelFormPage> {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),
-                  child: SizedBox(
-                    width: 120,
-                    height: 80,
-                    child: _newCover != null ? Image.memory(_newCover!.bytes, fit: BoxFit.cover) : HImage(_cover),
-                  ),
+                  child: SizedBox(width: 120, height: 80, child: _newCover != null ? Image.memory(_newCover!.bytes, fit: BoxFit.cover) : HImage(_cover)),
                 ),
                 const SizedBox(width: 12),
                 OutlinedButton.icon(
@@ -1174,8 +1180,7 @@ class _HotelFormPageState extends ConsumerState<HotelFormPage> {
               runSpacing: 8,
               children: [
                 for (var i = 0; i < _gallery.length; i++) _thumb(HImage(_gallery[i]), () => setState(() => _gallery.removeAt(i))),
-                for (var i = 0; i < _newGallery.length; i++)
-                  _thumb(Image.memory(_newGallery[i].bytes, fit: BoxFit.cover), () => setState(() => _newGallery.removeAt(i))),
+                for (var i = 0; i < _newGallery.length; i++) _thumb(Image.memory(_newGallery[i].bytes, fit: BoxFit.cover), () => setState(() => _newGallery.removeAt(i))),
                 GestureDetector(
                   onTap: () async {
                     final p = await HotelRepo.pick(multiple: true);
@@ -1262,6 +1267,10 @@ class HotelMyBookingsPage extends ConsumerWidget {
                                             HStatusBadge(b.status),
                                           ],
                                         ),
+                                        if ((b.roomName ?? '').isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          HPill(icon: Icons.bed_rounded, text: b.roomName!, color: HC.cyan),
+                                        ],
                                         const SizedBox(height: 6),
                                         Row(
                                           children: [
