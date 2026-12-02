@@ -29,6 +29,7 @@ import 'stadiums/stadium_map_page.dart';
 import 'visa_eligibility_page.dart';
 import 'shop/afcon_shop_page.dart';
 import 'rules/afcon_rules_page.dart'; 
+import 'hotels/afcon_hotels_page.dart';
 
 // ─── Charte officielle CAN 2027 ───
 const _kGreen = Color(0xFF006B3F);
@@ -787,7 +788,7 @@ class _ServicesPanel extends StatelessWidget {
     final services = <_Service>[
       _Service(Icons.sports_soccer_rounded, _kGreen, l.t('svc_matches'), onMatchs),
       _Service(Icons.confirmation_number_rounded, _kRed, l.t('svc_tickets'), onTickets, badge: l.t('badge_official')),
-      _Service(Icons.apartment_rounded, _kCyan, l.t('svc_hotels'), () => comingSoon(l.t('svc_hotels'))),
+      _Service(Icons.apartment_rounded, _kCyan, l.t('svc_hotels'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AfconHotelsPage())), badge: l.t('badge_new')),
       _Service(Icons.directions_bus_rounded, _kOrange, l.t('svc_shuttle'), onNavette),
       _Service(Icons.park_rounded, _kLime, l.t('svc_tourism'), () => comingSoon(l.t('svc_tourism'))),
       _Service(Icons.medical_services_rounded, _kRed, l.t('svc_medical'), onMedical),
