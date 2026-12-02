@@ -1,6 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// 📁 lib/presentation/afcon/pages/hotels/afcon_hotels_page.dart
-// 🏨 Page principale Hôtels CAN 2027 · hero auto-scroll (photos admin)
+// 📁 lib/presentation/afcon/pages/hotels/afcon_hotels_page.dart  (v2)
+// 🏨 Accueil Hôtels CAN 2027
+//    Raccourcis ronds · À l'affiche · Plus réservés · Promos · Meilleurs prix
+//    · Près des stades · grille 2 colonnes · animations douces
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -11,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'hotel_detail_page.dart';
+import 'hotel_extra.dart';
 import 'hotel_hero_admin_sheet.dart';
 import 'hotel_manager_page.dart';
 import 'hotel_models.dart';
@@ -25,12 +28,25 @@ class AfconHotelsPage extends ConsumerStatefulWidget {
 
 class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
   final _search = TextEditingController();
+  final _scroll = ScrollController();
+  final Map<String, GlobalKey> _keys = {for (final k in ['spot', 'top', 'promo', 'cheap', 'near']) k: GlobalKey()};
   Timer? _deb;
+  bool _showTop = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      final v = _scroll.hasClients && _scroll.offset > 700;
+      if (v != _showTop) setState(() => _showTop = v);
+    });
+  }
 
   @override
   void dispose() {
     _deb?.cancel();
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -43,7 +59,16 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
   }
 
   void _push(Widget p) => Navigator.push(context, MaterialPageRoute(builder: (_) => p));
-  void _openHotel(String id) => _push(HotelDetailPage(hotelId: id));
+  void _open(HomeItem it) => _push(HotelDetailPage(hotelId: it.hotelId, focusRoomId: it.roomId));
+
+  void _goTo(String key, HL l) {
+    final c = _keys[key]?.currentContext;
+    if (c == null) {
+      hSnack(context, l.tx('none_yet'));
+      return;
+    }
+    Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 550), curve: Curves.easeOutCubic, alignment: 0.04);
+  }
 
   Future<void> _refresh() async {
     refreshHotels(ref);
@@ -65,14 +90,26 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
     final l = HL.of(context);
     final f = ref.watch(hotelFilterProvider);
     final hotels = ref.watch(hotelsProvider);
-    final deals = (ref.watch(hotelDealsProvider).valueOrNull ?? <HotelOffer>[]);
-    final featured = (ref.watch(featuredHotelsProvider).valueOrNull ?? <AfconHotel>[]);
+    final sections = ref.watch(homeSectionsProvider);
+    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
     final browsing = !f.isActive;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
       child: Scaffold(
         backgroundColor: Colors.white,
+        floatingActionButton: AnimatedScale(
+          scale: _showTop ? 1 : 0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutBack,
+          child: FloatingActionButton.small(
+            heroTag: 'hotels_top',
+            backgroundColor: HC.green,
+            tooltip: l.tx('back_top'),
+            onPressed: () => _scroll.animateTo(0, duration: const Duration(milliseconds: 600), curve: Curves.easeOutCubic),
+            child: const Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white),
+          ),
+        ),
         body: Stack(
           children: [
             const Positioned.fill(child: HBackground()),
@@ -80,6 +117,7 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
               color: HC.green,
               onRefresh: _refresh,
               child: CustomScrollView(
+                controller: _scroll,
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   _appBar(l),
@@ -94,41 +132,15 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
                           _searchRow(l, f),
                           const SizedBox(height: 12),
                           _cityChips(l, f),
-                          const SizedBox(height: 12),
-                          _benefits(l),
+                          const SizedBox(height: 14),
+                          _shortcuts(l, f),
                           const SizedBox(height: 18),
-                          if (browsing && deals.isNotEmpty) ...[
-                            HSectionTitle(title: l.t('deals_title'), subtitle: l.t('deals_sub')),
-                            const SizedBox(height: 10),
-                            SizedBox(
-                              height: 214,
-                              child: ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: deals.length,
-                                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                                itemBuilder: (_, i) =>
-                                    _DealCard(offer: deals[i], l: l, onTap: () => _openHotel(deals[i].hotelId)),
-                              ),
+                          if (browsing)
+                            sections.when(
+                              loading: () => const _SectionsSkeleton(),
+                              error: (e, _) => const SizedBox.shrink(),
+                              data: (s) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _sections(s, l, isAdmin)),
                             ),
-                            const SizedBox(height: 18),
-                          ],
-                          if (browsing && featured.isNotEmpty) ...[
-                            HSectionTitle(title: l.t('featured_title'), subtitle: l.t('featured_sub')),
-                            const SizedBox(height: 10),
-                            SizedBox(
-                              height: 252,
-                              child: ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: featured.length,
-                                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                                itemBuilder: (_, i) => SizedBox(
-                                  width: 280,
-                                  child: HotelCard(hotel: featured[i], compact: true, onTap: () => _openHotel(featured[i].id)),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-                          ],
                           HSectionTitle(
                             title: l.t('all_hotels'),
                             subtitle: hotels.valueOrNull == null ? null : l.t('results', a: {'n': '${hotels.valueOrNull!.length}'}),
@@ -143,8 +155,9 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     sliver: hotels.when(
-                      loading: () => SliverList(
-                        delegate: SliverChildBuilderDelegate((_, i) => const _SkeletonCard(), childCount: 3),
+                      loading: () => SliverGrid(
+                        gridDelegate: _grid,
+                        delegate: SliverChildBuilderDelegate((_, i) => const _SkeletonCard(), childCount: 4),
                       ),
                       error: (e, _) => SliverToBoxAdapter(
                         child: _StateBox(
@@ -168,12 +181,21 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
                                 },
                               ),
                             )
-                          : SliverList(
+                          : SliverGrid(
+                              gridDelegate: _grid,
                               delegate: SliverChildBuilderDelegate(
-                                (_, i) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 14),
-                                  child: HotelCard(hotel: list[i], onTap: () => _openHotel(list[i].id)),
-                                ),
+                                (_, i) {
+                                  final it = HomeItem.fromHotel(list[i]);
+                                  return HReveal(
+                                    index: i % 6,
+                                    child: _ItemCard(
+                                      item: it,
+                                      l: l,
+                                      tag: it.distanceKm != null ? '${it.distanceKm!.toStringAsFixed(1)} km' : null,
+                                      onTap: () => _open(it),
+                                    ),
+                                  );
+                                },
                                 childCount: list.length,
                               ),
                             ),
@@ -181,7 +203,7 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
                   ),
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 40),
+                      padding: const EdgeInsets.fromLTRB(14, 20, 14, 60),
                       child: _OwnerCta(l: l, onTap: () => _push(const HotelManagerPage())),
                     ),
                   ),
@@ -190,6 +212,170 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  static const SliverGridDelegate _grid = SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: 2,
+    mainAxisSpacing: 12,
+    crossAxisSpacing: 12,
+    childAspectRatio: 0.74,
+  );
+
+  // ─── Catégories ───
+  List<Widget> _sections(HomeSections s, HL l, bool isAdmin) {
+    var n = 0;
+
+    Widget sec(String key, IconData icon, Color c, String title, String sub, Widget body) {
+      return KeyedSubtree(
+        key: _keys[key],
+        child: HReveal(
+          index: n++,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: [c.withOpacity(0.18), c.withOpacity(0.34)]),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(icon, color: c, size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title, style: hT(15.5, w: FontWeight.w900)),
+                          Text(sub, style: hT(10.5, w: FontWeight.w500, c: HC.faint)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                body,
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget rounds(List<HomeItem> items) => SizedBox(
+          height: 162,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) => HReveal(index: i, child: _RoundItem(item: items[i], onTap: () => _open(items[i]))),
+          ),
+        );
+
+    Widget grid(List<HomeItem> items, {int max = 6}) => GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 2,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.74,
+          children: [
+            for (var i = 0; i < items.length && i < max; i++)
+              HReveal(index: i, child: _ItemCard(item: items[i], l: l, onTap: () => _open(items[i]))),
+          ],
+        );
+
+    Widget hlist(List<HomeItem> items, String Function(int i, HomeItem it)? tag) => SizedBox(
+          height: 228,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) => SizedBox(
+              width: 168,
+              child: HReveal(
+                index: i,
+                child: _ItemCard(item: items[i], l: l, tag: tag?.call(i, items[i]), onTap: () => _open(items[i])),
+              ),
+            ),
+          ),
+        );
+
+    final out = <Widget>[];
+
+    if (isAdmin && (s.spotlight.isEmpty || s.topBooked.isEmpty)) {
+      out.add(Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: HGlass(
+          radius: 18,
+          tint: const Color(0xCCFFF9DB),
+          border: HC.yellow.withOpacity(0.7),
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              const Icon(Icons.admin_panel_settings_rounded, color: HC.orange, size: 20),
+              const SizedBox(width: 10),
+              Expanded(child: Text(l.tx('admin_hint'), style: hT(10.5, w: FontWeight.w600, c: HC.muted, h: 1.4))),
+            ],
+          ),
+        ),
+      ));
+    }
+
+    if (s.spotlight.isNotEmpty) {
+      out.add(sec('spot', Icons.star_rounded, HC.orange, l.tx('cat_spot'), l.tx('cat_spot_sub'), rounds(s.spotlight)));
+    }
+    if (s.topBooked.isNotEmpty) {
+      out.add(sec('top', Icons.local_fire_department_rounded, HC.red, l.tx('cat_top'), l.tx('cat_top_sub'), grid(s.topBooked, max: 4)));
+    }
+    if (s.promo.isNotEmpty) {
+      out.add(sec('promo', Icons.local_offer_rounded, HC.red, l.tx('cat_promo'), l.tx('cat_promo_sub'), grid(s.promo)));
+    }
+    if (s.cheapest.isNotEmpty) {
+      out.add(sec('cheap', Icons.savings_rounded, HC.green, l.tx('cat_cheap'), l.tx('cat_cheap_sub'), hlist(s.cheapest, (i, _) => '#${i + 1}')));
+    }
+    if (s.nearby.isNotEmpty) {
+      out.add(sec('near', Icons.stadium_rounded, HC.cyan, l.tx('cat_near'), l.tx('cat_near_sub'),
+          hlist(s.nearby, (_, it) => it.distanceKm == null ? '' : '${it.distanceKm!.toStringAsFixed(1)} km')));
+    }
+    return out;
+  }
+
+  // ─── Raccourcis ronds ───
+  Widget _shortcuts(HL l, HotelFilter f) {
+    return SizedBox(
+      height: 96,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        children: [
+          _RoundCat(icon: Icons.star_rounded, color: HC.orange, label: l.tx('sh_spot'), onTap: () => _goTo('spot', l)),
+          _RoundCat(icon: Icons.local_fire_department_rounded, color: HC.red, label: l.tx('sh_top'), onTap: () => _goTo('top', l)),
+          _RoundCat(icon: Icons.local_offer_rounded, color: HC.red, label: l.tx('sh_promo'), onTap: () => _goTo('promo', l)),
+          _RoundCat(icon: Icons.savings_rounded, color: HC.green, label: l.tx('sh_cheap'), onTap: () => _goTo('cheap', l)),
+          _RoundCat(icon: Icons.stadium_rounded, color: HC.cyan, label: l.tx('sh_near'), onTap: () => _goTo('near', l)),
+          _RoundCat(
+            icon: Icons.workspace_premium_rounded,
+            color: HC.yellow,
+            label: '5★',
+            onTap: () => _setFilter(f.copyWith(minStars: 5)),
+          ),
+          _RoundCat(
+            icon: Icons.family_restroom_rounded,
+            color: HC.lime,
+            label: HL.of(context).code == 'fr' ? 'Famille' : 'Family',
+            onTap: () => _setFilter(f.copyWith(amenities: {...f.amenities, 'family'})),
+          ),
+        ],
       ),
     );
   }
@@ -319,12 +505,14 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
               onTap();
             },
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOut,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               decoration: BoxDecoration(
                 color: sel ? HC.green : Colors.white.withOpacity(0.9),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: sel ? HC.green : HC.green.withOpacity(0.22)),
+                boxShadow: sel ? [BoxShadow(color: HC.green.withOpacity(0.28), blurRadius: 10, offset: const Offset(0, 4))] : [],
               ),
               child: Text(label, style: hT(11.5, c: sel ? Colors.white : HC.text)),
             ),
@@ -332,7 +520,7 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
         );
 
     return SizedBox(
-      height: 38,
+      height: 40,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
@@ -343,38 +531,10 @@ class _AfconHotelsPageState extends ConsumerState<AfconHotelsPage> {
       ),
     );
   }
-
-  Widget _benefits(HL l) {
-    Widget item(IconData i, Color c, String t) => Expanded(
-          child: Column(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: c.withOpacity(0.12), shape: BoxShape.circle),
-                child: Icon(i, color: c, size: 19),
-              ),
-              const SizedBox(height: 5),
-              Text(t, textAlign: TextAlign.center, maxLines: 2, style: hT(9.5, h: 1.15)),
-            ],
-          ),
-        );
-    return HGlass(
-      radius: 20,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      child: Row(
-        children: [
-          item(Icons.verified_rounded, HC.green, l.t('benefit_verified')),
-          item(Icons.flash_on_rounded, HC.orange, l.t('benefit_direct')),
-          item(Icons.support_agent_rounded, HC.cyan, l.t('benefit_contact')),
-        ],
-      ),
-    );
-  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🎞️ HERO BANNER AUTO-SCROLL (photos chargées par les admins uniquement)
+// 🎞️ HERO BANNER AUTO-SCROLL (photos : admins uniquement) + effet Ken Burns
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _HotelHero extends ConsumerStatefulWidget {
@@ -396,7 +556,7 @@ class _HotelHeroState extends ConsumerState<_HotelHero> {
       if (!mounted || !_pc.hasClients) return;
       final n = _count();
       if (n < 2) return;
-      _pc.animateToPage((_page + 1) % n, duration: const Duration(milliseconds: 700), curve: Curves.easeInOutCubic);
+      _pc.animateToPage((_page + 1) % n, duration: const Duration(milliseconds: 750), curve: Curves.easeInOutCubic);
     });
   }
 
@@ -435,7 +595,7 @@ class _HotelHeroState extends ConsumerState<_HotelHero> {
                 controller: _pc,
                 itemCount: count,
                 onPageChanged: (i) => setState(() => _page = i),
-                itemBuilder: (_, i) => images.isEmpty ? _DefaultSlide(index: i) : HImage(images[i].url),
+                itemBuilder: (_, i) => _KenBurns(child: images.isEmpty ? _DefaultSlide(index: i) : HImage(images[i].url)),
               ),
               const IgnorePointer(
                 child: DecoratedBox(
@@ -458,10 +618,7 @@ class _HotelHeroState extends ConsumerState<_HotelHero> {
                     filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.82),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.82), borderRadius: BorderRadius.circular(16)),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -517,7 +674,8 @@ class _HotelHeroState extends ConsumerState<_HotelHero> {
                   children: [
                     for (var i = 0; i < count; i++)
                       AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOut,
                         margin: const EdgeInsets.symmetric(horizontal: 2.5),
                         width: i == _page ? 20 : 6,
                         height: 6,
@@ -537,6 +695,21 @@ class _HotelHeroState extends ConsumerState<_HotelHero> {
   }
 }
 
+class _KenBurns extends StatelessWidget {
+  final Widget child;
+  const _KenBurns({required this.child});
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 1.0, end: 1.09),
+      duration: const Duration(seconds: 7),
+      curve: Curves.easeOut,
+      builder: (_, v, c) => Transform.scale(scale: v, child: c),
+      child: child,
+    );
+  }
+}
+
 class _DefaultSlide extends StatelessWidget {
   final int index;
   const _DefaultSlide({required this.index});
@@ -550,24 +723,14 @@ class _DefaultSlide extends StatelessWidget {
     ];
     final p = pairs[index % 3];
     return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: p),
-      ),
+      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: p)),
       child: Stack(
         children: [
-          PositionedDirectional(
-            end: -30,
-            top: -20,
-            child: Icon(Icons.hotel_rounded, size: 190, color: Colors.white.withOpacity(0.12)),
-          ),
+          PositionedDirectional(end: -30, top: -20, child: Icon(Icons.hotel_rounded, size: 190, color: Colors.white.withOpacity(0.12))),
           PositionedDirectional(
             start: -40,
             bottom: 20,
-            child: Container(
-              width: 140,
-              height: 140,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: HC.yellow.withOpacity(0.18)),
-            ),
+            child: Container(width: 140, height: 140, decoration: BoxDecoration(shape: BoxShape.circle, color: HC.yellow.withOpacity(0.18))),
           ),
         ],
       ),
@@ -576,147 +739,221 @@ class _DefaultSlide extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🏨 CARTES
+// 🔘 CERCLES : raccourcis + « À l'affiche »
 // ═══════════════════════════════════════════════════════════════════════════
 
-class HotelCard extends StatelessWidget {
-  final AfconHotel hotel;
+class _RoundCat extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
   final VoidCallback onTap;
-  final bool compact;
-  const HotelCard({super.key, required this.hotel, required this.onTap, this.compact = false});
+  const _RoundCat({required this.icon, required this.color, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final l = HL.of(context);
-    final h = hotel;
-    final amen = h.amenities.map(hAmenity).whereType<HAmenity>().toList();
-
-    return InkWell(
+    return HPress(
       onTap: () {
         HapticFeedback.selectionClick();
         onTap();
       },
-      borderRadius: BorderRadius.circular(22),
-      child: HGlass(
-        padding: EdgeInsets.zero,
+      child: SizedBox(
+        width: 76,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 62,
+              height: 62,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [color.withOpacity(0.14), color.withOpacity(0.32)]),
+                border: Border.all(color: color.withOpacity(0.40)),
+                boxShadow: [BoxShadow(color: color.withOpacity(0.20), blurRadius: 12, offset: const Offset(0, 5))],
+              ),
+              child: Icon(icon, color: color == HC.yellow ? HC.orange : color, size: 28),
+            ),
+            const SizedBox(height: 6),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(10.5, w: FontWeight.w800)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundItem extends StatelessWidget {
+  final HomeItem item;
+  final VoidCallback onTap;
+  const _RoundItem({required this.item, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final it = item;
+    return HPress(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: SizedBox(
+        width: 98,
+        child: Column(
           children: [
             SizedBox(
-              height: compact ? 140 : 190,
+              width: 98,
+              height: 100,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.topCenter,
+                children: [
+                  HPulse(
+                    child: Container(
+                      width: 92,
+                      height: 92,
+                      padding: const EdgeInsets.all(3),
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [HC.green, HC.yellow, HC.red]),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                        child: ClipOval(child: HImage(it.image, icon: it.isRoom ? Icons.bed_rounded : Icons.hotel_rounded)),
+                      ),
+                    ),
+                  ),
+                  if (it.discount > 0)
+                    PositionedDirectional(top: 0, end: 0, child: HPill(text: '-${it.discount}%', color: HC.red, filled: true)),
+                  Positioned(
+                    bottom: -4,
+                    left: 0,
+                    right: 0,
+                    child: Center(child: HAdminFlags(isRoom: it.isRoom, id: it.id, spotlight: it.isSpotlight, topBooked: it.isTopBooked, size: 26)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(11.5, w: FontWeight.w900)),
+            Text(hMoney(it.price, it.currency), maxLines: 1, style: hT(10.5, c: HC.green, w: FontWeight.w800)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🏨 CARTE (hôtel ou chambre) : utilisée en grille 2 colonnes et en défilement
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _ItemCard extends StatelessWidget {
+  final HomeItem item;
+  final HL l;
+  final String? tag;
+  final VoidCallback onTap;
+  const _ItemCard({required this.item, required this.l, required this.onTap, this.tag});
+
+  @override
+  Widget build(BuildContext context) {
+    final it = item;
+    final hasTag = tag != null && tag!.isNotEmpty;
+    return HPress(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: HGlass(
+        padding: EdgeInsets.zero,
+        radius: 20,
+        child: Column(
+          children: [
+            Expanded(
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(21)),
-                    child: HImage(h.coverUrl),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(19)),
+                    child: HImage(it.image, icon: it.isRoom ? Icons.bed_rounded : Icons.hotel_rounded),
                   ),
                   const IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(21)),
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(19)),
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          stops: [0.5, 1.0],
-                          colors: [Color(0x00000000), Color(0x8C0B4D33)],
+                          stops: [0.55, 1.0],
+                          colors: [Color(0x00000000), Color(0x800B4D33)],
                         ),
                       ),
                     ),
                   ),
-                  PositionedDirectional(
-                    top: 10,
-                    start: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(color: Colors.black.withOpacity(0.45), borderRadius: BorderRadius.circular(12)),
-                      child: HStars(h.stars, size: 12),
-                    ),
-                  ),
-                  if (h.rating > 0)
+                  if (it.discount > 0)
+                    PositionedDirectional(top: 8, start: 8, child: HPulse(child: HPill(text: '-${it.discount}%', color: HC.red, filled: true))),
+                  if (it.rating > 0)
                     PositionedDirectional(
-                      top: 10,
-                      end: 10,
+                      top: 8,
+                      end: 8,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(color: HC.green, borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(color: HC.green, borderRadius: BorderRadius.circular(11)),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.star_rounded, color: HC.yellow, size: 13),
-                            const SizedBox(width: 3),
-                            Text(h.rating.toStringAsFixed(1), style: hT(11, c: Colors.white)),
+                            const Icon(Icons.star_rounded, color: HC.yellow, size: 12),
+                            const SizedBox(width: 2),
+                            Text(it.rating.toStringAsFixed(1), style: hT(10, c: Colors.white)),
                           ],
                         ),
                       ),
                     ),
-                  if (h.isFeatured)
+                  if (hasTag)
                     PositionedDirectional(
-                      bottom: 10,
-                      start: 10,
-                      child: HPill(icon: Icons.local_fire_department_rounded, text: l.t('featured_badge'), color: HC.red, filled: true),
-                    ),
-                  PositionedDirectional(
-                    bottom: 10,
-                    end: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(color: HC.yellow, borderRadius: BorderRadius.circular(14)),
-                      child: Text.rich(
-                        TextSpan(children: [
-                          TextSpan(text: '${l.t('from')} ', style: hT(9, c: HC.greenDeep, w: FontWeight.w700)),
-                          TextSpan(text: hMoney(h.priceFrom, h.currency), style: hT(12, c: HC.greenDeep, w: FontWeight.w900)),
-                          TextSpan(text: l.t('per_night'), style: hT(9, c: HC.greenDeep, w: FontWeight.w700)),
-                        ]),
+                      bottom: 8,
+                      start: 8,
+                      child: HPill(
+                        icon: tag!.startsWith('#') ? null : Icons.stadium_rounded,
+                        text: tag!,
+                        color: tag!.startsWith('#') ? HC.greenDeep : HC.orange,
+                        filled: true,
                       ),
                     ),
+                  PositionedDirectional(
+                    bottom: 6,
+                    end: 6,
+                    child: HAdminFlags(isRoom: it.isRoom, id: it.id, spotlight: it.isSpotlight, topBooked: it.isTopBooked, size: 28),
                   ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(h.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(14.5, w: FontWeight.w900)),
-                  const SizedBox(height: 3),
                   Row(
                     children: [
-                      const Icon(Icons.location_on_rounded, color: HC.green, size: 14),
-                      const SizedBox(width: 3),
-                      Expanded(
-                        child: Text('${h.city} · ${h.flag} ${l.country(h.country)}',
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(11, w: FontWeight.w600, c: HC.muted)),
-                      ),
+                      if (it.isRoom) ...[const Icon(Icons.bed_rounded, size: 12, color: HC.green), const SizedBox(width: 3)],
+                      Expanded(child: Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(12.5, w: FontWeight.w900))),
                     ],
                   ),
-                  if (h.distanceKm != null || (h.nearStadium ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 7),
-                    HPill(
-                      icon: Icons.stadium_rounded,
-                      color: HC.orange,
-                      text: h.distanceKm != null
-                          ? l.t('km_stadium', a: {'n': h.distanceKm!.toStringAsFixed(1)})
-                          : h.nearStadium!,
-                    ),
-                  ],
-                  if (!compact && amen.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        for (final a in amen.take(6))
-                          Container(
-                            margin: const EdgeInsetsDirectional.only(end: 6),
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(color: HC.green.withOpacity(0.09), shape: BoxShape.circle),
-                            child: Icon(a.icon, size: 15, color: HC.green),
-                          ),
-                        if (amen.length > 6) Text('+${amen.length - 6}', style: hT(11, c: HC.muted)),
-                      ],
-                    ),
-                  ],
+                  const SizedBox(height: 1),
+                  Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(10, w: FontWeight.w600, c: HC.muted)),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 13,
+                    child: it.oldPrice == null
+                        ? null
+                        : Text(hMoney(it.oldPrice!, it.currency), style: hT(10, w: FontWeight.w600, c: HC.faint, d: TextDecoration.lineThrough)),
+                  ),
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: hMoney(it.price, it.currency), style: hT(14, c: HC.green, w: FontWeight.w900)),
+                      TextSpan(text: l.t('per_night'), style: hT(9, w: FontWeight.w600, c: HC.faint)),
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ),
             ),
@@ -727,84 +964,47 @@ class HotelCard extends StatelessWidget {
   }
 }
 
-class _DealCard extends StatelessWidget {
-  final HotelOffer offer;
-  final HL l;
-  final VoidCallback onTap;
-  const _DealCard({required this.offer, required this.l, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final cur = offer.hotelCurrency ?? 'USD';
-    return SizedBox(
-      width: 250,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
-        child: HGlass(
-          padding: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: 116,
-                width: double.infinity,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ClipRRect(
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(21)),
-                      child: HImage(offer.imageUrl ?? offer.hotelCover),
-                    ),
-                    if (offer.discountPercent > 0)
-                      PositionedDirectional(
-                        top: 8,
-                        start: 8,
-                        child: HPill(text: '-${offer.discountPercent}%', color: HC.red, filled: true),
-                      ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(offer.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(12.5, w: FontWeight.w900)),
-                    const SizedBox(height: 2),
-                    Text('${offer.hotelName ?? ''} · ${offer.hotelCity ?? ''}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(10.5, w: FontWeight.w600, c: HC.muted)),
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(hMoney(offer.finalPrice, cur), style: hT(14, c: HC.green, w: FontWeight.w900)),
-                        Text(l.t('per_night'), style: hT(10, w: FontWeight.w600, c: HC.faint)),
-                        const SizedBox(width: 6),
-                        if (offer.discountPercent > 0)
-                          Text(hMoney(offer.pricePerNight, cur),
-                              style: hT(10.5, w: FontWeight.w600, c: HC.faint, d: TextDecoration.lineThrough)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
+// ═══════════════════════════════════════════════════════════════════════════
+// 🦴 ÉTATS (chargement / vide / erreur) · CTA hôtelier
+// ═══════════════════════════════════════════════════════════════════════════
 
 class _SkeletonCard extends StatelessWidget {
   const _SkeletonCard();
   @override
-  Widget build(BuildContext context) => Container(
-        height: 270,
-        margin: const EdgeInsets.only(bottom: 14),
-        decoration: BoxDecoration(color: HC.green.withOpacity(0.06), borderRadius: BorderRadius.circular(22)),
+  Widget build(BuildContext context) => HPulse(
+        fade: true,
+        child: Container(decoration: BoxDecoration(color: HC.green.withOpacity(0.08), borderRadius: BorderRadius.circular(20))),
       );
+}
+
+class _SectionsSkeleton extends StatelessWidget {
+  const _SectionsSkeleton();
+  @override
+  Widget build(BuildContext context) {
+    Widget bar(double w, double h) => Container(
+          width: w,
+          height: h,
+          decoration: BoxDecoration(color: HC.green.withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
+        );
+    return HPulse(
+      fade: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            bar(150, 18),
+            const SizedBox(height: 12),
+            Row(children: [for (var i = 0; i < 3; i++) ...[Container(width: 92, height: 92, decoration: BoxDecoration(shape: BoxShape.circle, color: HC.green.withOpacity(0.08))), const SizedBox(width: 12)]]),
+            const SizedBox(height: 22),
+            bar(180, 18),
+            const SizedBox(height: 12),
+            Row(children: [Expanded(child: bar(double.infinity, 190)), const SizedBox(width: 12), Expanded(child: bar(double.infinity, 190))]),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _StateBox extends StatelessWidget {
@@ -849,9 +1049,8 @@ class _OwnerCta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return HPress(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(24),
       child: HGlass(
         radius: 24,
         border: HC.green.withOpacity(0.30),
@@ -940,7 +1139,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
                 ],
               ),
               title(_f.maxPrice == null
-                  ? '${l.t('price_max', a: {'p': l.t('unlimited')})}'
+                  ? l.t('price_max', a: {'p': l.t('unlimited')})
                   : l.t('price_max', a: {'p': 'USD ${_f.maxPrice!.round()}'})),
               Slider(
                 value: (_f.maxPrice ?? 500).clamp(30, 500).toDouble(),
