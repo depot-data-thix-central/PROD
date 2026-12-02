@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// 📁 lib/presentation/afcon/pages/hotels/hotel_repository.dart
+// 📁 lib/presentation/afcon/pages/hotels/hotel_repository.dart  (v2)
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:typed_data';
@@ -63,7 +63,7 @@ class HotelFilter {
 
 final hotelFilterProvider = StateProvider<HotelFilter>((ref) => const HotelFilter());
 
-// ─── Providers ───
+// ─── Liste des hôtels ───
 final hotelsProvider = FutureProvider.autoDispose<List<AfconHotel>>((ref) async {
   final f = ref.watch(hotelFilterProvider);
   var q = _db.from('afcon_hotels').select().eq('status', 'approved');
@@ -95,28 +95,97 @@ final hotelsProvider = FutureProvider.autoDispose<List<AfconHotel>>((ref) async 
   return rows.map(AfconHotel.fromMap).toList();
 });
 
-final featuredHotelsProvider = FutureProvider.autoDispose<List<AfconHotel>>((ref) async {
-  final rows = await _db
-      .from('afcon_hotels')
-      .select()
-      .eq('status', 'approved')
-      .eq('is_featured', true)
-      .order('rating', ascending: false)
-      .limit(8);
-  return rows.map(AfconHotel.fromMap).toList();
+// ─── Catégories de l'accueil (une seule requête groupée) ───
+const _roomHotelSel = '*, afcon_hotels!inner(name, city, cover_url, currency, status, stars, rating, distance_km)';
+
+Future<List<T>> _safe<T>(Future<List<T>> f) async {
+  try {
+    return await f;
+  } catch (_) {
+    return <T>[];
+  }
+}
+
+final homeSectionsProvider = FutureProvider.autoDispose<HomeSections>((ref) async {
+  Future<List<AfconHotel>> hq(String flag, String orderCol) async {
+    final rows = await _db
+        .from('afcon_hotels')
+        .select()
+        .eq('status', 'approved')
+        .eq(flag, true)
+        .order(orderCol, ascending: false, nullsFirst: false)
+        .limit(12);
+    return rows.map(AfconHotel.fromMap).toList();
+  }
+
+  Future<List<HotelRoom>> rq(String flag, String orderCol) async {
+    final rows = await _db
+        .from('afcon_hotel_rooms')
+        .select(_roomHotelSel)
+        .eq('is_active', true)
+        .eq('afcon_hotels.status', 'approved')
+        .eq(flag, true)
+        .order(orderCol, ascending: false, nullsFirst: false)
+        .limit(12);
+    return rows.map(HotelRoom.fromMap).toList();
+  }
+
+  Future<List<HotelRoom>> promo() async {
+    final rows = await _db
+        .from('afcon_hotel_rooms')
+        .select(_roomHotelSel)
+        .eq('is_active', true)
+        .eq('afcon_hotels.status', 'approved')
+        .gt('discount_percent', 0)
+        .order('discount_percent', ascending: false)
+        .limit(30);
+    final list = rows.map(HotelRoom.fromMap).where((r) => r.isPromo).toList();
+    return list.take(8).toList();
+  }
+
+  Future<List<HotelRoom>> cheap() async {
+    final rows = await _db
+        .from('afcon_hotel_rooms')
+        .select(_roomHotelSel)
+        .eq('is_active', true)
+        .eq('afcon_hotels.status', 'approved')
+        .order('price_per_night', ascending: true)
+        .limit(60);
+    final list = rows.map(HotelRoom.fromMap).toList()..sort((a, b) => a.finalPrice.compareTo(b.finalPrice));
+    return list.take(8).toList();
+  }
+
+  Future<List<AfconHotel>> near() async {
+    final rows = await _db
+        .from('afcon_hotels')
+        .select()
+        .eq('status', 'approved')
+        .not('distance_km', 'is', null)
+        .order('distance_km', ascending: true)
+        .limit(10);
+    return rows.map(AfconHotel.fromMap).toList();
+  }
+
+  final r = await (
+    _safe(hq('is_spotlight', 'spotlight_at')),
+    _safe(rq('is_spotlight', 'spotlight_at')),
+    _safe(hq('is_top_booked', 'top_booked_at')),
+    _safe(rq('is_top_booked', 'top_booked_at')),
+    _safe(promo()),
+    _safe(cheap()),
+    _safe(near()),
+  ).wait;
+
+  return HomeSections(
+    spotlight: [...r.$1.map(HomeItem.fromHotel), ...r.$2.map(HomeItem.fromRoom)],
+    topBooked: [...r.$3.map(HomeItem.fromHotel), ...r.$4.map(HomeItem.fromRoom)],
+    promo: r.$5.map(HomeItem.fromRoom).toList(),
+    cheapest: r.$6.map(HomeItem.fromRoom).toList(),
+    nearby: r.$7.map(HomeItem.fromHotel).toList(),
+  );
 });
 
-final hotelDealsProvider = FutureProvider.autoDispose<List<HotelOffer>>((ref) async {
-  final rows = await _db
-      .from('afcon_hotel_offers')
-      .select('*, afcon_hotels!inner(name, city, cover_url, currency, status)')
-      .eq('is_active', true)
-      .eq('afcon_hotels.status', 'approved')
-      .order('discount_percent', ascending: false)
-      .limit(12);
-  return rows.map(HotelOffer.fromMap).where((o) => o.isValidNow).toList();
-});
-
+// ─── Détail ───
 final hotelProvider = FutureProvider.autoDispose.family<AfconHotel?, String>((ref, id) async {
   final row = await _db.from('afcon_hotels').select().eq('id', id).maybeSingle();
   return row == null ? null : AfconHotel.fromMap(row);
@@ -129,6 +198,26 @@ final hotelOffersProvider = FutureProvider.autoDispose.family<List<HotelOffer>, 
       .eq('hotel_id', hotelId)
       .order('created_at', ascending: false);
   return rows.map(HotelOffer.fromMap).toList();
+});
+
+final hotelRoomsProvider = FutureProvider.autoDispose.family<List<HotelRoom>, String>((ref, hotelId) async {
+  final rows = await _db
+      .from('afcon_hotel_rooms')
+      .select()
+      .eq('hotel_id', hotelId)
+      .order('price_per_night', ascending: true);
+  return rows.map(HotelRoom.fromMap).toList();
+});
+
+final hotelDealsProvider = FutureProvider.autoDispose<List<HotelOffer>>((ref) async {
+  final rows = await _db
+      .from('afcon_hotel_offers')
+      .select('*, afcon_hotels!inner(name, city, cover_url, currency, status)')
+      .eq('is_active', true)
+      .eq('afcon_hotels.status', 'approved')
+      .order('discount_percent', ascending: false)
+      .limit(12);
+  return rows.map(HotelOffer.fromMap).where((o) => o.isValidNow).toList();
 });
 
 final hotelHeroProvider = FutureProvider.autoDispose<List<HotelHeroImage>>((ref) async {
@@ -167,7 +256,7 @@ final ownerBookingsProvider = FutureProvider.autoDispose<List<HotelBooking>>((re
   if (hotels.isEmpty) return [];
   final rows = await _db
       .from('afcon_hotel_bookings')
-      .select('*, afcon_hotels(name)')
+      .select('*, afcon_hotels(name), afcon_hotel_rooms(name)')
       .inFilter('hotel_id', hotels.map((h) => h.id).toList())
       .order('created_at', ascending: false);
   return rows.map(HotelBooking.fromMap).toList();
@@ -178,7 +267,7 @@ final myBookingsProvider = FutureProvider.autoDispose<List<HotelBooking>>((ref) 
   if (uid == null) return [];
   final rows = await _db
       .from('afcon_hotel_bookings')
-      .select('*, afcon_hotels(name)')
+      .select('*, afcon_hotels(name), afcon_hotel_rooms(name)')
       .eq('user_id', uid)
       .order('created_at', ascending: false);
   return rows.map(HotelBooking.fromMap).toList();
@@ -186,10 +275,11 @@ final myBookingsProvider = FutureProvider.autoDispose<List<HotelBooking>>((ref) 
 
 void refreshHotels(WidgetRef ref) {
   ref.invalidate(hotelsProvider);
-  ref.invalidate(featuredHotelsProvider);
+  ref.invalidate(homeSectionsProvider);
   ref.invalidate(hotelDealsProvider);
   ref.invalidate(myHotelsProvider);
   ref.invalidate(adminHotelsProvider);
+  ref.invalidate(hotelRoomsProvider);
 }
 
 // ─── Actions ───
@@ -237,6 +327,24 @@ class HotelRepo {
       _db.from('afcon_hotels').update({'status': status}).eq('id', id);
   static Future<void> setFeatured(String id, bool v) =>
       _db.from('afcon_hotels').update({'is_featured': v}).eq('id', id);
+
+  /// Admin : met un hôtel ou une chambre « à l'affiche » / « les plus réservés ».
+  /// field = is_spotlight | is_top_booked (verrouillé côté base pour les non-admins)
+  static Future<void> setFlag(bool isRoom, String id, String field, bool v) =>
+      _db.from(isRoom ? 'afcon_hotel_rooms' : 'afcon_hotels').update({field: v}).eq('id', id);
+
+  // Chambres
+  static Future<void> saveRoom(Map<String, dynamic> data, {String? id}) async {
+    if (id == null) {
+      await _db.from('afcon_hotel_rooms').insert(data);
+    } else {
+      await _db.from('afcon_hotel_rooms').update(data).eq('id', id);
+    }
+  }
+
+  static Future<void> setRoomActive(String id, bool v) =>
+      _db.from('afcon_hotel_rooms').update({'is_active': v}).eq('id', id);
+  static Future<void> deleteRoom(String id) => _db.from('afcon_hotel_rooms').delete().eq('id', id);
 
   // Offres
   static Future<void> saveOffer(Map<String, dynamic> data, {String? id}) async {
