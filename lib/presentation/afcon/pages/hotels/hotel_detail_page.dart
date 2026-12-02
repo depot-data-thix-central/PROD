@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// 📁 lib/presentation/afcon/pages/hotels/hotel_detail_page.dart
-// 🏨 Détail hôtel · galerie · offres · infos pratiques · réservation
+// 📁 lib/presentation/afcon/pages/hotels/hotel_detail_page.dart  (v2)
+// 🏨 Détail hôtel · CHAMBRES (photos, promo) · offres · infos · réservation
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
@@ -9,20 +9,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'hotel_extra.dart';
 import 'hotel_models.dart';
 import 'hotel_repository.dart';
 import 'hotel_ui.dart';
 
 class HotelDetailPage extends ConsumerStatefulWidget {
   final String hotelId;
-  const HotelDetailPage({super.key, required this.hotelId});
+  final String? focusRoomId;
+  const HotelDetailPage({super.key, required this.hotelId, this.focusRoomId});
   @override
   ConsumerState<HotelDetailPage> createState() => _HotelDetailPageState();
 }
 
 class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
   final _pc = PageController();
+  final _focusKey = GlobalKey();
   int _img = 0;
+  bool _scrolled = false;
 
   @override
   void dispose() {
@@ -41,12 +45,12 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
 
   String _digits(String s) => s.replaceAll(RegExp(r'[^0-9+]'), '');
 
-  void _book(AfconHotel h, List<HotelOffer> offers, HotelOffer? initial) {
+  void _book(AfconHotel h, List<HotelRoom> rooms, List<HotelOffer> offers, {HotelRoom? room, HotelOffer? offer}) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _BookingSheet(hotel: h, offers: offers, initial: initial),
+      builder: (_) => _BookingSheet(hotel: h, rooms: rooms, offers: offers, initialRoom: room, initialOffer: offer),
     );
   }
 
@@ -54,8 +58,9 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
   Widget build(BuildContext context) {
     final l = HL.of(context);
     final async = ref.watch(hotelProvider(widget.hotelId));
-    final offersAll = ref.watch(hotelOffersProvider(widget.hotelId)).valueOrNull ?? <HotelOffer>[];
-    final offers = offersAll.where((o) => o.isValidNow).toList();
+    final offers = (ref.watch(hotelOffersProvider(widget.hotelId)).valueOrNull ?? <HotelOffer>[]).where((o) => o.isValidNow).toList();
+    final rooms = (ref.watch(hotelRoomsProvider(widget.hotelId)).valueOrNull ?? <HotelRoom>[]).where((r) => r.isActive).toList()
+      ..sort((a, b) => a.finalPrice.compareTo(b.finalPrice));
 
     return async.when(
       loading: () => Scaffold(
@@ -76,23 +81,32 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
             body: Center(child: Text(l.t('not_found'), style: hT(14))),
           );
         }
-        return _content(context, l, h, offers);
+        return _content(context, l, h, rooms, offers);
       },
     );
   }
 
-  Widget _content(BuildContext context, HL l, AfconHotel h, List<HotelOffer> offers) {
+  Widget _content(BuildContext context, HL l, AfconHotel h, List<HotelRoom> rooms, List<HotelOffer> offers) {
     final images = h.allImages;
-    final amen = h.amenities.map(hAmenity).whereType<HAmenity>().toList();
+    final amen = h.amenities.map(hAmenityX).whereType<HAmenity>().toList();
     final mapUrl = (h.lat != null && h.lng != null)
         ? 'https://www.google.com/maps/search/?api=1&query=${h.lat},${h.lng}'
         : 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent('${h.name} ${h.city}')}';
 
+    if (!_scrolled && widget.focusRoomId != null && rooms.any((r) => r.id == widget.focusRoomId)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = _focusKey.currentContext;
+        if (c != null && mounted && !_scrolled) {
+          _scrolled = true;
+          Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 700), curve: Curves.easeOutCubic, alignment: 0.15);
+        }
+      });
+    }
+
     Widget action(IconData i, String label, Color c, String? url) => Expanded(
           child: Opacity(
             opacity: url == null ? 0.4 : 1,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+            child: HPress(
               onTap: url == null ? null : () => _launch(url),
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 10),
@@ -140,7 +154,7 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
               const SizedBox(width: 16),
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: () => _book(h, offers, null),
+                  onPressed: () => _book(h, rooms, offers),
                   style: FilledButton.styleFrom(
                     backgroundColor: HC.green,
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -175,6 +189,12 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
                     ),
                   ),
                 ),
+                actions: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: Center(child: HAdminFlags(isRoom: false, id: h.id, spotlight: h.isSpotlight, topBooked: h.isTopBooked)),
+                  ),
+                ],
                 flexibleSpace: FlexibleSpaceBar(
                   collapseMode: CollapseMode.parallax,
                   background: Stack(
@@ -210,7 +230,7 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
                             children: [
                               for (var i = 0; i < images.length; i++)
                                 AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
+                                  duration: const Duration(milliseconds: 220),
                                   margin: const EdgeInsets.symmetric(horizontal: 2.5),
                                   width: i == _img ? 18 : 6,
                                   height: 6,
@@ -236,8 +256,11 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
                         children: [
                           HStars(h.stars, size: 16),
                           const Spacer(),
-                          if (h.isFeatured)
-                            HPill(icon: Icons.local_fire_department_rounded, text: l.t('featured_badge'), color: HC.red, filled: true),
+                          if (h.isTopBooked) ...[
+                            HPill(icon: Icons.local_fire_department_rounded, text: l.tx('cat_top'), color: HC.orange, filled: true),
+                            const SizedBox(width: 6),
+                          ],
+                          if (h.isSpotlight) HPill(icon: Icons.star_rounded, text: l.tx('cat_spot'), color: HC.red, filled: true),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -259,15 +282,10 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
                         runSpacing: 6,
                         children: [
                           if (h.rating > 0)
-                            HPill(
-                              icon: Icons.star_rounded,
-                              color: HC.green,
-                              text: '${h.rating.toStringAsFixed(1)} · ${l.t('reviews', a: {'n': '${h.reviewsCount}'})}',
-                            ),
+                            HPill(icon: Icons.star_rounded, color: HC.green, text: '${h.rating.toStringAsFixed(1)} · ${l.t('reviews', a: {'n': '${h.reviewsCount}'})}'),
                           if (h.distanceKm != null)
                             HPill(icon: Icons.stadium_rounded, color: HC.orange, text: l.t('km_stadium', a: {'n': h.distanceKm!.toStringAsFixed(1)})),
-                          if ((h.nearStadium ?? '').isNotEmpty)
-                            HPill(icon: Icons.sports_soccer_rounded, color: HC.cyan, text: h.nearStadium!),
+                          if ((h.nearStadium ?? '').isNotEmpty) HPill(icon: Icons.sports_soccer_rounded, color: HC.cyan, text: h.nearStadium!),
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -302,10 +320,7 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
                               for (final a in amen)
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                  decoration: BoxDecoration(
-                                    color: HC.green.withOpacity(0.07),
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
+                                  decoration: BoxDecoration(color: HC.green.withOpacity(0.07), borderRadius: BorderRadius.circular(14)),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -320,16 +335,36 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
                         ),
                       ],
                       const SizedBox(height: 20),
-                      HSectionTitle(title: l.t('offers_title')),
+                      HSectionTitle(title: l.tx('rooms_title')),
                       const SizedBox(height: 10),
-                      if (offers.isEmpty)
-                        HGlass(child: SizedBox(width: double.infinity, child: Text(l.t('no_offers'), style: hT(12, w: FontWeight.w600, c: HC.faint))))
+                      if (rooms.isEmpty)
+                        HGlass(child: SizedBox(width: double.infinity, child: Text(l.tx('no_rooms_hotel'), style: hT(12, w: FontWeight.w600, c: HC.faint))))
                       else
+                        for (var i = 0; i < rooms.length; i++)
+                          HReveal(
+                            index: i,
+                            child: Padding(
+                              key: rooms[i].id == widget.focusRoomId ? _focusKey : null,
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: _RoomTile(
+                                room: rooms[i],
+                                hotel: h,
+                                l: l,
+                                focused: rooms[i].id == widget.focusRoomId,
+                                onBook: () => _book(h, rooms, offers, room: rooms[i]),
+                              ),
+                            ),
+                          ),
+                      if (offers.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        HSectionTitle(title: l.t('offers_title')),
+                        const SizedBox(height: 10),
                         for (final o in offers)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 12),
-                            child: _OfferTile(offer: o, currency: h.currency, l: l, onBook: () => _book(h, offers, o)),
+                            child: _OfferTile(offer: o, currency: h.currency, l: l, onBook: () => _book(h, rooms, offers, offer: o)),
                           ),
+                      ],
                       const SizedBox(height: 8),
                       HSectionTitle(title: l.t('practical')),
                       const SizedBox(height: 10),
@@ -341,8 +376,7 @@ class _HotelDetailPageState extends ConsumerState<HotelDetailPage> {
                             _InfoRow(Icons.logout_rounded, l.t('checkout'), h.checkOut),
                             if ((h.address ?? '').isNotEmpty) _InfoRow(Icons.place_rounded, l.t('address'), h.address!),
                             if (h.distanceKm != null)
-                              _InfoRow(Icons.stadium_rounded, l.t('near_stadium'),
-                                  '${h.nearStadium ?? ''} · ${l.t('km_stadium', a: {'n': h.distanceKm!.toStringAsFixed(1)})}'),
+                              _InfoRow(Icons.stadium_rounded, l.t('near_stadium'), '${h.nearStadium ?? ''} · ${l.t('km_stadium', a: {'n': h.distanceKm!.toStringAsFixed(1)})}'),
                           ],
                         ),
                       ),
@@ -410,6 +444,153 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// 🛏️ CARTE CHAMBRE
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _RoomTile extends StatefulWidget {
+  final HotelRoom room;
+  final AfconHotel hotel;
+  final HL l;
+  final bool focused;
+  final VoidCallback onBook;
+  const _RoomTile({required this.room, required this.hotel, required this.l, required this.focused, required this.onBook});
+  @override
+  State<_RoomTile> createState() => _RoomTileState();
+}
+
+class _RoomTileState extends State<_RoomTile> {
+  final _pc = PageController();
+  int _i = 0;
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.room;
+    final l = widget.l;
+    final cur = widget.hotel.currency;
+    final amen = r.amenities.map(hAmenityX).whereType<HAmenity>().toList();
+    final left = r.promoDaysLeft;
+
+    return HGlass(
+      padding: EdgeInsets.zero,
+      border: widget.focused ? HC.green : HC.glassBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 176,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ClipRRect(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(21)),
+                  child: r.images.isEmpty
+                      ? HImage(widget.hotel.coverUrl, icon: Icons.bed_rounded)
+                      : PageView.builder(
+                          controller: _pc,
+                          itemCount: r.images.length,
+                          onPageChanged: (i) => setState(() => _i = i),
+                          itemBuilder: (_, i) => HImage(r.images[i], icon: Icons.bed_rounded),
+                        ),
+                ),
+                if (r.isPromo)
+                  PositionedDirectional(top: 10, start: 10, child: HPulse(child: HPill(text: '-${r.discountPercent}%', color: HC.red, filled: true))),
+                if (r.isTopBooked)
+                  PositionedDirectional(top: 10, end: 10, child: HPill(icon: Icons.local_fire_department_rounded, text: l.tx('cat_top'), color: HC.orange, filled: true)),
+                if (r.images.length > 1)
+                  PositionedDirectional(
+                    bottom: 10,
+                    start: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: Colors.black.withOpacity(0.5), borderRadius: BorderRadius.circular(10)),
+                      child: Text('${_i + 1}/${r.images.length}', style: hT(10, c: Colors.white)),
+                    ),
+                  ),
+                PositionedDirectional(
+                  bottom: 8,
+                  end: 8,
+                  child: HAdminFlags(isRoom: true, id: r.id, spotlight: r.isSpotlight, topBooked: r.isTopBooked, size: 30),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(r.name, style: hT(15, w: FontWeight.w900))),
+                    if (widget.focused) HPill(icon: Icons.check_circle_rounded, text: l.tx('room_selected'), color: HC.green),
+                  ],
+                ),
+                if ((r.roomType ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(r.roomType!, style: hT(11, w: FontWeight.w600, c: HC.muted)),
+                ],
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    HPill(icon: Icons.person_rounded, text: l.tx('sleeps', a: {'n': '${r.capacity}'}), color: HC.cyan),
+                    if ((r.beds ?? '').isNotEmpty) HPill(icon: Icons.bed_rounded, text: r.beds!, color: HC.green),
+                    if (r.sizeM2 != null) HPill(icon: Icons.square_foot_rounded, text: l.tx('sqm', a: {'n': '${r.sizeM2}'}), color: HC.orange),
+                  ],
+                ),
+                if ((r.description ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(r.description!, style: hT(11.5, w: FontWeight.w500, c: HC.muted, h: 1.4)),
+                ],
+                if (amen.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [for (final a in amen) HPill(icon: a.icon, text: l.amenity(a), color: HC.green)],
+                  ),
+                ],
+                if (left != null) ...[
+                  const SizedBox(height: 8),
+                  Text(left <= 0 ? l.tx('promo_last') : l.tx('promo_left', a: {'n': '$left'}), style: hT(10.5, w: FontWeight.w700, c: HC.red)),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(hMoney(r.finalPrice, cur), style: hT(19, c: HC.green, w: FontWeight.w900)),
+                    Text(l.t('per_night'), style: hT(10.5, w: FontWeight.w600, c: HC.faint)),
+                    const SizedBox(width: 8),
+                    if (r.isPromo) Text(hMoney(r.pricePerNight, cur), style: hT(11.5, w: FontWeight.w600, c: HC.faint, d: TextDecoration.lineThrough)),
+                    const Spacer(),
+                    FilledButton(
+                      onPressed: widget.onBook,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: HC.green,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(l.t('book_now'), style: hT(11.5, c: Colors.white)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _OfferTile extends StatelessWidget {
   final HotelOffer offer;
   final String currency;
@@ -419,7 +600,7 @@ class _OfferTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final incl = offer.includes.map(hAmenity).whereType<HAmenity>().toList();
+    final incl = offer.includes.map(hAmenityX).whereType<HAmenity>().toList();
     return HGlass(
       padding: EdgeInsets.zero,
       child: Column(
@@ -432,10 +613,7 @@ class _OfferTile extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(21)),
-                    child: HImage(offer.imageUrl),
-                  ),
+                  ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(21)), child: HImage(offer.imageUrl)),
                   if (offer.discountPercent > 0)
                     PositionedDirectional(top: 10, start: 10, child: HPill(text: '-${offer.discountPercent}%', color: HC.red, filled: true)),
                 ],
@@ -449,8 +627,7 @@ class _OfferTile extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(child: Text(offer.title, style: hT(14, w: FontWeight.w900))),
-                    if ((offer.imageUrl ?? '').isEmpty && offer.discountPercent > 0)
-                      HPill(text: '-${offer.discountPercent}%', color: HC.red, filled: true),
+                    if ((offer.imageUrl ?? '').isEmpty && offer.discountPercent > 0) HPill(text: '-${offer.discountPercent}%', color: HC.red, filled: true),
                   ],
                 ),
                 if ((offer.roomType ?? '').isNotEmpty) ...[
@@ -463,11 +640,7 @@ class _OfferTile extends StatelessWidget {
                 ],
                 if (incl.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [for (final a in incl) HPill(icon: a.icon, text: l.amenity(a), color: HC.green)],
-                  ),
+                  Wrap(spacing: 6, runSpacing: 6, children: [for (final a in incl) HPill(icon: a.icon, text: l.amenity(a), color: HC.green)]),
                 ],
                 if (offer.validTo != null) ...[
                   const SizedBox(height: 8),
@@ -481,8 +654,7 @@ class _OfferTile extends StatelessWidget {
                     Text(l.t('per_night'), style: hT(10.5, w: FontWeight.w600, c: HC.faint)),
                     const SizedBox(width: 8),
                     if (offer.discountPercent > 0)
-                      Text(hMoney(offer.pricePerNight, currency),
-                          style: hT(11.5, w: FontWeight.w600, c: HC.faint, d: TextDecoration.lineThrough)),
+                      Text(hMoney(offer.pricePerNight, currency), style: hT(11.5, w: FontWeight.w600, c: HC.faint, d: TextDecoration.lineThrough)),
                     const Spacer(),
                     FilledButton(
                       onPressed: onBook,
@@ -505,14 +677,16 @@ class _OfferTile extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🧾 FEUILLE DE RÉSERVATION
+// 🧾 FEUILLE DE RÉSERVATION (chambre ou offre)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _BookingSheet extends ConsumerStatefulWidget {
   final AfconHotel hotel;
+  final List<HotelRoom> rooms;
   final List<HotelOffer> offers;
-  final HotelOffer? initial;
-  const _BookingSheet({required this.hotel, required this.offers, required this.initial});
+  final HotelRoom? initialRoom;
+  final HotelOffer? initialOffer;
+  const _BookingSheet({required this.hotel, required this.rooms, required this.offers, this.initialRoom, this.initialOffer});
   @override
   ConsumerState<_BookingSheet> createState() => _BookingSheetState();
 }
@@ -522,6 +696,7 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
   final _phone = TextEditingController();
   final _email = TextEditingController(text: hotelUserEmail ?? '');
   final _notes = TextEditingController();
+  HotelRoom? _room;
   HotelOffer? _offer;
   DateTimeRange? _range;
   int _guests = 2;
@@ -531,7 +706,8 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
   @override
   void initState() {
     super.initState();
-    _offer = widget.initial;
+    _room = widget.initialRoom ?? (widget.initialOffer == null && widget.rooms.isNotEmpty ? widget.rooms.first : null);
+    _offer = widget.initialRoom == null ? widget.initialOffer : null;
   }
 
   @override
@@ -543,7 +719,7 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
     super.dispose();
   }
 
-  double get _rate => _offer?.finalPrice ?? widget.hotel.priceFrom;
+  double get _rate => _room?.finalPrice ?? _offer?.finalPrice ?? widget.hotel.priceFrom;
   int get _nights => _range == null ? 0 : _range!.end.difference(_range!.start).inDays;
   double get _total => _rate * _nights * _rooms;
 
@@ -558,9 +734,7 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
       lastDate: DateTime(2027, 12, 31),
       initialDateRange: _range ?? DateTimeRange(start: defStart, end: defStart.add(const Duration(days: 3))),
       builder: (c, child) => Theme(
-        data: Theme.of(c).copyWith(
-          colorScheme: const ColorScheme.light(primary: HC.green, onPrimary: Colors.white, onSurface: HC.text),
-        ),
+        data: Theme.of(c).copyWith(colorScheme: const ColorScheme.light(primary: HC.green, onPrimary: Colors.white, onSurface: HC.text)),
         child: child!,
       ),
     );
@@ -577,6 +751,10 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
       hSnack(context, l.t('fill_required'));
       return;
     }
+    if (_room != null && _guests > _room!.capacity * _rooms) {
+      hSnack(context, l.tx('too_many_guests', a: {'n': '${_room!.capacity}'}));
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     final nav = Navigator.of(context);
     final fmt = DateFormat('yyyy-MM-dd');
@@ -584,6 +762,7 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
     try {
       await HotelRepo.createBooking({
         'hotel_id': widget.hotel.id,
+        'room_id': _room?.id,
         'offer_id': _offer?.id,
         'guest_name': _name.text.trim(),
         'guest_phone': _phone.text.trim(),
@@ -630,26 +809,55 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
             children: [
               Text(l.t('book_title'), style: hT(17, w: FontWeight.w900)),
               Text(h.name, style: hT(12, w: FontWeight.w600, c: HC.muted)),
-              if (widget.offers.isNotEmpty) ...[
+              if (widget.rooms.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                Text(l.t('rate'), style: hT(12.5)),
+                Text(l.tx('choose_room'), style: hT(12.5)),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
                   runSpacing: 4,
                   children: [
-                    ChoiceChip(
-                      label: Text(l.t('standard_rate'), style: hT(11)),
-                      selected: _offer == null,
-                      selectedColor: HC.green.withOpacity(0.18),
-                      onSelected: (_) => setState(() => _offer = null),
-                    ),
+                    for (final r in widget.rooms)
+                      ChoiceChip(
+                        avatar: Icon(Icons.bed_rounded, size: 15, color: _room?.id == r.id ? HC.green : HC.muted),
+                        label: Text('${r.name} · ${hMoney(r.finalPrice, h.currency)}', style: hT(11)),
+                        selected: _room?.id == r.id,
+                        selectedColor: HC.green.withOpacity(0.18),
+                        onSelected: (_) => setState(() {
+                          _room = r;
+                          _offer = null;
+                        }),
+                      ),
+                  ],
+                ),
+              ],
+              if (widget.offers.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(l.t('offers_title'), style: hT(12.5)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    if (widget.rooms.isEmpty)
+                      ChoiceChip(
+                        label: Text(l.t('standard_rate'), style: hT(11)),
+                        selected: _offer == null && _room == null,
+                        selectedColor: HC.green.withOpacity(0.18),
+                        onSelected: (_) => setState(() {
+                          _offer = null;
+                          _room = null;
+                        }),
+                      ),
                     for (final o in widget.offers)
                       ChoiceChip(
                         label: Text('${o.title} · ${hMoney(o.finalPrice, h.currency)}', style: hT(11)),
                         selected: _offer?.id == o.id,
                         selectedColor: HC.green.withOpacity(0.18),
-                        onSelected: (_) => setState(() => _offer = o),
+                        onSelected: (_) => setState(() {
+                          _offer = o;
+                          _room = null;
+                        }),
                       ),
                   ],
                 ),
@@ -677,7 +885,7 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
                 ),
               ),
               const SizedBox(height: 6),
-              HCounter(label: l.t('guests'), value: _guests, max: 20, onChanged: (v) => setState(() => _guests = v)),
+              HCounter(label: l.t('guests'), value: _guests, max: 40, onChanged: (v) => setState(() => _guests = v)),
               HCounter(label: l.t('rooms'), value: _rooms, max: 10, onChanged: (v) => setState(() => _rooms = v)),
               const SizedBox(height: 6),
               TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: _dec(l.t('full_name'), Icons.person_rounded)),
@@ -700,8 +908,7 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
                         children: [
                           Text(l.t('total'), style: hT(11, w: FontWeight.w600, c: HC.muted)),
                           if (_range != null)
-                            Text('${hMoney(_rate, h.currency)} × ${l.t('nights', a: {'n': '$_nights'})} × $_rooms',
-                                style: hT(10, w: FontWeight.w500, c: HC.faint)),
+                            Text('${hMoney(_rate, h.currency)} × ${l.t('nights', a: {'n': '$_nights'})} × $_rooms', style: hT(10, w: FontWeight.w500, c: HC.faint)),
                         ],
                       ),
                     ),
