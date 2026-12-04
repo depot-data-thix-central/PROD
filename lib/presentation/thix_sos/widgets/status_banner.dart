@@ -1,4 +1,4 @@
-/// THIX SOS — Bannière statut sécurité (Production Enterprise)
+6/// THIX SOS — Bannière statut sécurité (Production Enterprise)
 /// ✅ SÉCURISÉ : ThixPolicy, i18n, semantics, haptic, validation
 /// ✅ DESIGN : couleurs cohérentes, withValues(alpha:), responsive
 import 'package:flutter/material.dart';
