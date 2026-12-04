@@ -1,11 +1,15 @@
-/// THIX SOS — Carte cercle de secours 1/2/3 (Production Enterprise)
-/// ✅ SÉCURISÉ : validation URL, ThixPolicy, i18n, semantics, haptic
+/// ============================================================================
+/// THIX SOS — CARTE CERCLE DE SECOURS 1/2/3 (charte institutionnelle claire)
+/// ----------------------------------------------------------------------------
+/// ✅ SÉCURISÉ : validation URL, i18n, semantics, haptic
 /// ✅ PERFORMANCE : RepaintBoundary, mounted checks, validation
+/// ✅ DESIGN : carte blanche, badge tonal, cercles alignés sur la charte
+///    (1 rouge prioritaire / 2 bleu / 3 neutre)
+/// ============================================================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
-import 'package:thix_id/core/theme/thix_design_policy.dart';
+import 'package:thix_id/core/theme/thix_ds.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 
 import '../models/sos_models.dart';
@@ -28,7 +32,8 @@ class _CircleValidators {
     if (url == null || url.isEmpty) return false;
     final uri = Uri.tryParse(url);
     if (uri == null) return false;
-    return uri.scheme == 'http' || uri.scheme == 'https';
+    return (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
   }
 
   static int clampCircle(int circle) {
@@ -62,13 +67,27 @@ class CercleCard extends StatelessWidget {
     final clampedCircle = _CircleValidators.clampCircle(circle);
     switch (clampedCircle) {
       case 1:
-        return ThixPolicy.success;
+        return ThixDS.danger;
       case 2:
-        return ThixPolicy.warning;
+        return ThixDS.primary;
       case 3:
-        return ThixPolicy.primary;
+        return ThixDS.inkSoft;
       default:
-        return ThixPolicy.textMuted;
+        return ThixDS.inkMuted;
+    }
+  }
+
+  Color get _soft {
+    final clampedCircle = _CircleValidators.clampCircle(circle);
+    switch (clampedCircle) {
+      case 1:
+        return ThixDS.dangerSoft;
+      case 2:
+        return ThixDS.primarySoft;
+      case 3:
+        return ThixDS.surfaceMuted;
+      default:
+        return ThixDS.surfaceMuted;
     }
   }
 
@@ -93,6 +112,7 @@ class CercleCard extends StatelessWidget {
     final count = contacts.length;
     final preview = contacts.take(_kMaxAvatarPreview).toList();
     final title = _title(context);
+    final clampedCircle = _CircleValidators.clampCircle(circle);
 
     return Semantics(
       button: true,
@@ -107,38 +127,35 @@ class CercleCard extends StatelessWidget {
                     onTap!();
                   }
                 : null,
-            borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+            borderRadius: BorderRadius.circular(ThixDS.rMd),
             child: Container(
               padding: const EdgeInsets.symmetric(
-                horizontal: ThixPolicy.s14,
-                vertical: ThixPolicy.s12,
+                horizontal: ThixDS.s16,
+                vertical: ThixDS.s12,
               ),
               decoration: BoxDecoration(
-                color: ThixPolicy.card,
-                borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                border: Border.all(color: ThixPolicy.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                color: ThixDS.surface,
+                borderRadius: BorderRadius.circular(ThixDS.rMd),
+                border: Border.all(color: ThixDS.border),
+                boxShadow: ThixDS.shadowSm,
               ),
               child: Row(
                 children: [
-                  // Badge numéro
+                  // ─── Badge numéro (tonal carré) ───
                   Container(
                     width: 34,
                     height: 34,
                     decoration: BoxDecoration(
-                      color: _color.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+                      color: _soft,
+                      borderRadius: BorderRadius.circular(ThixDS.rSm),
+                      border: clampedCircle == 3
+                          ? Border.all(color: ThixDS.borderStrong)
+                          : null,
                     ),
                     child: Center(
                       child: Text(
                         '$circle',
-                        style: GoogleFonts.inter(
+                        style: ThixDS.label.copyWith(
                           fontSize: 15,
                           fontWeight: FontWeight.w900,
                           color: _color,
@@ -146,38 +163,42 @@ class CercleCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: ThixPolicy.s12),
+                  const SizedBox(width: ThixDS.s12),
 
-                  // Titre + count
+                  // ─── Titre + count ───
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           title,
-                          style: GoogleFonts.inter(
-                            fontSize: 14,
+                          style: ThixDS.body.copyWith(
                             fontWeight: FontWeight.w600,
-                            color: Colors.white,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 2),
                         Text(
                           count == 0
                               ? l10n.t('sos_no_rescuers')
                               : '$count ${l10n.t('sos_rescuers')}',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
+                          style: ThixDS.caption.copyWith(
                             color: count == 0
-                                ? ThixPolicy.textMuted
-                                : Colors.white38,
+                                ? ThixDS.danger
+                                : ThixDS.inkMuted,
+                            fontWeight: count == 0
+                                ? FontWeight.w600
+                                : FontWeight.w500,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
                   ),
 
-                  // Avatars empilés
+                  // ─── Avatars empilés ───
                   if (preview.isNotEmpty)
                     SizedBox(
                       width: 12.0 + preview.length * 18.0,
@@ -198,8 +219,8 @@ class CercleCard extends StatelessWidget {
                     ),
 
                   const SizedBox(width: 4),
-                  Icon(Icons.chevron_right,
-                      color: ThixPolicy.textMuted, size: 20),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: ThixDS.inkMuted, size: 20),
                 ],
               ),
             ),
@@ -211,7 +232,7 @@ class CercleCard extends StatelessWidget {
 }
 
 // ============================================================================
-// AVATAR — ✅ Validation URL + safe initial
+// AVATAR — validation URL + initiale safe, anneau blanc
 // ============================================================================
 class _Avatar extends StatelessWidget {
   const _Avatar({
@@ -228,17 +249,17 @@ class _Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final initial = _CircleValidators.safeInitial(name);
     final validPhoto = _CircleValidators.isValidUrl(photoUrl);
-    final colors = [
-      ThixPolicy.primary,
-      ThixPolicy.warning,
-      ThixPolicy.success,
-      ThixPolicy.danger,
+    const colors = [
+      ThixDS.primary,
+      ThixDS.warning,
+      ThixDS.success,
+      ThixDS.danger,
     ];
 
     return Container(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(color: ThixPolicy.card, width: 2),
+        border: Border.all(color: ThixDS.surface, width: 2),
       ),
       child: CircleAvatar(
         radius: 12,
@@ -247,7 +268,7 @@ class _Avatar extends StatelessWidget {
         child: !validPhoto
             ? Text(
                 initial,
-                style: GoogleFonts.inter(
+                style: const TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
                   color: Colors.white,
@@ -288,10 +309,8 @@ class CerclesList extends StatelessWidget {
               header: true,
               child: Text(
                 l10n.t('sos_my_rescuers'),
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: ThixPolicy.textMuted,
+                style: ThixDS.micro.copyWith(
+                  color: ThixDS.inkMuted,
                   letterSpacing: 0.6,
                 ),
               ),
@@ -300,31 +319,42 @@ class CerclesList extends StatelessWidget {
               Semantics(
                 button: true,
                 label: l10n.t('common_manage'),
-                child: GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    onManage!();
-                  },
-                  child: Text(
-                    l10n.t('common_manage'),
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: ThixPolicy.primary,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onManage!();
+                    },
+                    borderRadius: BorderRadius.circular(ThixDS.rSm),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: ThixDS.s8, vertical: ThixDS.s4),
+                      child: Text(
+                        l10n.t('common_manage'),
+                        style: ThixDS.label.copyWith(
+                          color: ThixDS.primary,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
           ],
         ),
-        const SizedBox(height: ThixPolicy.s10),
-        for (final circle in [_kMinCircle, _kMinCircle + 1, _kMaxCircle]) ...[
+        const SizedBox(height: ThixDS.s10),
+        for (final circle in [
+          _kMinCircle,
+          _kMinCircle + 1,
+          _kMaxCircle
+        ]) ...[
           CercleCard(
             circle: circle,
             contacts: contacts.where((c) => c.circle == circle).toList(),
-            onTap: onCircleTap != null ? () => onCircleTap!(circle) : null,
+            onTap:
+                onCircleTap != null ? () => onCircleTap!(circle) : null,
           ),
-          if (circle < _kMaxCircle) const SizedBox(height: ThixPolicy.s8),
+          if (circle < _kMaxCircle) const SizedBox(height: ThixDS.s8),
         ],
       ],
     );
