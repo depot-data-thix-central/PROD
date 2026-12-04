@@ -7,7 +7,7 @@
 
 import 'dart:async';
 import 'dart:ui' as ui;
-
+import 'tourism/tourism_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -790,7 +790,7 @@ class _ServicesPanel extends StatelessWidget {
       _Service(Icons.confirmation_number_rounded, _kRed, l.t('svc_tickets'), onTickets, badge: l.t('badge_official')),
       _Service(Icons.apartment_rounded, _kCyan, l.t('svc_hotels'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AfconHotelsPage())), badge: l.t('badge_new')),
       _Service(Icons.directions_bus_rounded, _kOrange, l.t('svc_shuttle'), onNavette),
-      _Service(Icons.park_rounded, _kLime, l.t('svc_tourism'), () => comingSoon(l.t('svc_tourism'))),
+            _Service(Icons.park_rounded, _kLime, l.t('svc_tourism'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AfconTourismPage())), badge: l.t('badge_new')),
       _Service(Icons.medical_services_rounded, _kRed, l.t('svc_medical'), onMedical),
      _Service(Icons.restaurant_rounded, _kOrange, l.t('svc_restaurants'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AfconRestaurantsPage())), badge: l.t('badge_new')),
       _Service(Icons.shopping_bag_rounded, _kGreen, l.t('svc_shop'), onShop, badge: l.t('badge_new')),
