@@ -492,3 +492,36 @@ class HSheet extends StatelessWidget {
     );
   }
 }
+// ═══════════════════════════════════════════════════════════════════════════
+// 💓 HPRESS : bouton avec effet de pression élastique
+// ═══════════════════════════════════════════════════════════════════════════
+
+class HPress extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  const HPress({super.key, required this.child, this.onTap});
+
+  @override
+  State<HPress> createState() => _HPressState();
+}
+
+class _HPressState extends State<HPress> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) => setState(() => _down = false),
+      onTapCancel: () => setState(() => _down = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _down ? 0.95 : 1.0,
+        duration: Duration(milliseconds: _down ? 100 : 200),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
+}
