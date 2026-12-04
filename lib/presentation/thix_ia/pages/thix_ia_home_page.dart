@@ -116,47 +116,64 @@ class _Sanitizer {
 }
 
 // ============================================================================
-// ✅ MES PROJETS — filtre fiable (base de données d'abord)
+// ✅ MES PROJETS — résolution robuste (base → modèle → provider scopé)
 // ============================================================================
 
-/// Codes de projets appartenant à l'utilisateur connecté (null = impossible à déterminer).
+const _kOwnerTables = <String>[
+  'thix_projects', 'thix_ia_projects', 'projects', 'thix_project', 'user_projects',
+];
+const _kOwnerCols = <String>[
+  'user_id', 'owner_id', 'created_by', 'owner_uid', 'profile_id',
+  'author_id', 'uid', 'user_uuid', 'owner',
+];
+const _kCodeCols = <String>['project_code', 'code', 'project_id', 'id'];
+
+/// Codes des projets de l'utilisateur. `null` = indéterminé (→ repli).
+/// Un résultat VIDE n'est plus considéré comme autoritaire.
 final _myProjectCodesProvider = FutureProvider<Set<String>?>((ref) async {
   final client = Supabase.instance.client;
   final uid = client.auth.currentUser?.id;
   if (uid == null) return <String>{};
 
-  const tables = ['thix_projects', 'thix_ia_projects', 'projects'];
-  const cols = ['user_id', 'owner_id', 'created_by'];
-
-  for (final t in tables) {
-    for (final c in cols) {
+  var schemaFound = false;
+  for (final t in _kOwnerTables) {
+    for (final c in _kOwnerCols) {
       try {
-        final rows = await client.from(t).select('project_code').eq(c, uid);
-        final codes = (rows as List)
-            .map((r) => (r as Map)['project_code']?.toString() ?? '')
-            .where((e) => e.isNotEmpty)
-            .toSet();
-        _IaHomeLogger.info('Owner filter OK', {'table': t, 'column': c, 'count': codes.length});
-        return codes;
+        final rows = await client.from(t).select().eq(c, uid);
+        schemaFound = true;
+        final codes = <String>{};
+        for (final r in (rows as List)) {
+          final m = r as Map;
+          for (final k in _kCodeCols) {
+            final v = m[k]?.toString() ?? '';
+            if (v.isNotEmpty) {
+              codes.add(v);
+              break;
+            }
+          }
+        }
+        if (codes.isNotEmpty) {
+          _IaHomeLogger.info('Owner filter OK',
+              {'table': t, 'column': c, 'count': codes.length});
+          return codes;
+        }
       } catch (_) {
         // table ou colonne absente → on essaie la suivante
       }
     }
   }
-  _IaHomeLogger.warn('Owner filter: aucune table/colonne trouvée, repli sur le modèle');
+  _IaHomeLogger.warn('Owner filter: aucun code exploitable',
+      {'schemaFound': schemaFound});
   return null;
 });
 
+/// Propriétaire via le modèle (getters camelCase, snake_case ou toJson).
 String? _ownerOf(ThixProject p) {
   final d = p as dynamic;
   final getters = <dynamic Function()>[
-    () => d.userId,
-    () => d.ownerId,
-    () => d.createdBy,
-    () => d.user_id,
-    () => d.toJson()['user_id'],
-    () => d.toJson()['owner_id'],
-    () => d.toJson()['created_by'],
+    () => d.userId, () => d.ownerId, () => d.createdBy, () => d.ownerUid,
+    () => d.profileId, () => d.authorId, () => d.uid, () => d.owner,
+    () => d.user_id, () => d.owner_id, () => d.created_by,
   ];
   for (final g in getters) {
     try {
@@ -164,31 +181,60 @@ String? _ownerOf(ThixProject p) {
       if (v is String && v.isNotEmpty) return v;
     } catch (_) {}
   }
+  try {
+    final json = (d.toJson() as Map).cast<String, dynamic>();
+    for (final k in const [
+      'user_id', 'owner_id', 'created_by', 'owner_uid',
+      'profile_id', 'author_id', 'uid', 'owner',
+    ]) {
+      final v = json[k];
+      if (v is String && v.isNotEmpty) return v;
+    }
+  } catch (_) {}
   return null;
 }
 
-/// Repli strict : seuls les projets dont le propriétaire == utilisateur courant.
-List<ThixProject> _byModel(List<ThixProject> all) {
+/// Repli intelligent :
+/// • si le modèle expose un propriétaire → filtre strict ;
+/// • sinon (aucun champ propriétaire) → la liste du provider fait foi
+///   (elle est déjà scopée côté base / RLS) au lieu d'afficher du vide.
+List<ThixProject> _fallbackMine(List<ThixProject> all) {
   final uid = Supabase.instance.client.auth.currentUser?.id;
   if (uid == null) return const [];
-  return all.where((p) => _ownerOf(p) == uid).toList();
+  final hasOwnerInfo = all.any((p) => _ownerOf(p) != null);
+  if (hasOwnerInfo) return all.where((p) => _ownerOf(p) == uid).toList();
+  _IaHomeLogger.warn('Modèle sans champ propriétaire → liste provider (RLS)',
+      {'count': all.length});
+  return all;
 }
 
 final _myProjectsProvider = Provider<AsyncValue<List<ThixProject>>>((ref) {
   final all = ref.watch(projectsProvider);
   final codes = ref.watch(_myProjectCodesProvider);
+  final uid = Supabase.instance.client.auth.currentUser?.id;
 
   return all.when(
     loading: () => const AsyncValue<List<ThixProject>>.loading(),
     error: (e, s) => AsyncValue<List<ThixProject>>.error(e, s),
     data: (d) {
-      final list = d is List ? d.whereType<ThixProject>().toList() : <ThixProject>[];
+      final list =
+          d is List ? d.whereType<ThixProject>().toList() : <ThixProject>[];
       return codes.when(
         loading: () => const AsyncValue<List<ThixProject>>.loading(),
-        error: (_, __) => AsyncValue.data(_byModel(list)),
-        data: (set) => set != null
-            ? AsyncValue.data(list.where((p) => set.contains(p.projectCode)).toList())
-            : AsyncValue.data(_byModel(list)),
+        error: (_, __) => AsyncValue.data(_fallbackMine(list)),
+        data: (set) {
+          if (set == null || set.isEmpty) {
+            return AsyncValue.data(_fallbackMine(list));
+          }
+          // Union : codes trouvés en base OU propriétaire confirmé par le modèle.
+          final filtered = list
+              .where((p) =>
+                  set.contains(p.projectCode) ||
+                  (uid != null && _ownerOf(p) == uid))
+              .toList();
+          return AsyncValue.data(
+              filtered.isNotEmpty ? filtered : _fallbackMine(list));
+        },
       );
     },
   );
