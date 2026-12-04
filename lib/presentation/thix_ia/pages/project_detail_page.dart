@@ -1,13 +1,11 @@
 // lib/presentation/thix_ia/pages/project_detail_page.dart
 //
-// ProjectDetailPage — "Modern Sleek Light" (Production Enterprise)
+// ProjectDetailPage — Sona S.I · compact light (v2)
 //
-// Design : Blanc ultra-clair, cartes lisses, ombres douces.
-// Sécurité : Sanitization XSS globale sur les inputs, gestion stricte des args [].
-// i18n : 100% traduit via AppLocalizations.
-// UX : Barre de commande réduite, Throttling, HapticFeedback.
+// • Textes FR/EN en dur (plus d'AppLocalizations)
+// • Design aligné sur la page d'accueil Sona S.I (compact, propre)
+// • Sécurité : sanitization des entrées, throttling, HapticFeedback
 
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:thix_id/core/theme/thix_design_policy.dart';
-import 'package:thix_id/l10n/app_localizations.dart';
 
 import '../core/constants/thix_ia_routes.dart';
 import '../models/thix_project.dart';
@@ -34,33 +31,43 @@ import '../widgets/business_plan_preflight_sheet.dart';
 import 'execution/execution_dashboard_final.dart';
 import 'bp_document_editor_page.dart';
 
+// ─── i18n minimaliste FR/EN ─────────────────────────────────────────────────
+String _lang(BuildContext c) => Localizations.localeOf(c).languageCode.toLowerCase();
+String _s(BuildContext c, String fr, String en) => _lang(c) == 'fr' ? fr : en;
+
 // ============================================================================
-// PALETTE CLAIRE (Light Mode Premium)
+// PALETTE (identique à l'accueil Sona S.I)
 // ============================================================================
 
-class _IaLightPalette {
-  _IaLightPalette._();
+class _K {
+  _K._();
 
-  static const Color background = Color(0xFFF8FAFC);
-  static const Color surface = Color(0xFFFFFFFF);
-  static const Color border = Color(0xFFE2E8F0);
+  static const Color bg = Color(0xFFF5F6FB);
+  static const Color surface = Colors.white;
+  static const Color line = Color(0xFFE4E7F1);
 
-  static const Color textPrimary = Color(0xFF0F172A);
-  static const Color textSecondary = Color(0xFF475569);
-  static const Color textMuted = Color(0xFF94A3B8);
+  static const Color ink = Color(0xFF0E1530);
+  static const Color inkSoft = Color(0xFF4B5576);
+  static const Color muted = Color(0xFF8A93B2);
+
+  static const Color violet = Color(0xFF8B5CF6);
+  static const Color cyan = Color(0xFF06B6D4);
+  static const Color amber = Color(0xFFF59E0B);
+  static const Color green = Color(0xFF10B981);
+
+  static List<BoxShadow> soft([double a = 0.04, double b = 12, double y = 4]) =>
+      [BoxShadow(color: Colors.black.withValues(alpha: a), blurRadius: b, offset: Offset(0, y))];
 }
 
-/// ============================================================================
+// ============================================================================
 // CONSTANTS & SANITIZER
 // ============================================================================
 
 const int _kMaxNameLength = 60;
-const int _kMaxCodeLength = 24;
 const int _kMaxSectorLength = 40;
 const Duration _kTapThrottle = Duration(milliseconds: 400);
 
 class _Sanitizer {
-
   _Sanitizer._();
 
   static String text(String? input, {required int maxLength}) {
@@ -73,6 +80,11 @@ class _Sanitizer {
     final msg = error.toString().replaceFirst('Exception: ', '');
     return msg.length > 120 ? '${msg.substring(0, 120)}…' : msg;
   }
+
+  static bool alreadyExists(String msg) {
+    final m = msg.toLowerCase();
+    return m.contains('existe déjà') || m.contains('already exists');
+  }
 }
 
 // ============================================================================
@@ -82,7 +94,6 @@ class _Sanitizer {
 class _ProjectDetailLogger {
   static const _tag = 'ProjectDetail';
   static void info(String m, [Map<String, dynamic>? d]) => _log('INFO', m, d);
-  static void warn(String m, [Map<String, dynamic>? d]) => _log('WARN', m, d);
   static void error(String m, [Map<String, dynamic>? d]) => _log('ERROR', m, d);
   static void _log(String l, String m, Map<String, dynamic>? d) {
     if (!kDebugMode && l == 'INFO') return;
@@ -92,25 +103,16 @@ class _ProjectDetailLogger {
 }
 
 // ============================================================================
-// SLEEK CARD WIDGET
+// CARTE
 // ============================================================================
 
-class _SleekCard extends StatelessWidget {
+class _Card extends StatelessWidget {
+  const _Card({required this.child, this.padding, this.margin, this.color, this.radius = 16});
   final Widget child;
-  final double radius;
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry? margin;
   final Color? color;
-  final bool hasShadow;
-
-  const _SleekCard({
-    required this.child,
-    this.radius = 20,
-    this.padding,
-    this.margin,
-    this.color,
-    this.hasShadow = true,
-  });
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
@@ -118,14 +120,56 @@ class _SleekCard extends StatelessWidget {
       margin: margin,
       padding: padding,
       decoration: BoxDecoration(
-        color: color ?? _IaLightPalette.surface,
+        color: color ?? _K.surface,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: _IaLightPalette.border, width: 1),
-        boxShadow: hasShadow
-            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 10, offset: const Offset(0, 4))]
-            : null,
+        border: Border.all(color: _K.line),
+        boxShadow: _K.soft(),
       ),
       child: child,
+    );
+  }
+}
+
+class _ErrorBox extends StatelessWidget {
+  const _ErrorBox({required this.title, required this.error, required this.onRetry});
+  final String title;
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: _Card(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: ThixPolicy.danger.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(12)),
+                child: const Icon(Icons.error_outline_rounded, color: ThixPolicy.danger, size: 21),
+              ),
+              const SizedBox(height: 10),
+              Text(title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _K.ink)),
+              const SizedBox(height: 4),
+              Text(_Sanitizer.errorMessage(error), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: _K.inkSoft)),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: onRetry,
+                style: FilledButton.styleFrom(
+                  backgroundColor: ThixPolicy.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: Text(_s(context, 'Réessayer', 'Retry'), style: const TextStyle(fontSize: 12.5)),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -205,14 +249,15 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
   void _showError(Object e) {
     if (!mounted) return;
     final msg = _Sanitizer.errorMessage(e);
+    final exists = _Sanitizer.alreadyExists(msg);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: msg.contains('existe déjà') ? ThixPolicy.warning : ThixPolicy.danger,
+        backgroundColor: exists ? ThixPolicy.warning : ThixPolicy.danger,
         behavior: SnackBarBehavior.floating,
       ),
     );
-    if (msg.contains('existe déjà')) _tabController.animateTo(1);
+    if (exists) _tabController.animateTo(1);
   }
 
   // ════════════════════════════════════════════════════════════════════
@@ -226,7 +271,8 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
     HapticFeedback.selectionClick();
     try {
       await ref.read(analysesProvider.notifier).startMarketAnalysis(country: p.country, sector: p.sector, ideaDescription: _buildIdeaContext(p));
-      _onAnalysisStarted(AppLocalizations.of(context).t('project_analysis_market_started'));
+      if (!mounted) return;
+      _onAnalysisStarted(_s(context, 'Analyse de marché lancée', 'Market analysis started'));
     } catch (e) {
       _showError(e);
     }
@@ -239,7 +285,8 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
     HapticFeedback.selectionClick();
     try {
       await ref.read(analysesProvider.notifier).startLegalAnalysis(jurisdiction: p.country, sector: p.sector, ideaDescription: _buildIdeaContext(p));
-      _onAnalysisStarted(AppLocalizations.of(context).t('project_analysis_legal_started'));
+      if (!mounted) return;
+      _onAnalysisStarted(_s(context, 'Analyse juridique lancée', 'Legal analysis started'));
     } catch (e) {
       _showError(e);
     }
@@ -252,7 +299,8 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
     HapticFeedback.selectionClick();
     try {
       await ref.read(analysesProvider.notifier).startCompetitorAnalysis(country: p.country, sector: p.sector, ideaDescription: _buildIdeaContext(p));
-      _onAnalysisStarted(AppLocalizations.of(context).t('project_analysis_competitor_started'));
+      if (!mounted) return;
+      _onAnalysisStarted(_s(context, 'Analyse de la concurrence lancée', 'Competitor analysis started'));
     } catch (e) {
       _showError(e);
     }
@@ -265,7 +313,8 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
     HapticFeedback.selectionClick();
     try {
       await ref.read(analysesProvider.notifier).startFinanceAnalysis(ideaDescription: _buildIdeaContext(p));
-      _onAnalysisStarted(AppLocalizations.of(context).t('project_analysis_finance_started'));
+      if (!mounted) return;
+      _onAnalysisStarted(_s(context, 'Analyse financière lancée', 'Finance analysis started'));
     } catch (e) {
       _showError(e);
     }
@@ -282,7 +331,8 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
 
     try {
       await ref.read(analysesProvider.notifier).startBusinessPlanAnalysis(ideaDescription: _buildIdeaContext(p));
-      _onAnalysisStarted(AppLocalizations.of(context).t('project_analysis_bp_started'));
+      if (!mounted) return;
+      _onAnalysisStarted(_s(context, 'Génération du business plan lancée', 'Business plan generation started'));
     } catch (e) {
       _showError(e);
     }
@@ -297,15 +347,24 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
     final isCompetitor = lower.contains('concurrent') || lower.contains('compétiteur') || lower.contains('competitor');
     final isBusinessPlan = lower.contains('business plan') || lower.contains('businessplan') || lower.contains('dossier final') || lower.contains('génère le business') || lower.contains('genere le business');
 
-    if (isMarket) { await _startMarket(); return; }
-    if (isLegal) { await _startLegal(); return; }
+    if (isMarket) {
+      await _startMarket();
+      return;
+    }
+    if (isLegal) {
+      await _startLegal();
+      return;
+    }
     if (isCompetitor) {
       try {
         final p = ref.read(activeProjectProvider).value;
         if (p != null) {
           await ref.read(analysesProvider.notifier).startCompetitorAnalysis(country: p.country, sector: p.sector, ideaDescription: _buildIdeaContext(p));
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).t('project_analysis_competitor_started')), behavior: SnackBarBehavior.floating));
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(_s(context, 'Analyse de la concurrence lancée', 'Competitor analysis started')),
+              behavior: SnackBarBehavior.floating,
+            ));
             _tabController.animateTo(1);
           }
         }
@@ -314,7 +373,10 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
       }
       return;
     }
-    if (isBusinessPlan) { await _startBusinessPlan(); return; }
+    if (isBusinessPlan) {
+      await _startBusinessPlan();
+      return;
+    }
 
     await _sendToChat(text);
   }
@@ -326,8 +388,9 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
       if (mounted) context.push(ThixIARoutes.chatPath(widget.projectCode));
     } catch (e) {
       if (mounted) {
+        final m = _Sanitizer.errorMessage(e);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(AppLocalizations.of(context).t('project_chat_error', args: [_Sanitizer.errorMessage(e)])),
+          content: Text(_s(context, 'Erreur du chat : $m', 'Chat error: $m')),
           backgroundColor: ThixPolicy.danger,
           behavior: SnackBarBehavior.floating,
         ));
@@ -339,25 +402,29 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
 
   Future<void> _confirmDeleteProject() async {
     if (!_throttle()) return;
-    final l10n = AppLocalizations.of(context);
     final safeCode = _Sanitizer.text(widget.projectCode, maxLength: 24);
 
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: _IaLightPalette.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(l10n.t('project_delete_confirm_title'), style: const TextStyle(color: _IaLightPalette.textPrimary, fontWeight: FontWeight.w800)),
-        content: Text(l10n.t('project_delete_confirm_message', args: [safeCode]), style: const TextStyle(color: _IaLightPalette.textSecondary)),
+        backgroundColor: _K.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(_s(ctx, 'Supprimer le projet ?', 'Delete project?'), style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800, fontSize: 16)),
+        content: Text(
+          _s(ctx, 'Le projet $safeCode et toutes ses données seront supprimés définitivement.',
+              'Project $safeCode and all its data will be permanently deleted.'),
+          style: const TextStyle(color: _K.inkSoft, fontSize: 13),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.t('common_cancel'), style: const TextStyle(color: _IaLightPalette.textSecondary)),
+            child: Text(_s(ctx, 'Annuler', 'Cancel'), style: const TextStyle(color: _K.inkSoft)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(foregroundColor: ThixPolicy.danger),
-            child: Text(l10n.t('common_delete')),
+            child: Text(_s(ctx, 'Supprimer', 'Delete')),
           ),
         ],
       ),
@@ -367,11 +434,22 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
       try {
         await ref.read(projectServiceProvider).deleteProject(widget.projectCode);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('project_deleted')), backgroundColor: ThixPolicy.success, behavior: SnackBarBehavior.floating));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(_s(context, 'Projet supprimé', 'Project deleted')),
+            backgroundColor: ThixPolicy.success,
+            behavior: SnackBarBehavior.floating,
+          ));
           context.go(ThixIARoutes.projects);
         }
       } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('project_delete_error', args: [_Sanitizer.errorMessage(e)])), backgroundColor: ThixPolicy.danger));
+        if (mounted) {
+          final m = _Sanitizer.errorMessage(e);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(_s(context, 'Suppression impossible : $m', 'Could not delete: $m')),
+            backgroundColor: ThixPolicy.danger,
+            behavior: SnackBarBehavior.floating,
+          ));
+        }
       }
     }
   }
@@ -382,223 +460,207 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final activeAsync = ref.watch(activeProjectProvider);
 
     return activeAsync.when(
-      loading: () => const Scaffold(backgroundColor: _IaLightPalette.background, body: Center(child: CircularProgressIndicator(color: ThixPolicy.primary))),
+      loading: () => const Scaffold(backgroundColor: _K.bg, body: Center(child: CircularProgressIndicator(color: ThixPolicy.primary))),
       error: (e, _) => Scaffold(
-        backgroundColor: _IaLightPalette.background,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: Text(_Sanitizer.text(widget.projectCode, maxLength: 24), style: const TextStyle(color: _IaLightPalette.textPrimary, fontFamily: 'monospace')),
-          leading: IconButton(icon: const Icon(Icons.arrow_back_rounded, color: _IaLightPalette.textPrimary), onPressed: () => context.go(ThixIARoutes.projects)),
-        ),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: _SleekCard(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.error_outline_rounded, color: ThixPolicy.danger, size: 40),
-                  const SizedBox(height: 12),
-                  Text(l10n.t('project_load_error'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _IaLightPalette.textPrimary)),
-                  const SizedBox(height: 8),
-                  Text(_Sanitizer.errorMessage(e), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: _IaLightPalette.textSecondary)),
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: () => ref.read(activeProjectProvider.notifier).setActive(widget.projectCode),
-                    style: FilledButton.styleFrom(backgroundColor: ThixPolicy.primary),
-                    child: Text(l10n.t('common_retry')),
-                  ),
-                  TextButton(
-                    onPressed: () => context.go(ThixIARoutes.projects),
-                    child: Text(l10n.t('project_back_to_list'), style: const TextStyle(color: ThixPolicy.primary)),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        backgroundColor: _K.bg,
+        appBar: _simpleAppBar(context),
+        body: _ErrorBox(
+          title: _s(context, 'Impossible de charger le projet', 'Could not load the project'),
+          error: e,
+          onRetry: () => ref.read(activeProjectProvider.notifier).setActive(widget.projectCode),
         ),
       ),
       data: (activeProject) {
         if (activeProject == null) {
           return Scaffold(
-            backgroundColor: _IaLightPalette.background,
-            appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0, title: Text(_Sanitizer.text(widget.projectCode, maxLength: 24), style: const TextStyle(color: _IaLightPalette.textPrimary))),
+            backgroundColor: _K.bg,
+            appBar: _simpleAppBar(context),
             body: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.search_off_rounded, size: 48, color: _IaLightPalette.textMuted),
-                  const SizedBox(height: 16),
-                  Text(l10n.t('project_not_found'), style: const TextStyle(color: _IaLightPalette.textPrimary, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 16),
-                  TextButton(onPressed: () => context.go(ThixIARoutes.projects), child: Text(l10n.t('project_my_projects'), style: const TextStyle(color: ThixPolicy.primary))),
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: _K.line)),
+                    child: const Icon(Icons.search_off_rounded, size: 26, color: _K.muted),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(_s(context, 'Projet introuvable', 'Project not found'), style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800, fontSize: 14.5)),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => context.go(ThixIARoutes.projects),
+                    child: Text(_s(context, 'Mes projets', 'My projects'), style: const TextStyle(color: ThixPolicy.primary, fontWeight: FontWeight.w800)),
+                  ),
                 ],
               ),
             ),
           );
         }
-        return _buildContent(context, l10n, activeProject);
+        return _buildContent(context, activeProject);
       },
     );
   }
 
-  Widget _buildOrb(Color color, double size) {
-    return RepaintBoundary(
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: Stack(
-          children: [
-            Container(decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
-            BackdropFilter(filter: ImageFilter.blur(sigmaX: 80, sigmaY: 80), child: Container(color: Colors.transparent)),
-          ],
+  AppBar _simpleAppBar(BuildContext context) => AppBar(
+        backgroundColor: _K.surface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        toolbarHeight: 54,
+        shape: const Border(bottom: BorderSide(color: _K.line)),
+        title: Text(_Sanitizer.text(widget.projectCode, maxLength: 24), style: const TextStyle(color: _K.ink, fontFamily: 'monospace', fontSize: 14, fontWeight: FontWeight.w700)),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: _K.ink),
+          onPressed: () => context.go(ThixIARoutes.projects),
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _buildContent(BuildContext context, AppLocalizations l10n, ThixProject activeProject) {
+  Widget _buildContent(BuildContext context, ThixProject activeProject) {
     return Scaffold(
-      backgroundColor: _IaLightPalette.background,
-      body: Stack(
-        children: [
-          // Background Orbs
-          Positioned(top: -50, right: -50, child: _buildOrb(ThixPolicy.primary.withValues(alpha: 0.15), 250)),
-          Positioned(bottom: 100, left: -80, child: _buildOrb(const Color(0xFF8B5CF6).withValues(alpha: 0.10), 300)),
-          
-          NestedScrollView(
-            headerSliverBuilder: (context, _) => [
-              SliverAppBar(
-                pinned: true,
-                backgroundColor: _IaLightPalette.surface.withValues(alpha: 0.9),
-                elevation: 0,
-                titleSpacing: 0,
-                title: Text(
-                  _Sanitizer.text(activeProject.projectCode, maxLength: 24),
-                  style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 14, color: _IaLightPalette.textPrimary),
+      backgroundColor: _K.bg,
+      body: NestedScrollView(
+        headerSliverBuilder: (context, _) => [
+          SliverAppBar(
+            pinned: true,
+            backgroundColor: _K.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            toolbarHeight: 52,
+            titleSpacing: 0,
+            title: Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+                  child: const Icon(Icons.folder_rounded, size: 16, color: ThixPolicy.primary),
                 ),
-                leading: IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_rounded, size: 20, color: _IaLightPalette.textPrimary),
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    context.go(ThixIARoutes.projects);
-                  },
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _Sanitizer.text(activeProject.projectCode, maxLength: 24),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 13.5, color: _K.ink),
+                  ),
                 ),
-                actions: [
-                  IconButton(
-                    tooltip: l10n.t('project_documents'),
-                    onPressed: () {
-                      HapticFeedback.selectionClick();
-                      context.push(ThixIARoutes.documentsPath(widget.projectCode));
-                    },
-                    icon: const Icon(Icons.folder_outlined, size: 22, color: _IaLightPalette.textSecondary),
-                  ),
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert_rounded, size: 22, color: _IaLightPalette.textPrimary),
-                    color: _IaLightPalette.surface,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: _IaLightPalette.border)),
-                    onSelected: (value) async {
-                      if (value == 'market') await _startMarket();
-                      if (value == 'legal') await _startLegal();
-                      if (value == 'competitor') await _startCompetitor();
-                      if (value == 'finance') await _startFinance();
-                      if (value == 'business_plan') await _startBusinessPlan();
-                      if (value == 'delete') await _confirmDeleteProject();
-                    },
-                    itemBuilder: (context) => [
-                      _popupItem('market', Icons.insights_outlined, l10n.t('project_menu_market')),
-                      _popupItem('legal', Icons.balance_outlined, l10n.t('project_menu_legal')),
-                      _popupItem('competitor', Icons.groups_outlined, l10n.t('project_menu_competitor')),
-                      _popupItem('finance', Icons.calculate_outlined, l10n.t('project_menu_finance')),
-                      _popupItem('business_plan', Icons.description_outlined, l10n.t('project_menu_bp')),
-                      const PopupMenuDivider(),
-                      _popupItem('delete', Icons.delete_outline_rounded, l10n.t('project_menu_delete'), isDestructive: true),
-                    ],
-                  ),
-                  const SizedBox(width: 8),
+              ],
+            ),
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: _K.ink),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                context.go(ThixIARoutes.projects);
+              },
+            ),
+            actions: [
+              IconButton(
+                tooltip: _s(context, 'Documents', 'Documents'),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  context.push(ThixIARoutes.documentsPath(widget.projectCode));
+                },
+                icon: const Icon(Icons.folder_open_rounded, size: 21, color: _K.inkSoft),
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert_rounded, size: 21, color: _K.ink),
+                color: _K.surface,
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: _K.line)),
+                onSelected: (value) async {
+                  if (value == 'market') await _startMarket();
+                  if (value == 'legal') await _startLegal();
+                  if (value == 'competitor') await _startCompetitor();
+                  if (value == 'finance') await _startFinance();
+                  if (value == 'business_plan') await _startBusinessPlan();
+                  if (value == 'delete') await _confirmDeleteProject();
+                },
+                itemBuilder: (context) => [
+                  _popupItem('market', Icons.query_stats_rounded, _s(context, 'Analyse de marché', 'Market analysis'), _K.violet),
+                  _popupItem('legal', Icons.gavel_rounded, _s(context, 'Analyse juridique', 'Legal analysis'), _K.amber),
+                  _popupItem('competitor', Icons.groups_rounded, _s(context, 'Concurrence', 'Competitors'), _K.cyan),
+                  _popupItem('finance', Icons.payments_rounded, 'Finance', _K.green),
+                  _popupItem('business_plan', Icons.description_rounded, 'Business plan', ThixPolicy.primary),
+                  const PopupMenuDivider(),
+                  _popupItem('delete', Icons.delete_outline_rounded, _s(context, 'Supprimer le projet', 'Delete project'), ThixPolicy.danger, isDestructive: true),
                 ],
-                bottom: PreferredSize(
-                  preferredSize: Size.fromHeight(_isExecutionMode ? 64 : 112),
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      color: _IaLightPalette.surface,
-                      border: Border(bottom: BorderSide(color: _IaLightPalette.border)),
+              ),
+              const SizedBox(width: 4),
+            ],
+            bottom: PreferredSize(
+              preferredSize: Size.fromHeight(_isExecutionMode ? 64 : 112),
+              child: Container(
+                decoration: const BoxDecoration(color: _K.surface, border: Border(bottom: BorderSide(color: _K.line))),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PhaseSwitcher(
+                      isExecutionMode: _isExecutionMode,
+                      onModeChanged: (val) {
+                        HapticFeedback.lightImpact();
+                        setState(() => _isExecutionMode = val);
+                      },
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        PhaseSwitcher(
-                          isExecutionMode: _isExecutionMode,
-                          onModeChanged: (val) {
-                            HapticFeedback.lightImpact();
-                            setState(() => _isExecutionMode = val);
-                          },
-                        ),
-                        if (!_isExecutionMode)
-                          TabBar(
-                            controller: _tabController,
-                            labelColor: ThixPolicy.primary,
-                            unselectedLabelColor: _IaLightPalette.textMuted,
-                            indicatorColor: ThixPolicy.primary,
-                            indicatorWeight: 3.0,
-                            labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                            unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                            isScrollable: true,
-                            tabAlignment: TabAlignment.start,
-                            tabs: [
-                              Tab(text: l10n.t('project_tab_overview'), height: 38),
-                              Tab(text: l10n.t('project_tab_analyses'), height: 38),
-                              Tab(text: l10n.t('project_tab_memory'), height: 38),
-                              Tab(text: l10n.t('project_tab_docs'), height: 38),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
+                    if (!_isExecutionMode)
+                      TabBar(
+                        controller: _tabController,
+                        labelColor: ThixPolicy.primary,
+                        unselectedLabelColor: _K.muted,
+                        indicatorColor: ThixPolicy.primary,
+                        indicatorWeight: 3.0,
+                        dividerColor: Colors.transparent,
+                        labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                        unselectedLabelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        isScrollable: true,
+                        tabAlignment: TabAlignment.start,
+                        tabs: [
+                          Tab(text: _s(context, 'Aperçu', 'Overview'), height: 38),
+                          Tab(text: _s(context, 'Analyses', 'Analyses'), height: 38),
+                          Tab(text: _s(context, 'Mémoire', 'Memory'), height: 38),
+                          Tab(text: _s(context, 'Documents', 'Docs'), height: 38),
+                        ],
+                      ),
+                  ],
                 ),
               ),
-              if (!_isExecutionMode)
-                SliverToBoxAdapter(
-                  child: ProjectHeader(project: activeProject, progress: activeProject.progress),
-                )
-              else
-                const SliverToBoxAdapter(child: SizedBox.shrink()),
-            ],
-            body: _isExecutionMode
-                ? ExecutionDashboardFinal(projectCode: widget.projectCode, projectName: _Sanitizer.text(activeProject.name, maxLength: _kMaxNameLength))
-                : TabBarView(
-                    controller: _tabController,
-                    children: [
-                      _OverviewTab(project: activeProject),
-                      _AnalysesTab(projectCode: widget.projectCode),
-                      _MemoryTab(projectCode: widget.projectCode),
-                      _DocsTab(projectCode: widget.projectCode),
-                    ],
-                  ),
+            ),
           ),
+          if (!_isExecutionMode)
+            SliverToBoxAdapter(child: ProjectHeader(project: activeProject, progress: activeProject.progress))
+          else
+            const SliverToBoxAdapter(child: SizedBox.shrink()),
         ],
+        body: _isExecutionMode
+            ? ExecutionDashboardFinal(projectCode: widget.projectCode, projectName: _Sanitizer.text(activeProject.name, maxLength: _kMaxNameLength))
+            : TabBarView(
+                controller: _tabController,
+                children: [
+                  _OverviewTab(project: activeProject),
+                  _AnalysesTab(projectCode: widget.projectCode),
+                  _MemoryTab(projectCode: widget.projectCode),
+                  _DocsTab(projectCode: widget.projectCode),
+                ],
+              ),
       ),
-      // Command Bar ultra clean and reduced
       bottomNavigationBar: _isExecutionMode
           ? null
           : Container(
               decoration: BoxDecoration(
-                color: _IaLightPalette.surface,
+                color: _K.surface,
                 boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, -2))],
-                border: const Border(top: BorderSide(color: _IaLightPalette.border)),
+                border: const Border(top: BorderSide(color: _K.line)),
               ),
               child: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: AiCommandBar(
                     onSubmit: _handleAiCommand,
-                    hintText: l10n.t('project_command_hint', args: [_Sanitizer.text(widget.projectCode, maxLength: 15)]),
+                    hintText: _s(context, 'Demandez à Sona sur ${_Sanitizer.text(widget.projectCode, maxLength: 15)}…',
+                        'Ask Sona about ${_Sanitizer.text(widget.projectCode, maxLength: 15)}…'),
                     isLoading: _isSending,
                   ),
                 ),
@@ -607,15 +669,20 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
     );
   }
 
-  PopupMenuItem<String> _popupItem(String value, IconData icon, String label, {bool isDestructive = false}) {
+  PopupMenuItem<String> _popupItem(String value, IconData icon, String label, Color tint, {bool isDestructive = false}) {
     return PopupMenuItem<String>(
       value: value,
-      height: 44,
+      height: 42,
       child: Row(
         children: [
-          Icon(icon, size: 18, color: isDestructive ? ThixPolicy.danger : _IaLightPalette.textPrimary),
-          const SizedBox(width: 12),
-          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDestructive ? ThixPolicy.danger : _IaLightPalette.textPrimary)),
+          Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(color: tint.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+            child: Icon(icon, size: 15, color: tint),
+          ),
+          const SizedBox(width: 10),
+          Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: isDestructive ? ThixPolicy.danger : _K.ink)),
         ],
       ),
     );
@@ -623,54 +690,91 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> with Sing
 }
 
 // ════════════════════════════════════════════════════════════════════
-// TABS (Sleek Mode)
+// ONGLET APERÇU
 // ════════════════════════════════════════════════════════════════════
 
 class _OverviewTab extends StatelessWidget {
   const _OverviewTab({required this.project});
   final ThixProject project;
 
+  Widget _chip(IconData i, String t, Color c) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(color: c.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(i, size: 12, color: c),
+          const SizedBox(width: 4),
+          Flexible(child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c))),
+        ]),
+      );
+
+  Widget _stat(IconData icon, Color c, String value, String label) => Expanded(
+        child: _Card(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Row(children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(9)),
+              child: Icon(icon, size: 16, color: c),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: _K.ink, height: 1.05)),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: _K.inkSoft)),
+              ]),
+            ),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final cityPart = project.city != null && project.city!.trim().isNotEmpty ? ' • ${_Sanitizer.text(project.city, maxLength: 30)}' : '';
+    final city = project.city != null && project.city!.trim().isNotEmpty ? _Sanitizer.text(project.city, maxLength: 30) : null;
+    final pct = (project.progress.clamp(0.0, 1.0) * 100).round();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
       children: [
-        _SleekCard(
-          padding: const EdgeInsets.all(20),
+        Row(children: [
+          _stat(Icons.insights_rounded, ThixPolicy.primary, '${project.analysesCount}', _s(context, 'Analyses', 'Analyses')),
+          const SizedBox(width: 8),
+          _stat(Icons.description_rounded, _K.violet, '${project.documentsCount}', _s(context, 'Documents', 'Docs')),
+          const SizedBox(width: 8),
+          _stat(Icons.donut_large_rounded, _K.green, '$pct%', _s(context, 'Progression', 'Progress')),
+        ]),
+        const SizedBox(height: 12),
+        _Card(
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_Sanitizer.text(project.name, maxLength: _kMaxNameLength), style: const TextStyle(color: _IaLightPalette.textPrimary, fontWeight: FontWeight.w900, fontSize: 20)),
-              const SizedBox(height: 6),
-              Text(
-                '${_Sanitizer.text(project.sector, maxLength: _kMaxSectorLength)} • ${_Sanitizer.text(project.country, maxLength: 30)}$cityPart',
-                style: const TextStyle(color: _IaLightPalette.textSecondary, fontSize: 13, fontWeight: FontWeight.w500),
-              ),
+              Text(_Sanitizer.text(project.name, maxLength: _kMaxNameLength),
+                  style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w900, fontSize: 17, letterSpacing: -0.3)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                _chip(Icons.category_rounded, _Sanitizer.text(project.sector, maxLength: _kMaxSectorLength), ThixPolicy.primary),
+                _chip(Icons.public_rounded, _Sanitizer.text(project.country, maxLength: 30), _K.cyan),
+                if (city != null) _chip(Icons.location_on_outlined, city, _K.inkSoft),
+              ]),
               if (project.summary != null && project.summary!.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(l10n.t('project_summary'), style: const TextStyle(color: _IaLightPalette.textPrimary, fontWeight: FontWeight.w800, fontSize: 13)),
-                const SizedBox(height: 6),
-                Text(_Sanitizer.text(project.summary, maxLength: 2000), style: const TextStyle(color: _IaLightPalette.textSecondary, fontSize: 13, height: 1.4)),
+                const SizedBox(height: 14),
+                Text(_s(context, 'Résumé', 'Summary'), style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                const SizedBox(height: 5),
+                Text(_Sanitizer.text(project.summary, maxLength: 2000), style: const TextStyle(color: _K.inkSoft, fontSize: 12.5, height: 1.45)),
               ],
-              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(color: _IaLightPalette.border, height: 1)),
-              Row(
-                children: [
-                  Text('${l10n.t("project_progress")} ${(project.progress * 100).toInt()}%', style: const TextStyle(color: _IaLightPalette.textPrimary, fontWeight: FontWeight.w800, fontSize: 13)),
-                  const Spacer(),
-                  Text('${project.analysesCount} ${l10n.t("project_analyses")} • ${project.documentsCount} ${l10n.t("project_docs")}', style: const TextStyle(color: _IaLightPalette.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
-                ],
-              ),
-              const SizedBox(height: 10),
+              const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider(color: _K.line, height: 1)),
+              Row(children: [
+                Text('${_s(context, 'Progression', 'Progress')} $pct%', style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800, fontSize: 12.5)),
+              ]),
+              const SizedBox(height: 8),
               ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   value: project.progress.clamp(0.0, 1.0),
                   minHeight: 6,
-                  backgroundColor: _IaLightPalette.border,
-                  valueColor: const AlwaysStoppedAnimation(ThixPolicy.success),
+                  backgroundColor: _K.line,
+                  valueColor: const AlwaysStoppedAnimation(ThixPolicy.primary),
                 ),
               ),
             ],
@@ -680,6 +784,10 @@ class _OverviewTab extends StatelessWidget {
     );
   }
 }
+
+// ════════════════════════════════════════════════════════════════════
+// ONGLET ANALYSES
+// ════════════════════════════════════════════════════════════════════
 
 class _AnalysesTab extends ConsumerWidget {
   const _AnalysesTab({required this.projectCode});
@@ -691,41 +799,23 @@ class _AnalysesTab extends ConsumerWidget {
 
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator(color: ThixPolicy.primary)),
-      error: (e, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline_rounded, color: ThixPolicy.danger, size: 36),
-              const SizedBox(height: 10),
-              const Text('Erreur analyses', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: _IaLightPalette.textPrimary)),
-              const SizedBox(height: 6),
-              Text(_Sanitizer.errorMessage(e), textAlign: TextAlign.center, style: const TextStyle(color: _IaLightPalette.textSecondary, fontSize: 12)),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () => ref.read(analysesProvider.notifier).refresh(),
-                style: FilledButton.styleFrom(backgroundColor: ThixPolicy.primary),
-                child: const Text('Réessayer'),
-              ),
-            ],
-          ),
-        ),
+      error: (e, _) => _ErrorBox(
+        title: _s(context, 'Erreur de chargement des analyses', 'Could not load analyses'),
+        error: e,
+        onRetry: () => ref.read(analysesProvider.notifier).refresh(),
       ),
       data: (analyses) {
         if (analyses.isEmpty) {
           return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
-            children: [
-              EmptyAnalyses(onStart: () => context.push(ThixIARoutes.analysisPath(projectCode))),
-            ],
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 100),
+            children: [EmptyAnalyses(onStart: () => context.push(ThixIARoutes.analysisPath(projectCode)))],
           );
         }
         return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
           itemCount: analyses.length,
           itemBuilder: (context, index) => Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 10),
             child: AnalysisProgressWidget(analysis: analyses[index]),
           ),
         );
@@ -733,6 +823,10 @@ class _AnalysesTab extends ConsumerWidget {
     );
   }
 }
+
+// ════════════════════════════════════════════════════════════════════
+// ONGLET MÉMOIRE
+// ════════════════════════════════════════════════════════════════════
 
 class _MemoryTab extends ConsumerStatefulWidget {
   const _MemoryTab({required this.projectCode});
@@ -756,24 +850,23 @@ class _MemoryTabState extends ConsumerState<_MemoryTab> {
   Future<void> _generateFinalDossier() async {
     if (!_throttle()) return;
     HapticFeedback.mediumImpact();
-    final l10n = AppLocalizations.of(context);
 
     final project = ref.read(activeProjectProvider).value;
     final memory = ref.read(projectMemoryProvider).value;
     final analyses = ref.read(analysesProvider).value ?? [];
 
     if (project == null) {
-      _showSnack(l10n.t('project_no_active'), isError: true);
+      _showSnack(_s(context, 'Aucun projet actif', 'No active project'), isError: true);
       return;
     }
     if (memory == null) {
-      _showSnack(l10n.t('project_memory_not_loaded'), isError: true);
+      _showSnack(_s(context, 'Mémoire du projet non chargée', 'Project memory not loaded'), isError: true);
       return;
     }
 
     final validated = analyses.where((a) => a.isCompleted).toList();
     if (validated.isEmpty && memory.facts.isEmpty) {
-      _showSnack(l10n.t('project_need_analysis'), isError: true);
+      _showSnack(_s(context, 'Lancez d\'abord au moins une analyse', 'Run at least one analysis first'), isError: true);
       return;
     }
 
@@ -791,9 +884,12 @@ class _MemoryTabState extends ConsumerState<_MemoryTab> {
           );
 
       if (!mounted) return;
-      _showSnack(l10n.t('project_bp_started'));
+      _showSnack(_s(context, 'Génération du business plan lancée', 'Business plan generation started'));
     } catch (e) {
-      _showSnack(l10n.t('project_bp_error', args: [_Sanitizer.errorMessage(e)]), isError: true);
+      if (mounted) {
+        final m = _Sanitizer.errorMessage(e);
+        _showSnack(_s(context, 'Erreur business plan : $m', 'Business plan error: $m'), isError: true);
+      }
     } finally {
       if (mounted) setState(() => _isGenerating = false);
     }
@@ -810,42 +906,25 @@ class _MemoryTabState extends ConsumerState<_MemoryTab> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final async = ref.watch(projectMemoryProvider);
     final analyses = ref.watch(analysesProvider).value ?? [];
     final completedCount = analyses.where((a) => a.isCompleted).length;
 
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator(color: ThixPolicy.primary)),
-      error: (e, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline_rounded, color: ThixPolicy.danger, size: 36),
-              const SizedBox(height: 10),
-              const Text('Erreur mémoire', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: _IaLightPalette.textPrimary)),
-              const SizedBox(height: 6),
-              Text(_Sanitizer.errorMessage(e), textAlign: TextAlign.center, style: const TextStyle(color: _IaLightPalette.textSecondary, fontSize: 12)),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () => ref.read(projectMemoryProvider.notifier).refresh(),
-                style: FilledButton.styleFrom(backgroundColor: ThixPolicy.primary),
-                child: Text(l10n.t('common_retry')),
-              ),
-            ],
-          ),
-        ),
+      error: (e, _) => _ErrorBox(
+        title: _s(context, 'Erreur de chargement de la mémoire', 'Could not load memory'),
+        error: e,
+        onRetry: () => ref.read(projectMemoryProvider.notifier).refresh(),
       ),
       data: (memory) {
         final facts = memory?.facts ?? [];
 
         return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 120),
           children: [
-            _SleekCard(
-              padding: const EdgeInsets.all(20),
+            _Card(
+              padding: const EdgeInsets.all(14),
               color: ThixPolicy.primary.withValues(alpha: 0.04),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -853,51 +932,65 @@ class _MemoryTabState extends ConsumerState<_MemoryTab> {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-                        child: const Icon(Icons.auto_awesome_rounded, color: ThixPolicy.primary, size: 22),
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(11)),
+                        child: const Icon(Icons.auto_awesome_rounded, color: ThixPolicy.primary, size: 20),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 11),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(l10n.t('project_final_dossier'), style: const TextStyle(color: _IaLightPalette.textPrimary, fontWeight: FontWeight.w900, fontSize: 16)),
-                            const SizedBox(height: 4),
-                            Text('$completedCount ${l10n.t("project_analyses")} • ${facts.length} ${l10n.t("project_facts")}', style: const TextStyle(color: _IaLightPalette.textSecondary, fontSize: 12, fontWeight: FontWeight.w600)),
+                            Text(_s(context, 'Dossier final', 'Final dossier'), style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w900, fontSize: 14.5)),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$completedCount ${_s(context, 'analyses', 'analyses')} • ${facts.length} ${_s(context, 'faits', 'facts')}',
+                              style: const TextStyle(color: _K.inkSoft, fontSize: 11.5, fontWeight: FontWeight.w600),
+                            ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
-                    height: 52,
+                    height: 44,
                     child: ElevatedButton.icon(
                       onPressed: _isGenerating ? null : _generateFinalDossier,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: ThixPolicy.primary,
                         foregroundColor: Colors.white,
                         elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
-                      icon: _isGenerating ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Icon(Icons.rocket_launch_rounded, size: 20),
-                      label: Text(_isGenerating ? l10n.t('project_generating') : l10n.t('project_generate_bp'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                      icon: _isGenerating
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
+                          : const Icon(Icons.rocket_launch_rounded, size: 18),
+                      label: Text(
+                        _isGenerating ? _s(context, 'Génération…', 'Generating…') : _s(context, 'Générer le business plan', 'Generate business plan'),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Text(l10n.t('project_bp_preflight_hint'), style: const TextStyle(color: _IaLightPalette.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+                  const SizedBox(height: 8),
+                  Text(
+                    _s(context, 'Un court questionnaire précède la génération pour affiner le résultat.',
+                        'A short questionnaire precedes generation to refine the result.'),
+                    style: const TextStyle(color: _K.muted, fontSize: 10.5, fontWeight: FontWeight.w500),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             if (facts.isEmpty)
               const EmptyFacts()
             else ...[
-              Text('${l10n.t("project_facts_in_memory")} (${facts.length})', style: const TextStyle(color: _IaLightPalette.textPrimary, fontWeight: FontWeight.w800, fontSize: 15)),
-              const SizedBox(height: 12),
-              ...facts.map((f) => Padding(padding: const EdgeInsets.only(bottom: 10), child: FactCard(fact: f))),
+              Text('${_s(context, 'Faits en mémoire', 'Facts in memory')} (${facts.length})',
+                  style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800, fontSize: 14)),
+              const SizedBox(height: 10),
+              ...facts.map((f) => Padding(padding: const EdgeInsets.only(bottom: 8), child: FactCard(fact: f))),
             ],
           ],
         );
@@ -906,58 +999,98 @@ class _MemoryTabState extends ConsumerState<_MemoryTab> {
   }
 }
 
+// ════════════════════════════════════════════════════════════════════
+// ONGLET DOCUMENTS
+// ════════════════════════════════════════════════════════════════════
+
 class _DocsTab extends ConsumerWidget {
   const _DocsTab({required this.projectCode});
   final String projectCode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
     final docsAsync = ref.watch(documentsProvider);
 
     return docsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator(color: ThixPolicy.primary)),
-      error: (e, _) => Center(child: Text('Erreur : ${_Sanitizer.errorMessage(e)}', style: const TextStyle(color: ThixPolicy.danger))),
+      error: (e, _) => _ErrorBox(
+        title: _s(context, 'Erreur de chargement des documents', 'Could not load documents'),
+        error: e,
+        onRetry: () => ref.read(documentsProvider.notifier).refresh(),
+      ),
       data: (docs) {
         return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
           children: [
-            _SleekCard(
-              color: ThixPolicy.primary.withValues(alpha: 0.03),
-              margin: const EdgeInsets.only(bottom: 24),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                leading: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-                  child: const Icon(Icons.menu_book_rounded, color: ThixPolicy.primary),
+            Semantics(
+              button: true,
+              label: _s(context, 'Document Business Plan', 'Business Plan document'),
+              child: Material(
+                color: ThixPolicy.primary.withValues(alpha: 0.04),
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: _K.line)),
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => BpDocumentEditorPage(projectCode: projectCode)));
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                        child: const Icon(Icons.menu_book_rounded, color: ThixPolicy.primary, size: 21),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(_s(context, 'Document Business Plan', 'Business Plan document'),
+                              style: const TextStyle(fontWeight: FontWeight.w800, color: _K.ink, fontSize: 13.5)),
+                          const SizedBox(height: 2),
+                          Text(_s(context, 'Ouvrir et modifier votre business plan', 'Open and edit your business plan'),
+                              style: const TextStyle(color: _K.inkSoft, fontSize: 11.5, fontWeight: FontWeight.w500)),
+                        ]),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: ThixPolicy.primary, size: 22),
+                    ]),
+                  ),
                 ),
-                title: Text(l10n.t('project_bp_document'), style: const TextStyle(fontWeight: FontWeight.w800, color: _IaLightPalette.textPrimary, fontSize: 15)),
-                subtitle: Text(l10n.t('project_bp_document_hint'), style: const TextStyle(color: _IaLightPalette.textSecondary, fontSize: 12, fontWeight: FontWeight.w500)),
-                trailing: const Icon(Icons.chevron_right_rounded, color: ThixPolicy.primary),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => BpDocumentEditorPage(projectCode: projectCode)));
-                },
               ),
             ),
+            const SizedBox(height: 18),
             if (docs.isEmpty)
               Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(32.0),
-                  child: Text(l10n.t('project_no_other_docs'), style: const TextStyle(color: _IaLightPalette.textMuted, fontWeight: FontWeight.w600)),
+                  padding: const EdgeInsets.all(28),
+                  child: Column(children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: _K.line)),
+                      child: const Icon(Icons.folder_open_rounded, size: 22, color: _K.muted),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(_s(context, 'Aucun autre document', 'No other documents'), style: const TextStyle(color: _K.muted, fontWeight: FontWeight.w600, fontSize: 12.5)),
+                  ]),
                 ),
               )
             else
-              ...docs.map((doc) {
-                final index = docs.indexOf(doc);
-                return _SleekCard(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-                    leading: const Icon(Icons.description_outlined, color: _IaLightPalette.textSecondary),
-                    title: Text('${l10n.t("project_document")} ${index + 1}', style: const TextStyle(fontWeight: FontWeight.w700, color: _IaLightPalette.textPrimary)),
-                  ),
+              ...List.generate(docs.length, (index) {
+                return _Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  child: Row(children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(color: _K.bg, borderRadius: BorderRadius.circular(10)),
+                      child: const Icon(Icons.description_outlined, color: _K.inkSoft, size: 18),
+                    ),
+                    const SizedBox(width: 10),
+                    Text('${_s(context, 'Document', 'Document')} ${index + 1}', style: const TextStyle(fontWeight: FontWeight.w700, color: _K.ink, fontSize: 13)),
+                  ]),
                 );
               }),
           ],
