@@ -1,44 +1,20 @@
-/// THIX SOS — Mes secours / 3 cercles (Production Enterprise)
+/// ============================================================================
+/// THIX SOS — MES SECOURS / 3 CERCLES (charte institutionnelle claire)
+/// ----------------------------------------------------------------------------
 /// ✅ SÉCURISÉ : validation URL, mounted checks, throttling, i18n, semantics
-/// ✅ DESIGN : fond marine profond, cartes blanches, texte noir, zéro débordement
+/// ✅ DESIGN : fond clair, cartes blanches, cercles alignés sur la charte
+///    (1 rouge prioritaire / 2 bleu / 3 neutre), zéro débordement
+/// ============================================================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
-import 'package:thix_id/core/theme/thix_design_policy.dart';
+import 'package:thix_id/core/theme/thix_ds.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 
 import '../models/sos_models.dart';
 import '../providers/sos_providers.dart';
 import 'ajouter_secours_page.dart';
-
-// ============================================================================
-// PALETTE DÉDIÉE À CETTE PAGE — enterprise, forte lisibilité
-// ============================================================================
-class _Palette {
-  _Palette._();
-
-  // Fond de page (conservé : marine profond)
-  static const Color pageBg = Color(0xFF0A1830);
-
-  // Cartes : blanc pur, texte noir
-  static const Color cardBg = Color(0xFFFFFFFF);
-  static const Color cardBorder = Color(0xFFE2E6ED);
-  static const Color textPrimary = Color(0xFF11151C);
-  static const Color textSecondary = Color(0xFF4B5563);
-  static const Color textMuted = Color(0xFF8A93A3);
-
-  // Accents par cercle — assez foncés pour rester lisibles sur blanc
-  static const Color circle1 = Color(0xFF15803D); // vert profond
-  static const Color circle2 = Color(0xFFB45309); // ambre profond
-  static const Color circle3 = Color(0xFF1D4ED8); // bleu profond
-
-  static const Color danger = Color(0xFFDC2626);
-  static const Color success = Color(0xFF15803D);
-  static const Color infoBg = Color(0xFFEFF4FF);
-  static const Color infoBorder = Color(0xFFC7D7FE);
-}
 
 // ============================================================================
 // CONSTANTS
@@ -55,7 +31,8 @@ class _SecoursValidators {
     if (url == null || url.isEmpty) return false;
     final uri = Uri.tryParse(url);
     if (uri == null) return false;
-    return uri.scheme == 'http' || uri.scheme == 'https';
+    return (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
   }
 
   static String safeInitial(String? name, {String fallback = '?'}) {
@@ -121,31 +98,28 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        backgroundColor: _Palette.cardBg,
+        backgroundColor: ThixDS.surface,
+        surfaceTintColor: ThixDS.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-          side: const BorderSide(color: _Palette.cardBorder),
+          borderRadius: BorderRadius.circular(ThixDS.rMd),
+          side: const BorderSide(color: ThixDS.border),
         ),
         title: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: _Palette.danger.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(ThixPolicy.rXs),
+                color: ThixDS.dangerSoft,
+                borderRadius: BorderRadius.circular(ThixDS.rXs),
               ),
-              child: const Icon(Icons.delete_outline,
-                  color: _Palette.danger, size: 20),
+              child: const Icon(Icons.delete_outline_rounded,
+                  color: ThixDS.danger, size: 20),
             ),
-            const SizedBox(width: ThixPolicy.s12),
+            const SizedBox(width: ThixDS.s12),
             Expanded(
               child: Text(
                 l10n.t('sos_delete_rescuer'),
-                style: GoogleFonts.inter(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: _Palette.textPrimary,
-                ),
+                style: ThixDS.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -154,11 +128,7 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
         ),
         content: Text(
           l10n.t('sos_delete_rescuer_confirm'),
-          style: GoogleFonts.inter(
-            fontSize: 14,
-            color: _Palette.textSecondary,
-            height: 1.4,
-          ),
+          style: ThixDS.body.copyWith(color: ThixDS.inkSoft, height: 1.4),
         ),
         actions: [
           Semantics(
@@ -168,7 +138,7 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
               onPressed: () => Navigator.pop(context, false),
               child: Text(
                 l10n.t('common_cancel'),
-                style: GoogleFonts.inter(color: _Palette.textSecondary),
+                style: ThixDS.label.copyWith(color: ThixDS.inkSoft),
               ),
             ),
           ),
@@ -179,9 +149,9 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
               onPressed: () => Navigator.pop(context, true),
               child: Text(
                 l10n.t('common_delete'),
-                style: GoogleFonts.inter(
-                  color: _Palette.danger,
-                  fontWeight: FontWeight.w600,
+                style: ThixDS.label.copyWith(
+                  color: ThixDS.danger,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -196,24 +166,19 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
         await ref.read(sosContactActionsProvider).delete(contact.id);
         if (mounted) {
           ref.invalidate(sosContactsProvider);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(l10n.t('sos_rescuer_deleted')),
-              backgroundColor: _Palette.success,
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 2),
-            ),
+          _showSnack(
+            l10n.t('sos_rescuer_deleted'),
+            background: ThixDS.success,
+            icon: Icons.check_circle_rounded,
           );
         }
       } catch (e) {
         debugPrint('[MesSecours] ❌ Delete error: $e');
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(l10n.t('sos_delete_error')),
-              backgroundColor: _Palette.danger,
-              behavior: SnackBarBehavior.floating,
-            ),
+          _showSnack(
+            l10n.t('sos_delete_error'),
+            background: ThixDS.danger,
+            icon: Icons.error_outline_rounded,
           );
         }
       } finally {
@@ -224,32 +189,55 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
     }
   }
 
+  void _showSnack(String message,
+      {required Color background, required IconData icon}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(icon, color: Colors.white, size: 18),
+            const SizedBox(width: ThixDS.s10),
+            Expanded(
+              child: Text(message,
+                  style: ThixDS.body.copyWith(color: Colors.white)),
+            ),
+          ],
+        ),
+        backgroundColor: background,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ThixDS.rSm)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final contactsAsync = ref.watch(sosContactsProvider);
 
     return Scaffold(
-      backgroundColor: _Palette.pageBg,
+      backgroundColor: ThixDS.bg,
       appBar: AppBar(
-        backgroundColor: _Palette.pageBg,
+        backgroundColor: ThixDS.surface,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        shape: const Border(
+            bottom: BorderSide(color: ThixDS.border, width: 1)),
         leading: Semantics(
           button: true,
           label: l10n.t('common_back'),
           child: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new,
-                size: 20, color: Colors.white70),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                size: 20, color: ThixDS.inkSoft),
             onPressed: () => Navigator.pop(context),
           ),
         ),
         title: Text(
           l10n.t('sos_my_rescuers'),
-          style: GoogleFonts.inter(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
+          style: ThixDS.title.copyWith(fontSize: 17),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -259,7 +247,8 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
             button: true,
             label: l10n.t('common_refresh'),
             child: IconButton(
-              icon: const Icon(Icons.refresh, color: Colors.white54),
+              icon: const Icon(Icons.refresh_rounded,
+                  color: ThixDS.inkMuted),
               onPressed: _refresh,
             ),
           ),
@@ -269,13 +258,17 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
         button: true,
         label: l10n.t('sos_add_rescuer'),
         child: FloatingActionButton.extended(
-          backgroundColor: _Palette.danger,
+          backgroundColor: ThixDS.primary,
+          foregroundColor: Colors.white,
+          elevation: 2,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(ThixDS.rMd)),
           onPressed: () => _navigateToAdd(context),
-          icon: const Icon(Icons.person_add_alt_1, color: Colors.white),
+          icon: const Icon(Icons.person_add_alt_1_rounded),
           label: Text(
             l10n.t('common_add'),
-            style: GoogleFonts.inter(
-                fontWeight: FontWeight.w700, color: Colors.white),
+            style: ThixDS.label.copyWith(
+                color: Colors.white, fontWeight: FontWeight.w700),
           ),
         ),
       ),
@@ -290,28 +283,30 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
           );
         },
         data: (contacts) {
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(
-              ThixPolicy.s16,
-              ThixPolicy.s8,
-              ThixPolicy.s16,
-              100,
-            ),
-            children: [
-              _InfoBanner(l10n: l10n),
-              const SizedBox(height: ThixPolicy.s20),
-              for (final circle in [1, 2, 3]) ...[
-                _CircleSection(
-                  circle: circle,
-                  contacts:
-                      contacts.where((c) => c.circle == circle).toList(),
-                  onAdd: () => _navigateToAdd(context, circle: circle),
-                  onDelete: (contact) => _confirmDelete(context, contact),
-                  pendingDeletes: _pendingDeletes,
-                ),
-                const SizedBox(height: ThixPolicy.s24),
+          return RefreshIndicator(
+            color: ThixDS.primary,
+            backgroundColor: ThixDS.surface,
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(
+                  ThixDS.s16, ThixDS.s16, ThixDS.s16, 100),
+              children: [
+                _InfoBanner(l10n: l10n),
+                const SizedBox(height: ThixDS.s24),
+                for (final circle in [1, 2, 3]) ...[
+                  _CircleSection(
+                    circle: circle,
+                    contacts:
+                        contacts.where((c) => c.circle == circle).toList(),
+                    onAdd: () => _navigateToAdd(context, circle: circle),
+                    onDelete: (contact) => _confirmDelete(context, contact),
+                    pendingDeletes: _pendingDeletes,
+                  ),
+                  const SizedBox(height: ThixDS.s24),
+                ],
               ],
-            ],
+            ),
           );
         },
       ),
@@ -320,7 +315,7 @@ class _MesSecoursPageState extends ConsumerState<MesSecoursPage> {
 }
 
 // ============================================================================
-// INFO BANNER — carte claire, texte noir, jamais de débordement
+// INFO BANNER — callout information institutionnel
 // ============================================================================
 class _InfoBanner extends StatelessWidget {
   const _InfoBanner({required this.l10n});
@@ -330,11 +325,11 @@ class _InfoBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(ThixPolicy.s14),
+      padding: const EdgeInsets.all(ThixDS.s16),
       decoration: BoxDecoration(
-        color: _Palette.infoBg,
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-        border: Border.all(color: _Palette.infoBorder, width: 1.5),
+        color: ThixDS.infoSoft,
+        borderRadius: BorderRadius.circular(ThixDS.rMd),
+        border: Border.all(color: ThixDS.info.withOpacity(0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,31 +337,27 @@ class _InfoBanner extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: const BoxDecoration(
-              color: Colors.white,
+              color: ThixDS.surface,
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.info_outline,
-                color: _Palette.circle3, size: 18),
+            child: const Icon(Icons.info_outline_rounded,
+                color: ThixDS.info, size: 18),
           ),
-          const SizedBox(width: ThixPolicy.s12),
+          const SizedBox(width: ThixDS.s12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   l10n.t('sos_circle_priority_title'),
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: _Palette.textPrimary,
-                  ),
+                  style: ThixDS.label.copyWith(
+                      fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   l10n.t('sos_circle_priority_info'),
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    color: _Palette.textSecondary,
+                  style: ThixDS.caption.copyWith(
+                    color: ThixDS.inkSoft,
                     height: 1.4,
                   ),
                 ),
@@ -380,7 +371,8 @@ class _InfoBanner extends StatelessWidget {
 }
 
 // ============================================================================
-// CIRCLE SECTION — header contraint pour ne jamais déborder
+// CIRCLE SECTION — header contraint, couleurs alignées sur la charte
+// 1 = rouge prioritaire · 2 = bleu · 3 = neutre
 // ============================================================================
 class _CircleSection extends StatelessWidget {
   const _CircleSection({
@@ -400,11 +392,22 @@ class _CircleSection extends StatelessWidget {
   Color get _color {
     switch (circle) {
       case 1:
-        return _Palette.circle1;
+        return ThixDS.danger;
       case 2:
-        return _Palette.circle2;
+        return ThixDS.primary;
       default:
-        return _Palette.circle3;
+        return ThixDS.inkSoft;
+    }
+  }
+
+  Color get _soft {
+    switch (circle) {
+      case 1:
+        return ThixDS.dangerSoft;
+      case 2:
+        return ThixDS.primarySoft;
+      default:
+        return ThixDS.surfaceMuted;
     }
   }
 
@@ -431,32 +434,30 @@ class _CircleSection extends StatelessWidget {
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: _color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-                border: Border.all(color: _color.withValues(alpha: 0.4)),
+                color: _soft,
+                borderRadius: BorderRadius.circular(ThixDS.rSm),
+                border: Border.all(color: _color.withOpacity(0.4)),
               ),
               child: Center(
                 child: Text(
                   '$circle',
-                  style: GoogleFonts.inter(
-                    fontSize: 16,
+                  style: ThixDS.title.copyWith(
                     fontWeight: FontWeight.w900,
                     color: _color,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: ThixPolicy.s12),
+            const SizedBox(width: ThixDS.s12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     _title(l10n),
-                    style: GoogleFonts.inter(
+                    style: ThixDS.label.copyWith(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      color: Colors.white,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -464,17 +465,15 @@ class _CircleSection extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${contacts.length} ${l10n.t('sos_rescuers')}',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: Colors.white54,
-                    ),
+                    style: ThixDS.caption
+                        .copyWith(color: ThixDS.inkMuted),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
-            // ✅ Bouton "Ajouter" contraint — ne déborde plus jamais
+            // ✅ Bouton "Ajouter" contraint — ne déborde jamais
             Flexible(
               flex: 0,
               child: Semantics(
@@ -488,14 +487,11 @@ class _CircleSection extends StatelessWidget {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  icon: Icon(Icons.add_circle_outline, size: 18, color: _color),
+                  icon: Icon(Icons.add_circle_outline_rounded,
+                      size: 18, color: _color),
                   label: Text(
                     l10n.t('common_add'),
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: _color,
-                    ),
+                    style: ThixDS.label.copyWith(color: _color),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -504,7 +500,7 @@ class _CircleSection extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: ThixPolicy.s12),
+        const SizedBox(height: ThixDS.s12),
         if (contacts.isEmpty)
           _EmptyCircle(color: _color, l10n: l10n)
         else
@@ -522,7 +518,7 @@ class _CircleSection extends StatelessWidget {
 }
 
 // ============================================================================
-// CONTACT TILE — carte blanche, texte noir, contraste garanti
+// CONTACT TILE — carte blanche, texte encre, contraste garanti
 // ============================================================================
 class _ContactTile extends StatelessWidget {
   const _ContactTile({
@@ -541,55 +537,50 @@ class _ContactTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final validPhoto = _SecoursValidators.isValidUrl(contact.photoUrl);
-    final safeName = contact.name.isNotEmpty ? contact.name : l10n.t('sos_unknown');
+    final safeName =
+        contact.name.isNotEmpty ? contact.name : l10n.t('sos_unknown');
 
     return AnimatedOpacity(
       opacity: isDeleting ? 0.5 : 1.0,
       duration: const Duration(milliseconds: 200),
       child: Container(
         width: double.infinity,
-        margin: const EdgeInsets.only(bottom: ThixPolicy.s10),
+        margin: const EdgeInsets.only(bottom: ThixDS.s10),
         child: Semantics(
           button: true,
           label: '${l10n.t('sos_rescuer')} $safeName',
           child: Material(
-            color: _Palette.cardBg,
-            borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+            color: ThixDS.surface,
+            borderRadius: BorderRadius.circular(ThixDS.rMd),
             child: InkWell(
               onTap: onDelete,
-              borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+              borderRadius: BorderRadius.circular(ThixDS.rMd),
               child: Container(
-                padding: const EdgeInsets.all(ThixPolicy.s14),
+                padding: const EdgeInsets.all(ThixDS.s16),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                  border: Border.all(color: _Palette.cardBorder),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  borderRadius: BorderRadius.circular(ThixDS.rMd),
+                  border: Border.all(color: ThixDS.border),
+                  boxShadow: ThixDS.shadowSm,
                 ),
                 child: Row(
                   children: [
                     CircleAvatar(
                       radius: 24,
-                      backgroundColor: accent.withValues(alpha: 0.14),
-                      backgroundImage:
-                          validPhoto ? NetworkImage(contact.photoUrl!) : null,
+                      backgroundColor: accent.withOpacity(0.12),
+                      backgroundImage: validPhoto
+                          ? NetworkImage(contact.photoUrl!)
+                          : null,
                       child: !validPhoto
                           ? Text(
                               _SecoursValidators.safeInitial(safeName),
-                              style: GoogleFonts.inter(
+                              style: ThixDS.h2.copyWith(
                                 fontSize: 18,
-                                fontWeight: FontWeight.w700,
                                 color: accent,
                               ),
                             )
                           : null,
                     ),
-                    const SizedBox(width: ThixPolicy.s14),
+                    const SizedBox(width: ThixDS.s16),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -599,10 +590,9 @@ class _ContactTile extends StatelessWidget {
                               Flexible(
                                 child: Text(
                                   safeName,
-                                  style: GoogleFonts.inter(
+                                  style: ThixDS.label.copyWith(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
-                                    color: _Palette.textPrimary,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -614,23 +604,24 @@ class _ContactTile extends StatelessWidget {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color:
-                                        _Palette.success.withValues(alpha: 0.12),
-                                    borderRadius:
-                                        BorderRadius.circular(ThixPolicy.rXs),
+                                    color: ThixDS.successSoft,
+                                    borderRadius: BorderRadius.circular(
+                                        ThixDS.rXs),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.verified,
-                                          size: 14, color: _Palette.success),
+                                      const Icon(Icons.verified_rounded,
+                                          size: 14,
+                                          color: ThixDS.success),
                                       const SizedBox(width: 4),
                                       Text(
                                         l10n.t('sos_verified'),
-                                        style: GoogleFonts.inter(
+                                        style: ThixDS.micro.copyWith(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,
-                                          color: _Palette.success,
+                                          letterSpacing: 0.2,
+                                          color: ThixDS.success,
                                         ),
                                       ),
                                     ],
@@ -644,10 +635,8 @@ class _ContactTile extends StatelessWidget {
                             const SizedBox(height: 4),
                             Text(
                               contact.relation!,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                color: _Palette.textSecondary,
-                              ),
+                              style: ThixDS.bodySmall
+                                  .copyWith(color: ThixDS.inkSoft),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -657,15 +646,17 @@ class _ContactTile extends StatelessWidget {
                             const SizedBox(height: 2),
                             Row(
                               children: [
-                                const Icon(Icons.phone,
-                                    size: 12, color: _Palette.textMuted),
+                                const Icon(Icons.phone_rounded,
+                                    size: 12, color: ThixDS.inkMuted),
                                 const SizedBox(width: 4),
                                 Flexible(
                                   child: Text(
                                     contact.phone!,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 12,
-                                      color: _Palette.textMuted,
+                                    style: ThixDS.caption.copyWith(
+                                      color: ThixDS.inkMuted,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
                                     ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -687,11 +678,11 @@ class _ContactTile extends StatelessWidget {
                                 height: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: _Palette.danger,
+                                  color: ThixDS.danger,
                                 ),
                               )
-                            : const Icon(Icons.delete_outline,
-                                color: _Palette.textMuted, size: 22),
+                            : const Icon(Icons.delete_outline_rounded,
+                                color: ThixDS.inkMuted, size: 22),
                         onPressed: isDeleting ? null : onDelete,
                       ),
                     ),
@@ -707,7 +698,7 @@ class _ContactTile extends StatelessWidget {
 }
 
 // ============================================================================
-// EMPTY CIRCLE — carte blanche, texte noir
+// EMPTY CIRCLE — carte blanche, texte encre
 // ============================================================================
 class _EmptyCircle extends StatelessWidget {
   const _EmptyCircle({required this.color, required this.l10n});
@@ -719,11 +710,11 @@ class _EmptyCircle extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(
-          vertical: ThixPolicy.s24, horizontal: ThixPolicy.s16),
+          vertical: ThixDS.s24, horizontal: ThixDS.s16),
       decoration: BoxDecoration(
-        color: _Palette.cardBg,
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-        border: Border.all(color: _Palette.cardBorder),
+        color: ThixDS.surface,
+        borderRadius: BorderRadius.circular(ThixDS.rMd),
+        border: Border.all(color: ThixDS.border),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -731,29 +722,22 @@ class _EmptyCircle extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.10),
+              color: color.withOpacity(0.10),
               shape: BoxShape.circle,
             ),
-            child: Icon(Icons.person_add_outlined,
-                color: color, size: 32),
+            child:
+                Icon(Icons.person_add_outlined, color: color, size: 32),
           ),
-          const SizedBox(height: ThixPolicy.s12),
+          const SizedBox(height: ThixDS.s12),
           Text(
             l10n.t('sos_no_rescuers_circle'),
-            style: GoogleFonts.inter(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: _Palette.textPrimary,
-            ),
+            style: ThixDS.body.copyWith(fontWeight: FontWeight.w600),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 4),
           Text(
             l10n.t('sos_add_first_rescuer'),
-            style: GoogleFonts.inter(
-              fontSize: 12,
-              color: _Palette.textSecondary,
-            ),
+            style: ThixDS.caption.copyWith(color: ThixDS.inkSoft),
             textAlign: TextAlign.center,
           ),
         ],
@@ -763,7 +747,7 @@ class _EmptyCircle extends StatelessWidget {
 }
 
 // ============================================================================
-// SKELETON LOADER — teintes claires cohérentes avec les cartes blanches
+// SKELETON LOADER — teintes claires
 // ============================================================================
 class _SkeletonLoader extends StatefulWidget {
   const _SkeletonLoader();
@@ -795,13 +779,13 @@ class _SkeletonLoaderState extends State<_SkeletonLoader>
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (_, __) => Opacity(
-        opacity: 0.35 + 0.3 * _ctrl.value,
+        opacity: 0.5 + 0.4 * _ctrl.value,
         child: Container(
           height: h,
           width: w,
           decoration: BoxDecoration(
-            color: _Palette.cardBorder,
-            borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+            color: ThixDS.border,
+            borderRadius: BorderRadius.circular(ThixDS.rSm),
           ),
         ),
       ),
@@ -810,18 +794,18 @@ class _SkeletonLoaderState extends State<_SkeletonLoader>
 
   Widget _tile() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: ThixPolicy.s10),
+      padding: const EdgeInsets.only(bottom: ThixDS.s10),
       child: Container(
-        padding: const EdgeInsets.all(ThixPolicy.s14),
+        padding: const EdgeInsets.all(ThixDS.s16),
         decoration: BoxDecoration(
-          color: _Palette.cardBg,
-          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-          border: Border.all(color: _Palette.cardBorder),
+          color: ThixDS.surface,
+          borderRadius: BorderRadius.circular(ThixDS.rMd),
+          border: Border.all(color: ThixDS.border),
         ),
         child: Row(
           children: [
             _box(48, 48),
-            const SizedBox(width: ThixPolicy.s14),
+            const SizedBox(width: ThixDS.s16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -841,19 +825,19 @@ class _SkeletonLoaderState extends State<_SkeletonLoader>
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(ThixPolicy.s16),
+      padding: const EdgeInsets.all(ThixDS.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _box(64),
-          const SizedBox(height: ThixPolicy.s20),
+          const SizedBox(height: ThixDS.s24),
           _box(20, 140),
-          const SizedBox(height: ThixPolicy.s12),
+          const SizedBox(height: ThixDS.s12),
           _tile(),
           _tile(),
-          const SizedBox(height: ThixPolicy.s24),
+          const SizedBox(height: ThixDS.s24),
           _box(20, 140),
-          const SizedBox(height: ThixPolicy.s12),
+          const SizedBox(height: ThixDS.s12),
           _tile(),
         ],
       ),
@@ -874,30 +858,29 @@ class _ErrorState extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(ThixPolicy.s24),
+        padding: const EdgeInsets.all(ThixDS.s24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: _Palette.danger.withValues(alpha: 0.1),
+              decoration: const BoxDecoration(
+                color: ThixDS.dangerSoft,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.error_outline,
-                  color: _Palette.danger, size: 48),
+              child: const Icon(Icons.error_outline_rounded,
+                  color: ThixDS.danger, size: 48),
             ),
-            const SizedBox(height: ThixPolicy.s16),
+            const SizedBox(height: ThixDS.s16),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
+              style: ThixDS.label.copyWith(
                 fontSize: 15,
-                color: Colors.white,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: ThixPolicy.s20),
+            const SizedBox(height: ThixDS.s20),
             Semantics(
               button: true,
               label: l10n.t('common_retry'),
@@ -906,15 +889,16 @@ class _ErrorState extends StatelessWidget {
                   HapticFeedback.lightImpact();
                   onRetry();
                 },
-                icon: const Icon(Icons.refresh, size: 18),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: Text(l10n.t('common_retry')),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _Palette.danger,
+                  backgroundColor: ThixDS.danger,
                   foregroundColor: Colors.white,
+                  elevation: 0,
                   padding: const EdgeInsets.symmetric(
                       horizontal: 24, vertical: 14),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+                    borderRadius: BorderRadius.circular(ThixDS.rSm),
                   ),
                 ),
               ),
