@@ -1,13 +1,16 @@
-/// THIX SOS — Carte alertes à proximité (Production Enterprise)
-/// ✅ SÉCURISÉ : validation coordonnées, erreurs masquées, ThixPolicy, i18n
+/// ============================================================================
+/// THIX SOS — CARTE ALERTES À PROXIMITÉ (charte institutionnelle claire)
+/// ----------------------------------------------------------------------------
+/// ✅ SÉCURISÉ : validation coordonnées, erreurs masquées, i18n
 /// ✅ ACCESSIBLE : Semantics, haptic, mounted checks, logs structurés
-/// ✅ UI PREMIUM : glassmorphism, gradients, animations, design system cohérent
-import 'dart:ui';
+/// ✅ DESIGN : surface blanche, placeholder carte clair, overlays lisibles,
+///    zéro BackdropFilter (perf), légende teintes douces
+/// ============================================================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:thix_id/core/theme/thix_design_policy.dart';
+import 'package:thix_id/core/theme/thix_ds.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/presentation/thix_recherche/models/personne_recherchee_model.dart';
 import 'package:thix_id/presentation/thix_recherche/providers/recherche_providers.dart';
@@ -46,11 +49,12 @@ class _NearbyValidators {
 }
 
 // ============================================================================
-// COMPOSANT RÉUTILISABLE : BOÎTE EN VERRE (GLASSMORPHISM)
+// CARTE DE SURFACE (ex-GlassBox — API conservée pour compatibilité)
+// Le flou est supprimé : rendu carte blanche propre, meilleures performances.
 // ============================================================================
 class GlassBox extends StatelessWidget {
   final Widget child;
-  final double blur;
+  final double blur; // Conservé pour compatibilité descendante (ignoré)
   final double borderRadius;
   final EdgeInsetsGeometry padding;
   final Color? color;
@@ -59,9 +63,9 @@ class GlassBox extends StatelessWidget {
   const GlassBox({
     super.key,
     required this.child,
-    this.blur = 15.0,
-    this.borderRadius = ThixPolicy.rLg,
-    this.padding = ThixPolicy.cardPadding,
+    this.blur = 0,
+    this.borderRadius = ThixDS.rLg,
+    this.padding = ThixDS.cardPadding,
     this.color,
     this.border,
   });
@@ -69,21 +73,15 @@ class GlassBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: color ?? Colors.white.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(borderRadius),
-              border: border ??
-                  Border.all(color: Colors.white.withOpacity(0.15), width: 1),
-            ),
-            child: child,
-          ),
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: color ?? ThixDS.surface,
+          borderRadius: BorderRadius.circular(borderRadius),
+          border: border ?? Border.all(color: ThixDS.border, width: 1),
+          boxShadow: ThixDS.shadowSm,
         ),
+        child: child,
       ),
     );
   }
@@ -119,18 +117,18 @@ class _NearbyAlertsCardState extends ConsumerState<NearbyAlertsCard> {
           children: [
             const Icon(Icons.hourglass_empty_rounded,
                 color: Colors.white, size: 18),
-            const SizedBox(width: 12),
+            const SizedBox(width: ThixDS.s12),
             Expanded(
               child: Text(l10n.t('nearby_map_coming_soon'),
-                  style: ThixPolicy.bodyStyle
-                      .copyWith(color: Colors.white, fontWeight: ThixPolicy.bold)),
+                  style: ThixDS.body.copyWith(
+                      color: Colors.white, fontWeight: FontWeight.w600)),
             ),
           ],
         ),
-        backgroundColor: ThixPolicy.inkDeep,
+        backgroundColor: ThixDS.ink,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(ThixPolicy.rSm)),
+            borderRadius: BorderRadius.circular(ThixDS.rSm)),
       ),
     );
   }
@@ -143,63 +141,68 @@ class _NearbyAlertsCardState extends ConsumerState<NearbyAlertsCard> {
     return RepaintBoundary(
       child: GlassBox(
         padding: EdgeInsets.zero,
-        color: Colors.white.withOpacity(0.04),
-        border: Border.all(color: Colors.white.withOpacity(0.1), width: 1),
+        borderRadius: ThixDS.rMd,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ─── HEADER DE SECTION ───
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                  ThixPolicy.s16, ThixPolicy.s16, ThixPolicy.s16, 0),
+                  ThixDS.s16, ThixDS.s16, ThixDS.s16, 0),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(ThixPolicy.s8),
+                    padding: const EdgeInsets.all(ThixDS.s8),
                     decoration: BoxDecoration(
-                      color: ThixPolicy.danger.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+                      color: ThixDS.dangerSoft,
+                      borderRadius: BorderRadius.circular(ThixDS.rSm),
                       border: Border.all(
-                          color: ThixPolicy.danger.withOpacity(0.3), width: 1),
+                          color: ThixDS.danger.withOpacity(0.25),
+                          width: 1),
                     ),
                     child: const Icon(Icons.radar_rounded,
-                        color: ThixPolicy.danger, size: 20),
+                        color: ThixDS.danger, size: 20),
                   ),
-                  const SizedBox(width: ThixPolicy.s12),
+                  const SizedBox(width: ThixDS.s12),
                   Expanded(
                     child: Text(
                       l10n.t('nearby_alerts_title'),
-                      style: ThixPolicy.h2Style.copyWith(
-                          color: Colors.white, letterSpacing: -0.5),
+                      style: ThixDS.h2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   Semantics(
                     button: true,
                     label: l10n.t('nearby_view_on_map'),
-                    child: GestureDetector(
-                      onTap: _navigateToMap,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: ThixPolicy.s12,
-                            vertical: ThixPolicy.s6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.08),
-                          borderRadius:
-                              BorderRadius.circular(ThixPolicy.rXl),
-                          border: Border.all(
-                              color: Colors.white.withOpacity(0.15)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(l10n.t('nearby_view_on_map'),
-                                style: ThixPolicy.labelStyle.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: ThixPolicy.bold)),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.arrow_forward_ios_rounded,
-                                size: 10, color: Colors.white),
-                          ],
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: _navigateToMap,
+                        borderRadius: BorderRadius.circular(ThixDS.rSm),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: ThixDS.s12,
+                              vertical: ThixDS.s8),
+                          decoration: BoxDecoration(
+                            color: ThixDS.surface,
+                            borderRadius:
+                                BorderRadius.circular(ThixDS.rSm),
+                            border:
+                                Border.all(color: ThixDS.borderStrong),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(l10n.t('nearby_view_on_map'),
+                                  style: ThixDS.label.copyWith(
+                                      color: ThixDS.primary,
+                                      fontWeight: FontWeight.w700)),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.arrow_forward_rounded,
+                                  size: 14, color: ThixDS.primary),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -207,12 +210,12 @@ class _NearbyAlertsCardState extends ConsumerState<NearbyAlertsCard> {
                 ],
               ),
             ),
-            const SizedBox(height: ThixPolicy.s16),
+            const SizedBox(height: ThixDS.s16),
 
             // ─── CONTENU (position + alertes) ───
             Padding(
-              padding:
-                  const EdgeInsets.fromLTRB(ThixPolicy.s16, 0, ThixPolicy.s16, ThixPolicy.s16),
+              padding: const EdgeInsets.fromLTRB(
+                  ThixDS.s16, 0, ThixDS.s16, ThixDS.s16),
               child: posAsync.when(
                 loading: () => const _SkeletonLoader(),
                 error: (e, stack) {
@@ -227,7 +230,8 @@ class _NearbyAlertsCardState extends ConsumerState<NearbyAlertsCard> {
                     return _LocationDisabledBox(l10n: l10n);
                   }
 
-                  if (!_NearbyValidators.isValidCoordinate(pos.lat, pos.lng)) {
+                  if (!_NearbyValidators.isValidCoordinate(
+                      pos.lat, pos.lng)) {
                     debugPrint(
                         '[NearbyAlerts] ⚠️ Invalid coordinates: ${pos.lat}, ${pos.lng}');
                     return _ErrorBox(
@@ -266,7 +270,7 @@ class _NearbyAlertsCardState extends ConsumerState<NearbyAlertsCard> {
 }
 
 // ============================================================================
-// MAP BLOCK — Design premium avec gradient et overlay stats
+// MAP BLOCK — placeholder carte clair + overlays lisibles
 // ============================================================================
 class _MapBlock extends StatelessWidget {
   const _MapBlock({
@@ -291,45 +295,39 @@ class _MapBlock extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+          borderRadius: BorderRadius.circular(ThixDS.rMd),
           child: SizedBox(
             height: 180,
             child: Stack(
               children: [
-                // ─── FOND DE CARTE (Placeholder premium) ───
+                // ─── FOND DE CARTE (placeholder clair) ───
                 Container(
                   width: double.infinity,
                   height: double.infinity,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        const Color(0xFF1E293B),
-                        const Color(0xFF0F172A),
-                      ],
-                    ),
+                  decoration: const BoxDecoration(
+                    color: ThixDS.surfaceMuted,
                   ),
                   child: Stack(
                     children: [
-                      // Grille subtile pour effet "carte"
+                      // Grille subtile effet « carte »
                       CustomPaint(
                         size: const Size(double.infinity, 180),
                         painter: _GridPainter(),
                       ),
-                      // Glow danger au centre
+                      // Halo rouge subtil au centre
                       Center(
                         child: Container(
                           width: 120,
                           height: 120,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: ThixPolicy.danger.withOpacity(0.1),
+                            color: ThixDS.danger.withOpacity(0.05),
                             boxShadow: [
                               BoxShadow(
-                                color: ThixPolicy.danger.withOpacity(0.3),
-                                blurRadius: 60,
-                                spreadRadius: 20,
+                                color:
+                                    ThixDS.danger.withOpacity(0.10),
+                                blurRadius: 50,
+                                spreadRadius: 12,
                               ),
                             ],
                           ),
@@ -343,20 +341,20 @@ class _MapBlock extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.08),
+                                color: ThixDS.surface,
                                 shape: BoxShape.circle,
-                                border: Border.all(
-                                    color: Colors.white.withOpacity(0.15)),
+                                border:
+                                    Border.all(color: ThixDS.border),
                               ),
                               child: const Icon(Icons.map_outlined,
-                                  color: Colors.white54, size: 36),
+                                  color: ThixDS.inkMuted, size: 36),
                             ),
                             const SizedBox(height: 8),
                             Text(
                               l10n.t('nearby_map_disabled'),
                               textAlign: TextAlign.center,
-                              style: ThixPolicy.microStyle.copyWith(
-                                  color: Colors.white38,
+                              style: ThixDS.micro.copyWith(
+                                  color: ThixDS.inkMuted,
                                   letterSpacing: 0.3),
                             ),
                           ],
@@ -366,108 +364,89 @@ class _MapBlock extends StatelessWidget {
                   ),
                 ),
 
-                // ─── OVERLAY STATISTIQUES (en haut à gauche) ───
+                // ─── OVERLAY STATISTIQUES (haut gauche, blanc lisible) ───
                 Positioned(
                   left: 12,
                   top: 12,
                   child: Semantics(
-                    label: '${alertes.length} ${l10n.t('nearby_active_alerts')}',
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.55),
-                            borderRadius:
-                                BorderRadius.circular(ThixPolicy.rMd),
-                            border: Border.all(
-                                color: ThixPolicy.danger.withOpacity(0.4),
-                                width: 1),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    label:
+                        '${alertes.length} ${l10n.t('nearby_active_alerts')}',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: ThixDS.surface.withOpacity(0.95),
+                        borderRadius:
+                            BorderRadius.circular(ThixDS.rSm),
+                        border: Border.all(
+                            color: ThixDS.danger.withOpacity(0.35),
+                            width: 1),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: ThixPolicy.danger,
-                                      shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color:
-                                              ThixPolicy.danger.withOpacity(0.8),
-                                          blurRadius: 6,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${alertes.length} ${l10n.t('nearby_active_alerts')}',
-                                    style: ThixPolicy.labelStyle.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: ThixPolicy.bold,
-                                      letterSpacing: 0.3,
-                                    ),
-                                  ),
-                                ],
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: const BoxDecoration(
+                                  color: ThixDS.danger,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
-                              const SizedBox(height: 4),
+                              const SizedBox(width: 6),
                               Text(
-                                '$disparues ${l10n.t('nearby_missing')} · $officiels ${l10n.t('nearby_official')}',
-                                style: ThixPolicy.microStyle.copyWith(
-                                  color: Colors.white70,
+                                '${alertes.length} ${l10n.t('nearby_active_alerts')}',
+                                style: ThixDS.label.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.3,
                                 ),
                               ),
                             ],
                           ),
-                        ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '$disparues ${l10n.t('nearby_missing')} · $officiels ${l10n.t('nearby_official')}',
+                            style: ThixDS.micro
+                                .copyWith(color: ThixDS.inkMuted),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
 
-                // ─── BADGE COORDONNÉES (en bas à droite) ───
+                // ─── BADGE COORDONNÉES (bas droite, blanc lisible) ───
                 Positioned(
                   right: 12,
                   bottom: 12,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.5),
-                          borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-                          border: Border.all(
-                              color: Colors.white.withOpacity(0.15)),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: ThixDS.surface.withOpacity(0.95),
+                      borderRadius: BorderRadius.circular(ThixDS.rSm),
+                      border: Border.all(color: ThixDS.border),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.location_on_rounded,
+                            size: 12, color: ThixDS.success),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${lat.toStringAsFixed(3)}, ${lng.toStringAsFixed(3)}',
+                          style: ThixDS.micro.copyWith(
+                            color: ThixDS.inkSoft,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures()
+                            ],
+                          ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.location_on_rounded,
-                                size: 12, color: Color(0xFF10B981)),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${lat.toStringAsFixed(3)}, ${lng.toStringAsFixed(3)}',
-                              style: ThixPolicy.microStyle.copyWith(
-                                color: Colors.white70,
-                                fontFamily: 'monospace',
-                                fontWeight: ThixPolicy.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
@@ -475,7 +454,7 @@ class _MapBlock extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: ThixPolicy.s12),
+        const SizedBox(height: ThixDS.s12),
 
         // ─── LÉGENDE ───
         _LegendRow(l10n: l10n),
@@ -485,13 +464,13 @@ class _MapBlock extends StatelessWidget {
 }
 
 // ============================================================================
-// GRILLE DÉCORATIVE (effet carte)
+// GRILLE DÉCORATIVE (effet carte, teinte claire)
 // ============================================================================
 class _GridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white.withOpacity(0.05)
+      ..color = ThixDS.border.withOpacity(0.7)
       ..strokeWidth = 0.5;
 
     const spacing = 24.0;
@@ -508,7 +487,7 @@ class _GridPainter extends CustomPainter {
 }
 
 // ============================================================================
-// LÉGENDE — Pills colorés
+// LÉGENDE — pills carrés teintes douces
 // ============================================================================
 class _LegendRow extends StatelessWidget {
   const _LegendRow({required this.l10n});
@@ -521,15 +500,15 @@ class _LegendRow extends StatelessWidget {
       runSpacing: 8,
       children: [
         _LegendPill(
-          color: ThixPolicy.danger,
+          color: ThixDS.danger,
           label: l10n.t('nearby_legend_missing'),
         ),
         _LegendPill(
-          color: ThixPolicy.primary,
+          color: ThixDS.primary,
           label: l10n.t('nearby_legend_official'),
         ),
         _LegendPill(
-          color: ThixPolicy.warning,
+          color: ThixDS.warning,
           label: l10n.t('nearby_legend_report'),
         ),
       ],
@@ -548,9 +527,9 @@ class _LegendPill extends StatelessWidget {
       padding:
           const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(ThixPolicy.rXl),
-        border: Border.all(color: color.withOpacity(0.25)),
+        color: color.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(ThixDS.rSm),
+        border: Border.all(color: color.withOpacity(0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -561,20 +540,15 @@ class _LegendPill extends StatelessWidget {
             decoration: BoxDecoration(
               color: color,
               shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: color.withOpacity(0.5),
-                  blurRadius: 4,
-                ),
-              ],
             ),
           ),
           const SizedBox(width: 6),
           Text(
             label,
-            style: ThixPolicy.microStyle.copyWith(
-              color: Colors.white70,
-              fontWeight: ThixPolicy.semiBold,
+            style: ThixDS.micro.copyWith(
+              color: ThixDS.inkSoft,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.2,
             ),
           ),
         ],
@@ -584,7 +558,7 @@ class _LegendPill extends StatelessWidget {
 }
 
 // ============================================================================
-// SKELETON LOADER — Animé (shimmer effect)
+// SKELETON LOADER — teintes claires animées
 // ============================================================================
 class _SkeletonLoader extends StatefulWidget {
   const _SkeletonLoader();
@@ -617,52 +591,58 @@ class _SkeletonLoaderState extends State<_SkeletonLoader>
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (_, __) {
+        final shimmer = 0.5 + 0.4 * _ctrl.value;
         return Column(
           children: [
             // Skeleton carte
             Container(
               height: 180,
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Colors.white.withOpacity(0.03),
-                    Colors.white.withOpacity(0.08 + 0.04 * _ctrl.value),
-                    Colors.white.withOpacity(0.03),
-                  ],
-                  stops: const [0.0, 0.5, 1.0],
-                ),
-                borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                border: Border.all(color: Colors.white.withOpacity(0.08)),
+                color: ThixDS.surfaceMuted,
+                borderRadius: BorderRadius.circular(ThixDS.rMd),
+                border: Border.all(color: ThixDS.border),
               ),
               child: Center(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.05),
-                        shape: BoxShape.circle,
+                    Opacity(
+                      opacity: shimmer,
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: ThixDS.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: ThixDS.border),
+                        ),
+                        child: const Icon(Icons.map_outlined,
+                            color: ThixDS.inkMuted, size: 36),
                       ),
-                      child: const Icon(Icons.map_outlined,
-                          color: Colors.white24, size: 36),
                     ),
                     const SizedBox(height: 12),
-                    Container(
-                      width: 140,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(5),
+                    Opacity(
+                      opacity: shimmer,
+                      child: Container(
+                        width: 140,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: ThixDS.border,
+                          borderRadius:
+                              BorderRadius.circular(ThixDS.rXs),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Container(
-                      width: 100,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.05),
-                        borderRadius: BorderRadius.circular(4),
+                    Opacity(
+                      opacity: shimmer,
+                      child: Container(
+                        width: 100,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: ThixDS.border,
+                          borderRadius:
+                              BorderRadius.circular(ThixDS.rXs),
+                        ),
                       ),
                     ),
                   ],
@@ -676,12 +656,16 @@ class _SkeletonLoaderState extends State<_SkeletonLoader>
                 3,
                 (i) => Padding(
                   padding: EdgeInsets.only(right: i < 2 ? 8.0 : 0),
-                  child: Container(
-                    width: 80 + (i * 10.0),
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.05),
-                      borderRadius: BorderRadius.circular(ThixPolicy.rXl),
+                  child: Opacity(
+                    opacity: shimmer,
+                    child: Container(
+                      width: 80 + (i * 10.0),
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: ThixDS.border,
+                        borderRadius:
+                            BorderRadius.circular(ThixDS.rSm),
+                      ),
                     ),
                   ),
                 ),
@@ -695,7 +679,7 @@ class _SkeletonLoaderState extends State<_SkeletonLoader>
 }
 
 // ============================================================================
-// ERROR BOX — Avec retry + icône dans cercle teinté
+// ERROR BOX — callout erreur clair
 // ============================================================================
 class _ErrorBox extends StatelessWidget {
   const _ErrorBox({required this.message});
@@ -706,23 +690,23 @@ class _ErrorBox extends StatelessWidget {
     return Container(
       height: 180,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(ThixPolicy.s20),
+      padding: const EdgeInsets.all(ThixDS.s20),
       decoration: BoxDecoration(
-        color: ThixPolicy.danger.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-        border: Border.all(color: ThixPolicy.danger.withOpacity(0.25)),
+        color: ThixDS.dangerSoft,
+        borderRadius: BorderRadius.circular(ThixDS.rMd),
+        border: Border.all(color: ThixDS.danger.withOpacity(0.3)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: ThixPolicy.danger.withOpacity(0.15),
+            decoration: const BoxDecoration(
+              color: ThixDS.surface,
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.error_outline_rounded,
-                color: ThixPolicy.danger, size: 28),
+                color: ThixDS.danger, size: 28),
           ),
           const SizedBox(height: 12),
           Text(
@@ -730,10 +714,8 @@ class _ErrorBox extends StatelessWidget {
             textAlign: TextAlign.center,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
-            style: ThixPolicy.bodySmallStyle.copyWith(
-              color: Colors.white,
-              fontWeight: ThixPolicy.semiBold,
-            ),
+            style: ThixDS.bodySmall
+                .copyWith(fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -742,7 +724,7 @@ class _ErrorBox extends StatelessWidget {
 }
 
 // ============================================================================
-// LOCATION DISABLED BOX — CTA clair
+// LOCATION DISABLED BOX — callout avertissement clair
 // ============================================================================
 class _LocationDisabledBox extends StatelessWidget {
   const _LocationDisabledBox({required this.l10n});
@@ -753,40 +735,37 @@ class _LocationDisabledBox extends StatelessWidget {
     return Container(
       height: 180,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(ThixPolicy.s20),
+      padding: const EdgeInsets.all(ThixDS.s20),
       decoration: BoxDecoration(
-        color: ThixPolicy.warning.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-        border: Border.all(color: ThixPolicy.warning.withOpacity(0.25)),
+        color: ThixDS.warningSoft,
+        borderRadius: BorderRadius.circular(ThixDS.rMd),
+        border: Border.all(color: ThixDS.warning.withOpacity(0.3)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: ThixPolicy.warning.withOpacity(0.15),
+            decoration: const BoxDecoration(
+              color: ThixDS.surface,
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.location_off_rounded,
-                color: ThixPolicy.warning, size: 28),
+                color: ThixDS.warning, size: 28),
           ),
           const SizedBox(height: 12),
           Text(
             l10n.t('nearby_location_required'),
             textAlign: TextAlign.center,
-            style: ThixPolicy.bodyStyle.copyWith(
-              color: Colors.white,
-              fontWeight: ThixPolicy.bold,
-            ),
+            style:
+                ThixDS.body.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
           Text(
             l10n.t('nearby_location_subtitle'),
             textAlign: TextAlign.center,
-            style: ThixPolicy.bodySmallStyle.copyWith(
-              color: Colors.white54,
-            ),
+            style:
+                ThixDS.bodySmall.copyWith(color: ThixDS.inkMuted),
           ),
         ],
       ),
