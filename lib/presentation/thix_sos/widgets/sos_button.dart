@@ -1,12 +1,17 @@
-/// THIX SOS — Bouton SOS long-press 2 secondes + RATE LIMIT 30 min
-/// ✅ Rate limit backend + frontend (double couche)
-/// ✅ UI bloquée avec countdown visible
-/// ✅ Throttling + mounted + lifecycle + validation
+/// ============================================================================
+/// THIX SOS — BOUTON SOS (charte institutionnelle claire)
+/// Long-press 2 secondes + RATE LIMIT 30 min (double couche backend + frontend)
+/// ----------------------------------------------------------------------------
+/// ✅ Rate limit backend + frontend, countdown visible, UI bloquée
+/// ✅ Throttling + mounted + lifecycle + validation (inchangés)
+/// ✅ DESIGN : Rouge Marianne plein sur fond clair, ombre douce,
+///    cooldown en callout orange (warningSoft), anneaux lisibles sur blanc
+/// ✅ FIX : pulse relancé correctement après annulation d'appui
+/// ============================================================================
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'dart:async';
-import 'package:thix_id/core/theme/thix_design_policy.dart';
+import 'package:thix_id/core/theme/thix_ds.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/services/sos_rate_limit_service.dart';
 
@@ -95,7 +100,7 @@ class _SosButtonState extends State<SosButton>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _isAppActive = state == AppLifecycleState.resumed;
     _updatePulseAnimation();
-    // Recheck cooldown au retour (pour attraper l'expiration pendant background)
+    // Recheck cooldown au retour (expiration pendant le background)
     if (_isAppActive) _checkInitialCooldown();
   }
 
@@ -108,20 +113,21 @@ class _SosButtonState extends State<SosButton>
     }
   }
 
-  // ── Rate limit : vérification initiale + timer countdown ──
+  // ── Rate limit : vérification initiale (délègue au timer unifié) ──
   Future<void> _checkInitialCooldown() async {
     final remaining = await _rateLimit.remainingCooldown();
     if (!mounted) return;
 
     if (remaining == Duration.zero) {
       if (_rateLimited) {
+        _cooldownTimer?.cancel();
+        _cooldownTimer = null;
         setState(() {
           _rateLimited = false;
           _cooldownLabel = '';
           _retryAt = null;
         });
-        _cooldownTimer?.cancel();
-        _cooldownTimer = null;
+        _updatePulseAnimation();
       }
       return;
     }
@@ -131,28 +137,7 @@ class _SosButtonState extends State<SosButton>
       _retryAt = DateTime.now().add(remaining);
       _cooldownLabel = _formatDuration(remaining);
     });
-
-    // Tick toutes les secondes pour le countdown
-    _cooldownTimer?.cancel();
-    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      final now = DateTime.now();
-      if (_retryAt == null || now.isAfter(_retryAt!)) {
-        _cooldownTimer?.cancel();
-        _cooldownTimer = null;
-        setState(() {
-          _rateLimited = false;
-          _cooldownLabel = '';
-          _retryAt = null;
-        });
-        HapticFeedback.mediumImpact();
-        debugPrint('[SosButton] ✓ Cooldown expired');
-      } else {
-        setState(() {
-          _cooldownLabel = _formatDuration(_retryAt!.difference(now));
-        });
-      }
-    });
+    _startCooldownTimer();
   }
 
   String _formatDuration(Duration d) {
@@ -184,19 +169,21 @@ class _SosButtonState extends State<SosButton>
             content: Row(
               children: [
                 const Icon(Icons.timer_rounded, color: Colors.white, size: 18),
-                const SizedBox(width: 8),
+                const SizedBox(width: ThixDS.s8),
                 Expanded(
                   child: Text(
                     'SOS bloqué. Réessayez dans $_cooldownLabel',
-                    style: const TextStyle(
+                    style: ThixDS.body.copyWith(
                         color: Colors.white, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
             ),
-            backgroundColor: ThixPolicy.warning,
+            backgroundColor: ThixDS.warning,
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 2),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(ThixDS.rSm)),
           ),
         );
       }
@@ -213,20 +200,22 @@ class _SosButtonState extends State<SosButton>
     _holdController.forward(from: 0);
   }
 
+  // ✅ FIX : _holding passe à false AVANT _updatePulseAnimation,
+  // sinon le pulse ne repartait jamais après un appui annulé.
   void _onPointerUp(PointerUpEvent _) {
     if (!_holding) return;
+    setState(() => _holding = false);
     if (!_triggered) {
       _holdController.reverse();
       _updatePulseAnimation();
     }
-    setState(() => _holding = false);
   }
 
   void _onPointerCancel(PointerCancelEvent _) {
     if (!_holding) return;
+    setState(() => _holding = false);
     _holdController.reverse();
     _updatePulseAnimation();
-    setState(() => _holding = false);
   }
 
   Future<void> _onHoldComplete() async {
@@ -246,7 +235,7 @@ class _SosButtonState extends State<SosButton>
     if (!mounted) return;
 
     if (!rateCheck.allowed) {
-      // Backend refuse → on met à jour l'UI avec l'heure serveur
+      // Backend refuse → mise à jour UI avec l'heure serveur
       _holdController.reset();
       setState(() {
         _rateLimited = true;
@@ -260,19 +249,21 @@ class _SosButtonState extends State<SosButton>
           content: Row(
             children: [
               const Icon(Icons.shield_rounded, color: Colors.white, size: 18),
-              const SizedBox(width: 8),
+              const SizedBox(width: ThixDS.s8),
               Expanded(
                 child: Text(
                   'Un SOS a été lancé récemment. Prochain possible dans ${rateCheck.formattedRemaining()}',
-                  style: const TextStyle(
+                  style: ThixDS.body.copyWith(
                       color: Colors.white, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
           ),
-          backgroundColor: ThixPolicy.warning,
+          backgroundColor: ThixDS.warning,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 3),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(ThixDS.rSm)),
         ),
       );
       _updatePulseAnimation();
@@ -290,11 +281,11 @@ class _SosButtonState extends State<SosButton>
     try {
       await widget.onTriggered().timeout(_kCallbackTimeout);
 
-      // 4) ✅ SUCCESS : on enregistre côté cache local + backend
+      // 4) ✅ SUCCESS : cache local + backend
       await _rateLimit.recordLocalTrigger();
       await _rateLimit.recordBackendTrigger();
 
-      // 5) On active le cooldown UI
+      // 5) Cooldown UI
       if (mounted) {
         setState(() {
           _rateLimited = true;
@@ -308,9 +299,12 @@ class _SosButtonState extends State<SosButton>
         final l10n = AppLocalizations.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(l10n.t('sos_trigger_timeout')),
-            backgroundColor: ThixPolicy.danger,
+            content: Text(l10n.t('sos_trigger_timeout'),
+                style: ThixDS.body.copyWith(color: Colors.white)),
+            backgroundColor: ThixDS.danger,
             behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(ThixDS.rSm)),
           ),
         );
       }
@@ -327,6 +321,7 @@ class _SosButtonState extends State<SosButton>
     }
   }
 
+  // ── Timer de countdown unifié (tick 1s) ──
   void _startCooldownTimer() {
     _cooldownTimer?.cancel();
     _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -342,6 +337,7 @@ class _SosButtonState extends State<SosButton>
         });
         HapticFeedback.mediumImpact();
         _updatePulseAnimation();
+        debugPrint('[SosButton] ✓ Cooldown expired');
       } else {
         setState(() {
           _cooldownLabel = _formatDuration(_retryAt!.difference(now));
@@ -356,6 +352,11 @@ class _SosButtonState extends State<SosButton>
     final l10n = AppLocalizations.of(context);
     final size = _ButtonValidators.clampSize(widget.size);
     final blocked = _rateLimited || !widget.enabled || widget.isLoading;
+
+    // ── États visuels (charte claire) ──
+    // Rouge = actif / en transmission · Orange doux = cooldown · Gris = désactivé
+    final bool redBody =
+        !_rateLimited && (widget.enabled || widget.isLoading || _triggered);
 
     return Semantics(
       button: true,
@@ -388,8 +389,11 @@ class _SosButtonState extends State<SosButton>
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
-                        // Anneaux décoratifs (désactivés en cooldown)
-                        if (!_holding && !widget.isLoading && !_rateLimited) ...[
+                        // ── Anneaux décoratifs (pulse sobre sur fond clair) ──
+                        if (!_holding &&
+                            !widget.isLoading &&
+                            !_rateLimited &&
+                            widget.enabled) ...[
                           ExcludeSemantics(
                             child: Container(
                               width: size + 36,
@@ -397,9 +401,8 @@ class _SosButtonState extends State<SosButton>
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: ThixPolicy.danger.withValues(
-                                    alpha: 0.12 + _pulseController.value * 0.1,
-                                  ),
+                                  color: ThixDS.danger.withOpacity(
+                                      0.10 + _pulseController.value * 0.10),
                                   width: 2,
                                 ),
                               ),
@@ -412,9 +415,8 @@ class _SosButtonState extends State<SosButton>
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: ThixPolicy.danger.withValues(
-                                    alpha: 0.2 + _pulseController.value * 0.12,
-                                  ),
+                                  color: ThixDS.danger.withOpacity(
+                                      0.16 + _pulseController.value * 0.12),
                                   width: 2,
                                 ),
                               ),
@@ -422,7 +424,7 @@ class _SosButtonState extends State<SosButton>
                           ),
                         ],
 
-                        // Progress hold
+                        // ── Progression du hold (anneau rouge plein) ──
                         if (_holding || hold > 0)
                           ExcludeSemantics(
                             child: SizedBox(
@@ -430,16 +432,15 @@ class _SosButtonState extends State<SosButton>
                               height: size + 12,
                               child: CircularProgressIndicator(
                                 value: hold,
-                                strokeWidth: 5,
-                                backgroundColor: Colors.white12,
-                                valueColor: AlwaysStoppedAnimation(
-                                  ThixPolicy.danger.withValues(alpha: 0.3),
-                                ),
+                                strokeWidth: 6,
+                                backgroundColor: ThixDS.dangerSoft,
+                                valueColor: const AlwaysStoppedAnimation(
+                                    ThixDS.danger),
                               ),
                             ),
                           ),
 
-                        // ✅ COOLDOWN RING : anneau orange + countdown
+                        // ── COOLDOWN : anneau orange + badge countdown ──
                         if (_rateLimited)
                           ExcludeSemantics(
                             child: SizedBox(
@@ -454,29 +455,35 @@ class _SosButtonState extends State<SosButton>
                                     child: CircularProgressIndicator(
                                       value: _retryAt == null
                                           ? 0
-                                          : 1 - (_retryAt!.difference(DateTime.now()).inSeconds /
-                                                  const Duration(minutes: 30).inSeconds)
-                                              .clamp(0.0, 1.0),
+                                          : 1 -
+                                              (_retryAt!
+                                                          .difference(
+                                                              DateTime.now())
+                                                          .inSeconds /
+                                                      const Duration(
+                                                              minutes: 30)
+                                                          .inSeconds)
+                                                  .clamp(0.0, 1.0),
                                       strokeWidth: 4,
-                                      backgroundColor: Colors.white12,
-                                      valueColor: const AlwaysStoppedAnimation(
-                                        ThixPolicy.warning,
-                                      ),
+                                      backgroundColor: ThixDS.border,
+                                      valueColor:
+                                          const AlwaysStoppedAnimation(
+                                              ThixDS.warning),
                                     ),
                                   ),
                                   Positioned(
                                     top: 4,
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 3),
+                                          horizontal: ThixDS.s8, vertical: 3),
                                       decoration: BoxDecoration(
-                                        color: ThixPolicy.warning,
-                                        borderRadius: BorderRadius.circular(10),
+                                        color: ThixDS.warning,
+                                        borderRadius: BorderRadius.circular(
+                                            ThixDS.rXs),
                                       ),
                                       child: Text(
                                         _cooldownLabel,
-                                        style: GoogleFonts.inter(
-                                          fontSize: 11,
+                                        style: ThixDS.micro.copyWith(
                                           fontWeight: FontWeight.w800,
                                           color: Colors.white,
                                         ),
@@ -488,39 +495,51 @@ class _SosButtonState extends State<SosButton>
                             ),
                           ),
 
-                        // Bouton central
+                        // ── Bouton central ──
                         Container(
                           width: size,
                           height: size,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: RadialGradient(
-                              colors: blocked
-                                  ? [
-                                      ThixPolicy.textMuted.withValues(alpha: 0.6),
-                                      ThixPolicy.border,
-                                    ]
-                                  : [ThixPolicy.danger, ThixPolicy.danger],
-                            ),
+                            color: _rateLimited
+                                ? ThixDS.warningSoft
+                                : (redBody ? null : ThixDS.surfaceMuted),
+                            gradient: redBody
+                                ? const RadialGradient(
+                                    colors: [
+                                      ThixDS.dangerStrong, // Rouge Marianne
+                                      ThixDS.danger,
+                                    ],
+                                  )
+                                : null,
+                            border: _rateLimited
+                                ? Border.all(color: ThixDS.warning, width: 2)
+                                : (!redBody
+                                    ? Border.all(
+                                        color: ThixDS.borderStrong, width: 1.5)
+                                    : null),
                             boxShadow: [
                               BoxShadow(
                                 color: _rateLimited
-                                    ? ThixPolicy.warning.withValues(alpha: 0.3)
-                                    : ThixPolicy.danger.withValues(
-                                        alpha: blocked ? 0.15 : 0.45,
-                                      ),
-                                blurRadius: 28,
-                                spreadRadius: 2,
+                                    ? ThixDS.warning.withOpacity(0.18)
+                                    : redBody
+                                        ? ThixDS.danger.withOpacity(0.30)
+                                        : const Color(0x14101828),
+                                blurRadius: _rateLimited ? 16 : 24,
+                                offset: const Offset(0, 8),
                               ),
                             ],
                           ),
                           child: widget.isLoading || _triggered
-                              ? const Center(
+                              ? Center(
                                   child: SizedBox(
                                     width: 36,
                                     height: 36,
                                     child: CircularProgressIndicator(
-                                      color: Colors.white,
+                                      // ✅ Spinner lisible quel que soit le fond
+                                      color: redBody
+                                          ? Colors.white
+                                          : ThixDS.inkMuted,
                                       strokeWidth: 3,
                                     ),
                                   ),
@@ -532,23 +551,25 @@ class _SosButtonState extends State<SosButton>
                                             MainAxisAlignment.center,
                                         children: [
                                           const Icon(Icons.timer_rounded,
-                                              color: Colors.white, size: 32),
-                                          const SizedBox(height: 4),
+                                              color: ThixDS.warning, size: 32),
+                                          const SizedBox(height: ThixDS.s4),
                                           Text(
                                             _cooldownLabel,
-                                            style: GoogleFonts.inter(
+                                            style: TextStyle(
                                               fontSize: size * 0.14,
                                               fontWeight: FontWeight.w900,
-                                              color: Colors.white,
+                                              color: ThixDS.warning,
+                                              height: 1,
                                             ),
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
                                             'COOLDOWN',
-                                            style: GoogleFonts.inter(
+                                            style: TextStyle(
                                               fontSize: size * 0.055,
                                               fontWeight: FontWeight.w700,
-                                              color: Colors.white70,
+                                              color: ThixDS.warning
+                                                  .withOpacity(0.75),
                                               letterSpacing: 1.5,
                                             ),
                                           ),
@@ -561,23 +582,32 @@ class _SosButtonState extends State<SosButton>
                                       children: [
                                         Text(
                                           l10n.t('sos_button_text'),
-                                          style: GoogleFonts.inter(
+                                          style: TextStyle(
                                             fontSize: size * 0.22,
                                             fontWeight: FontWeight.w900,
-                                            color: Colors.white,
+                                            color: redBody
+                                                ? Colors.white
+                                                : ThixDS.inkMuted,
                                             letterSpacing: 2,
                                             height: 1,
                                           ),
                                         ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          l10n.t('sos_button_instruction'),
-                                          textAlign: TextAlign.center,
-                                          style: GoogleFonts.inter(
-                                            fontSize: size * 0.055,
-                                            fontWeight: FontWeight.w600,
-                                            color: Colors.white70,
-                                            height: 1.25,
+                                        const SizedBox(height: ThixDS.s6),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: ThixDS.s16),
+                                          child: Text(
+                                            l10n.t('sos_button_instruction'),
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: size * 0.055,
+                                              fontWeight: FontWeight.w600,
+                                              color: redBody
+                                                  ? Colors.white
+                                                      .withOpacity(0.85)
+                                                  : ThixDS.inkMuted,
+                                              height: 1.25,
+                                            ),
                                           ),
                                         ),
                                       ],
