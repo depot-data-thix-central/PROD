@@ -1,179 +1,142 @@
-// ═══════════════════════════════════════════════════════════════════════════
-// 📁 lib/presentation/afcon/pages/tourism/tourism_models.dart
-// 🧭 Modèles Tourisme CAN 2027
-// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-enum TKind { site, circuit, guide, activity, agency, video }
+import 'tourism_models.dart';
 
-extension TKindX on TKind {
-  String get table => switch (this) {
-        TKind.site => 'tourism_sites',
-        TKind.circuit => 'tourism_circuits',
-        TKind.guide => 'tourism_guides',
-        TKind.activity => 'tourism_activities',
-        TKind.agency => 'tourism_agencies',
-        TKind.video => 'tourism_videos',
-      };
+SupabaseClient get _sb => Supabase.instance.client;
+String? get tUid => _sb.auth.currentUser?.id;
 
-  String get nameCol => (this == TKind.site || this == TKind.guide || this == TKind.agency) ? 'name' : 'title';
+// ✅ Renommé : TRow au lieu de Row
+typedef TRow = Map<String, dynamic>;
 
-  String get imageCol => switch (this) {
-        TKind.guide => 'photo_url',
-        TKind.agency => 'logo_url',
-        TKind.video => 'thumbnail',
-        _ => 'image_url',
-      };
+final tourismFilterProvider = StateProvider<TFilter>((_) => const TFilter());
+
+Future<List<TRow>> _fetchApproved(TKind k) async {
+  final r = await _sb.from(k.table).select().eq('status', 'approved').order('created_at', ascending: false).limit(150);
+  return List<TRow>.from(r);
 }
 
-// ─── Parsing défensif ───
-String tS(Map m, String k, [String d = '']) => (m[k] ?? d).toString();
+// ─── Catalogue public ───
+final tourismCatalogProvider = FutureProvider<TCatalog>((ref) async {
+  final res = await Future.wait(TKind.values.map((k) => _fetchApproved(k).catchError((_) => <TRow>[])));
+  List<TItem> mk(TKind k) => res[k.index].map((m) => TItem.fromMap(k, m)).toList();
+  return TCatalog(
+    sites: mk(TKind.site),
+    circuits: mk(TKind.circuit),
+    guides: mk(TKind.guide),
+    activities: mk(TKind.activity),
+    agencies: mk(TKind.agency),
+    videos: mk(TKind.video),
+  );
+});
 
-double tD(Map m, String k, [double d = 0]) {
-  final v = m[k];
-  if (v is num) return v.toDouble();
-  return double.tryParse('$v') ?? d;
-}
+// ─── Hero ───
+final tourismHeroProvider = FutureProvider<List<THero>>((ref) async {
+  final r = await _sb.from('tourism_hero').select().order('sort').order('created_at');
+  return List<TRow>.from(r).map(THero.fromMap).toList();
+});
 
-int tI(Map m, String k, [int d = 0]) {
-  final v = m[k];
-  if (v is num) return v.toInt();
-  return int.tryParse('$v') ?? d;
-}
+Future<void> tourismHeroAdd(String url) async => _sb.from('tourism_hero').insert({'url': url});
+Future<void> tourismHeroDelete(String id) async => _sb.from('tourism_hero').delete().eq('id', id);
 
-bool tB(Map m, String k) => m[k] == true;
+// ─── Détail d'une ligne ───
+final tourismRowProvider = FutureProvider.family<TRow, (TKind, String)>((ref, a) async {
+  return TRow.from(await _sb.from(a.$1.table).select().eq('id', a.$2).single());
+});
 
-List<String> tList(Map m, String k) {
-  final v = m[k];
-  if (v is List) return v.map((e) => '$e').where((e) => e.trim().isNotEmpty).toList();
-  return const [];
-}
+// ─── Mes offres ───
+final tourismMineProvider = FutureProvider.family<List<TRow>, TKind>((ref, k) async {
+  final u = tUid;
+  if (u == null) return [];
+  final r = await _sb.from(k.table).select().eq('owner_id', u).order('created_at', ascending: false);
+  return List<TRow>.from(r);
+});
 
-String? youtubeThumb(String url) {
-  final r = RegExp(r'(?:v=|youtu\.be/|embed/|shorts/)([A-Za-z0-9_-]{11})').firstMatch(url);
-  return r == null ? null : 'https://img.youtube.com/vi/${r.group(1)}/hqdefault.jpg';
-}
+// ─── Modération admin (kind, status) ───
+final tourismByStatusProvider = FutureProvider.family<List<TRow>, (TKind, String)>((ref, a) async {
+  final r = await _sb.from(a.$1.table).select().eq('status', a.$2).order('created_at', ascending: false).limit(100);
+  return List<TRow>.from(r);
+});
 
-// ─── Élément générique affiché dans les cartes ───
-class TItem {
-  final TKind kind;
-  final String id, title, subtitle, image, city, ownerId;
-  final List<String> cities;
-  final double price, rating, durH;
-  final int discount, reviews, days;
-  final bool wonder, spotlight, popular, verified;
-  final String? video;
-  final Map<String, dynamic> raw;
-
-  const TItem({
-    required this.kind,
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.image,
-    required this.city,
-    required this.ownerId,
-    required this.cities,
-    required this.price,
-    required this.rating,
-    required this.durH,
-    required this.discount,
-    required this.reviews,
-    required this.days,
-    required this.wonder,
-    required this.spotlight,
-    required this.popular,
-    required this.verified,
-    required this.video,
-    required this.raw,
-  });
-
-  double? get oldPrice => discount > 0 && discount < 100 && price > 0 ? price * 100 / (100 - discount) : null;
-
-  factory TItem.fromMap(TKind k, Map<String, dynamic> m) {
-    final cities = switch (k) {
-      TKind.circuit || TKind.guide => tList(m, 'cities'),
-      _ => [tS(m, 'city')].where((e) => e.isNotEmpty).toList(),
-    };
-    var image = tS(m, k.imageCol);
-    if (k == TKind.video && image.isEmpty) image = youtubeThumb(tS(m, 'url')) ?? '';
-
-    final subtitle = switch (k) {
-      TKind.site => [tS(m, 'city'), tS(m, 'country')].where((e) => e.isNotEmpty).join(', '),
-      TKind.circuit => cities.join(' · '),
-      TKind.guide => tList(m, 'languages').join(' · '),
-      _ => tS(m, 'city'),
-    };
-    final price = switch (k) {
-      TKind.guide => tD(m, 'price_per_day'),
-      TKind.agency || TKind.video => 0.0,
-      _ => tD(m, 'price_usd'),
-    };
-    final video = switch (k) {
-      TKind.video => tS(m, 'url'),
-      TKind.site || TKind.circuit => tS(m, 'video_url'),
-      _ => '',
-    };
-
-    return TItem(
-      kind: k,
-      id: tS(m, 'id'),
-      title: tS(m, k.nameCol),
-      subtitle: subtitle,
-      image: image,
-      city: cities.isEmpty ? '' : cities.first,
-      ownerId: tS(m, 'owner_id'),
-      cities: cities,
-      price: price,
-      rating: tD(m, 'rating'),
-      durH: tD(m, 'duration_h'),
-      discount: tI(m, 'discount'),
-      reviews: tI(m, 'reviews_count'),
-      days: tI(m, 'days'),
-      wonder: tB(m, 'is_wonder'),
-      spotlight: tB(m, 'is_spotlight'),
-      popular: tB(m, 'is_popular'),
-      verified: tB(m, 'verified'),
-      video: video.isEmpty ? null : video,
-      raw: m,
-    );
+// ─── CRUD ───
+Future<void> tourismSave(TKind k, String? id, TRow data, {required bool admin}) async {
+  final d = {...data};
+  d['status'] = admin ? (d['status'] ?? 'approved') : 'pending';
+  if (id == null) {
+    await _sb.from(k.table).insert(d);
+  } else {
+    await _sb.from(k.table).update(d).eq('id', id);
   }
 }
 
-// ─── Catalogue chargé une fois, sections dérivées côté client ───
-class TCatalog {
-  final List<TItem> sites, circuits, guides, activities, agencies, videos;
-  const TCatalog({
-    required this.sites,
-    required this.circuits,
-    required this.guides,
-    required this.activities,
-    required this.agencies,
-    required this.videos,
+Future<void> tourismDelete(TKind k, String id) async => _sb.from(k.table).delete().eq('id', id);
+Future<void> tourismSetField(TKind k, String id, String field, dynamic value) async =>
+    _sb.from(k.table).update({field: value}).eq('id', id);
+
+void tourismRefresh(WidgetRef ref) {
+  ref.invalidate(tourismCatalogProvider);
+  ref.invalidate(tourismMineProvider);
+  ref.invalidate(tourismByStatusProvider);
+  ref.invalidate(tourismRowProvider);
+}
+
+// ─── Upload photo ───
+Future<String?> tourismPickUpload({String folder = 'misc'}) async {
+  final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1800, imageQuality: 82);
+  if (x == null) return null;
+  final bytes = await x.readAsBytes();
+  var ext = x.name.contains('.') ? x.name.split('.').last.toLowerCase() : 'jpg';
+  if (ext.length > 4) ext = 'jpg';
+  final mime = ext == 'jpg' ? 'jpeg' : ext;
+  final path = '$folder/${tUid ?? 'anon'}/${DateTime.now().millisecondsSinceEpoch}.$ext';
+  await _sb.storage.from('tourism').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/$mime', upsert: true));
+  return _sb.storage.from('tourism').getPublicUrl(path);
+}
+
+// ─── Réservations ───
+Future<void> tourismBook({
+  required TKind kind,
+  required TRow row,
+  TRow? guide,
+  required DateTime date,
+  required int qty,
+  required double total,
+  required String name,
+  required String phone,
+  String notes = '',
+}) async {
+  final provider = (guide ?? row)['owner_id'];
+  await _sb.from('tourism_bookings').insert({
+    'provider_id': provider,
+    'kind': kind.name,
+    'ref_id': row['id'],
+    'title': row[kind.nameCol],
+    'guide_id': guide?['id'],
+    'guide_name': guide?['name'],
+    'visit_date': date.toIso8601String().substring(0, 10),
+    'people': qty,
+    'total': total,
+    'currency': 'USD',
+    'contact_name': name,
+    'contact_phone': phone,
+    'notes': notes,
   });
-
-  List<TItem> get wonders => sites.where((e) => e.wonder).toList();
-  List<TItem> get spotlight => [...sites, ...circuits, ...activities, ...guides].where((e) => e.spotlight).toList();
-  List<TItem> get popular => [...sites, ...circuits, ...activities].where((e) => e.popular).toList();
-  List<TItem> get promo => [...sites, ...circuits, ...activities].where((e) => e.discount > 0).toList();
 }
 
-class TFilter {
-  final String query;
-  final String? city;
-  final TKind? kind;
-  const TFilter({this.query = '', this.city, this.kind});
+final tourismMyBookingsProvider = FutureProvider<List<TRow>>((ref) async {
+  final u = tUid;
+  if (u == null) return [];
+  final r = await _sb.from('tourism_bookings').select().eq('user_id', u).order('created_at', ascending: false);
+  return List<TRow>.from(r);
+});
 
-  bool get isActive => query.isNotEmpty || city != null;
+final tourismIncomingProvider = FutureProvider<List<TRow>>((ref) async {
+  final u = tUid;
+  if (u == null) return [];
+  final r = await _sb.from('tourism_bookings').select().eq('provider_id', u).order('created_at', ascending: false);
+  return List<TRow>.from(r);
+});
 
-  TFilter copyWith({String? query, String? city, TKind? kind, bool clearCity = false, bool clearKind = false}) => TFilter(
-        query: query ?? this.query,
-        city: clearCity ? null : (city ?? this.city),
-        kind: clearKind ? null : (kind ?? this.kind),
-      );
-}
-
-class THero {
-  final String id, url;
-  const THero(this.id, this.url);
-  factory THero.fromMap(Map<String, dynamic> m) => THero(tS(m, 'id'), tS(m, 'url'));
-}
+Future<void> tourismBookingStatus(String id, String status) async =>
+    _sb.from('tourism_bookings').update({'status': status}).eq('id', id);
