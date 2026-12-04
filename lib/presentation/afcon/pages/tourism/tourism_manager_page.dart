@@ -26,7 +26,7 @@ class TField {
   final String key, labelKey;
   final TF type;
   final List<String> options;
-  final bool required, adminOnly, raw; // raw = options non traduites (villes, langues…)
+  final bool required, adminOnly, raw;
   const TField(this.key, this.labelKey, this.type, {this.options = const [], this.required = false, this.adminOnly = false, this.raw = false});
 }
 
@@ -141,7 +141,7 @@ InputDecoration _dec(String label) => InputDecoration(
 
 class _EditorSheet extends ConsumerStatefulWidget {
   final TKind kind;
-  final Row? row;
+  final TRow? row; // ✅ Modifié ici
   final bool admin;
   const _EditorSheet({required this.kind, required this.row, required this.admin});
   @override
@@ -399,7 +399,8 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
   }
 }
 
-Future<void> _openEditor(BuildContext context, TKind k, Row? row, bool admin) => showModalBottomSheet(
+// ✅ Modifié ici
+Future<void> _openEditor(BuildContext context, TKind k, TRow? row, bool admin) => showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -512,7 +513,7 @@ class _StatusChip extends StatelessWidget {
 
 class _RowCard extends ConsumerWidget {
   final TKind kind;
-  final Row row;
+  final TRow row; // ✅ Modifié ici
   final bool admin;
   final Widget? extra;
   const _RowCard({required this.kind, required this.row, required this.admin, this.extra});
@@ -592,7 +593,7 @@ class _AdminTabState extends ConsumerState<_AdminTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 40),
       children: [
-        HPress(
+        HPress( // ✅ Assure-toi que HPress est bien dans hotel_ui.dart
           onTap: () => TourismHeroSheet.show(context),
           child: HGlass(
             radius: 18,
@@ -665,7 +666,8 @@ class _AdminTabState extends ConsumerState<_AdminTab> {
     );
   }
 
-  Future<void> _set(Row r, String status) async {
+  // ✅ Modifié ici
+  Future<void> _set(TRow r, String status) async {
     try {
       await tourismSetField(_kind, tS(r, 'id'), 'status', status);
       tourismRefresh(ref);
@@ -674,7 +676,8 @@ class _AdminTabState extends ConsumerState<_AdminTab> {
     }
   }
 
-  Widget _flags(Row r, TL l) {
+  // ✅ Modifié ici
+  Widget _flags(TRow r, TL l) {
     final flags = <(String, String)>[
       ('is_spotlight', 'f_spot'),
       ('is_popular', 'f_popular'),
