@@ -1,13 +1,13 @@
 /// ============================================================================
-/// THIX SOS — HOMEPAGE « CAN 2027 » (Glass Premium)
+/// THIX SOS — HOMEPAGE (Rouge · Blanc · Glass flou)
 /// ----------------------------------------------------------------------------
-///  • Fond blanc + halos aux couleurs des 3 pays hôtes (Kenya, Tanzanie, Ouganda)
-///  • Verre dépoli réel (BackdropFilter) : AppBar, héros, cartes, tuiles
-///  • Rouge strictement réservé à l'urgence
-///  • Anneaux pulsés autour du bouton SOS, rail « Dispositifs CAN 2027 »
+///  • Fond blanc + halos rouges très doux
+///  • Glass flou réel (BackdropFilter) : AppBar, héros, cartes, tuiles
+///  • Rouge = identité + urgence, encre sombre pour la hiérarchie
+///  • Anneaux pulsés autour du bouton SOS, rail « Dispositifs avancés »
 ///  • Contrastes AA, Semantics, InkWell + haptique
 /// ✅ Logique métier inchangée (listeners, providers, navigation)
-/// ✅ GlassBox : API conservée pour compatibilité (blur maintenant actif)
+/// ✅ GlassBox : API conservée pour compatibilité (blur actif)
 /// ============================================================================
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -29,29 +29,31 @@ import 'widgets/sos_button.dart';
 import 'widgets/nearby_alerts_card.dart';
 
 // ============================================================================
-// DESIGN TOKENS LOCAUX (charte CAN 2027 — blanc, verre, 3 pays hôtes)
+// DESIGN TOKENS LOCAUX (rouge · blanc · glass)
 // ============================================================================
 class _Af {
   _Af._();
 
   // Surfaces
-  static const Color bg = Color(0xFFF4F8FC);
+  static const Color bg = Color(0xFFFAF7F7);
   static const Color white = Color(0xFFFFFFFF);
 
   // Encres
-  static const Color ink = Color(0xFF0B1B33);
-  static const Color inkSoft = Color(0xFF3B4A63);
-  static const Color inkMuted = Color(0xFF66768D);
-  static const Color line = Color(0x1A0B1B33);
+  static const Color ink = Color(0xFF14131A);
+  static const Color inkSoft = Color(0xFF45434F);
+  static const Color inkMuted = Color(0xFF6E6B78);
+  static const Color slate = Color(0xFF1F2A44);
+  static const Color line = Color(0x1A14131A);
 
-  // Couleurs fonctionnelles
-  static const Color primary = Color(0xFF0A5BD8);
-  static const Color sky = Color(0xFF2BA3E8);
-  static const Color green = Color(0xFF0E9F5A);
-  static const Color gold = Color(0xFFF5A800);
-  static const Color violet = Color(0xFF6D4AFF);
+  // Rouge (identité + urgence)
+  static const Color primary = Color(0xFFE1000F);
   static const Color danger = Color(0xFFE1000F);
   static const Color dangerDeep = Color(0xFFB3000C);
+  static const Color rose = Color(0xFFFF6B77);
+
+  // États
+  static const Color green = Color(0xFF0E9F5A);
+  static const Color gold = Color(0xFFF5A800);
 
   // Espacements (grille 8pt)
   static const double s4 = 4, s6 = 6, s8 = 8, s10 = 10, s12 = 12;
@@ -81,12 +83,12 @@ class _Af {
 
   static List<BoxShadow> get shadow => [
         BoxShadow(
-          color: const Color(0xFF0B1B33).withValues(alpha: 0.07),
+          color: const Color(0xFF14131A).withValues(alpha: 0.07),
           blurRadius: 24,
           offset: const Offset(0, 10),
         ),
         BoxShadow(
-          color: const Color(0xFF0B1B33).withValues(alpha: 0.04),
+          color: const Color(0xFF14131A).withValues(alpha: 0.04),
           blurRadius: 4,
           offset: const Offset(0, 1),
         ),
@@ -107,12 +109,12 @@ class _ImageValidator {
 }
 
 // ============================================================================
-// FOND CAN 2027 — halos des trois pays hôtes (dégradés radiaux, sans coût GPU)
+// FOND — blanc + halos rouges doux (dégradés radiaux, sans coût GPU)
 // ============================================================================
-class _AfconBackdrop extends StatelessWidget {
-  const _AfconBackdrop();
+class _SosBackdrop extends StatelessWidget {
+  const _SosBackdrop();
 
-  Widget _halo(Color c, double size, {double a = 0.30}) {
+  Widget _halo(Color c, double size, {double a = 0.18}) {
     return Container(
       width: size,
       height: size,
@@ -136,15 +138,15 @@ class _AfconBackdrop extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xFFFFFFFF), Color(0xFFF1F6FB)],
+                  colors: [Color(0xFFFFFFFF), Color(0xFFFAF3F3)],
                 ),
               ),
             ),
-            Positioned(top: -90, left: -80, child: _halo(_Af.green, 340)),
-            Positioned(top: 60, right: -110, child: _halo(_Af.gold, 320, a: 0.28)),
-            Positioned(top: 380, left: -120, child: _halo(_Af.sky, 340, a: 0.26)),
-            Positioned(top: 640, right: -100, child: _halo(_Af.danger, 300, a: 0.10)),
-            Positioned(bottom: -120, left: -60, child: _halo(_Af.green, 340, a: 0.22)),
+            Positioned(top: -100, left: -90, child: _halo(_Af.danger, 340, a: 0.16)),
+            Positioned(top: 90, right: -120, child: _halo(_Af.rose, 320, a: 0.20)),
+            Positioned(top: 420, left: -130, child: _halo(_Af.rose, 340, a: 0.16)),
+            Positioned(top: 700, right: -110, child: _halo(_Af.danger, 300, a: 0.10)),
+            Positioned(bottom: -130, left: -70, child: _halo(_Af.danger, 340, a: 0.12)),
           ],
         ),
       ),
@@ -153,7 +155,7 @@ class _AfconBackdrop extends StatelessWidget {
 }
 
 // ============================================================================
-// CARTE VERRE DÉPOLI (ex-GlassBox — API conservée, `blur` actif)
+// CARTE GLASS FLOU (GlassBox — API conservée, `blur` actif)
 // ============================================================================
 class GlassBox extends StatelessWidget {
   final Widget child;
@@ -264,7 +266,7 @@ class _PressableCard extends StatelessWidget {
 }
 
 // ============================================================================
-// PUCE ICÔNE EN VERRE
+// PUCE ICÔNE GLASS
 // ============================================================================
 class _IconChip extends StatelessWidget {
   final IconData icon;
@@ -290,8 +292,8 @@ class _IconChip extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            color.withValues(alpha: 0.20),
-            color.withValues(alpha: 0.08),
+            color.withValues(alpha: 0.18),
+            color.withValues(alpha: 0.07),
           ],
         ),
         border: Border.all(color: color.withValues(alpha: 0.22), width: 1),
@@ -377,7 +379,7 @@ class _SectionHeader extends StatelessWidget {
                       horizontal: _Af.s12, vertical: _Af.s8),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.7),
-                    border: Border.all(color: _Af.primary.withValues(alpha: 0.25)),
+                    border: Border.all(color: _Af.primary.withValues(alpha: 0.28)),
                     borderRadius: BorderRadius.circular(_Af.rSm),
                   ),
                   child: Row(
@@ -464,7 +466,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
       backgroundColor: _Af.bg,
       body: Stack(
         children: [
-          const Positioned.fill(child: _AfconBackdrop()),
+          const Positioned.fill(child: _SosBackdrop()),
           SafeArea(
             child: Column(
               children: [
@@ -486,10 +488,6 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // ─── 0. BANDEAU MODE ÉVÉNEMENT CAN 2027 ───
-                          const _AfconEventBanner(),
-                          const SizedBox(height: _Af.s16),
-
                           // ─── 1. BLOC URGENCE (héros) ───
                           _SosHeroCard(
                             enabled: !_isProcessing && !isTriggering,
@@ -548,7 +546,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                           _SectionHeader(
                             title: l10n.t('sos_quick_actions'),
                             icon: Icons.bolt_rounded,
-                            color: _Af.gold,
+                            color: _Af.slate,
                           ),
                           const SizedBox(height: _Af.s12),
                           IntrinsicHeight(
@@ -559,7 +557,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                                   child: _QuickActionTile(
                                     icon: Icons.location_on_rounded,
                                     label: l10n.t('sos_share_location'),
-                                    color: _Af.green,
+                                    color: _Af.primary,
                                     onTap: () => _soon(
                                         context, l10n.t('sos_share_location')),
                                   ),
@@ -569,7 +567,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                                   child: _QuickActionTile(
                                     icon: Icons.timer_rounded,
                                     label: l10n.t('sos_safe_check'),
-                                    color: _Af.violet,
+                                    color: _Af.slate,
                                     onTap: () =>
                                         _soon(context, l10n.t('sos_safe_check')),
                                   ),
@@ -586,7 +584,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                                   child: _QuickActionTile(
                                     icon: Icons.route_rounded,
                                     label: l10n.t('sos_my_routes'),
-                                    color: _Af.gold,
+                                    color: _Af.slate,
                                     onTap: () =>
                                         _soon(context, l10n.t('sos_my_routes')),
                                   ),
@@ -606,14 +604,14 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                           ),
                           const SizedBox(height: _Af.s32),
 
-                          // ─── 5. DISPOSITIFS CAN 2027 (rail horizontal) ───
+                          // ─── 5. DISPOSITIFS AVANCÉS (rail horizontal) ───
                           const _SectionHeader(
-                            title: 'Dispositifs CAN 2027',
-                            icon: Icons.stadium_rounded,
-                            color: _Af.green,
+                            title: 'Dispositifs avancés',
+                            icon: Icons.auto_awesome_rounded,
+                            color: _Af.primary,
                           ),
                           const SizedBox(height: _Af.s12),
-                          _AfconFeaturesRail(
+                          _AdvancedFeaturesRail(
                             onTap: (label) => _soon(context, label),
                           ),
                           const SizedBox(height: _Af.s32),
@@ -630,7 +628,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                                     icon: Icons.search_rounded,
                                     title: l10n.t('sos_thix_search'),
                                     subtitle: l10n.t('sos_search_subtitle'),
-                                    color: _Af.sky,
+                                    color: _Af.slate,
                                     onTap: () => _soon(
                                         context, l10n.t('sos_thix_search')),
                                   ),
@@ -641,7 +639,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                                     icon: Icons.folder_special_rounded,
                                     title: l10n.t('sos_my_incidents'),
                                     subtitle: l10n.t('sos_incidents_subtitle'),
-                                    color: _Af.green,
+                                    color: _Af.primary,
                                     onTap: () =>
                                         _navigateToMesIncidents(context),
                                   ),
@@ -666,7 +664,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
     );
   }
 
-  // ─── AppBar en verre dépoli ───
+  // ─── AppBar glass flou ───
   Widget _buildAppBar() {
     return RepaintBoundary(
       child: Semantics(
@@ -732,18 +730,11 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                           border: Border.all(color: _Af.line),
                           borderRadius: BorderRadius.circular(_Af.rSm),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _dot(_Af.danger),
-                            const SizedBox(width: 3),
-                            _dot(_Af.green),
-                            const SizedBox(width: 3),
-                            _dot(_Af.gold),
-                            const SizedBox(width: _Af.s8),
-                            Text('CAN 2027',
-                                style: _Af.micro.copyWith(color: _Af.inkSoft)),
-                          ],
+                        child: Text(
+                          'CONNECTER • PROTÉGER • AGIR',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _Af.micro.copyWith(color: _Af.inkSoft),
                         ),
                       ),
                     ),
@@ -756,12 +747,6 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
       ),
     );
   }
-
-  Widget _dot(Color c) => Container(
-        width: 7,
-        height: 7,
-        decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-      );
 
   // ─── Déclenchement SOS (logique inchangée) ───
   Future<void> _handleSosTrigger(BuildContext context, WidgetRef ref) async {
@@ -867,59 +852,6 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(_Af.rSm)),
-      ),
-    );
-  }
-}
-
-// ============================================================================
-// BANDEAU « MODE ÉVÉNEMENT CAN 2027 »
-// ============================================================================
-class _AfconEventBanner extends StatelessWidget {
-  const _AfconEventBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: 'Mode événement CAN 2027 actif. Kenya, Tanzanie, Ouganda.',
-      child: GlassBox(
-        padding: const EdgeInsets.all(_Af.s12),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(_Af.rSm),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [_Af.green, _Af.sky],
-                ),
-              ),
-              child: const Icon(Icons.stadium_rounded,
-                  color: Colors.white, size: 24),
-            ),
-            const SizedBox(width: _Af.s12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Mode événement CAN 2027', style: _Af.title),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Kenya • Tanzanie • Ouganda — protection renforcée des supporters',
-                    style: _Af.caption,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: _Af.s8),
-            const _StatusPill(label: 'ACTIF', color: _Af.green),
-          ],
-        ),
       ),
     );
   }
@@ -1088,15 +1020,15 @@ class _SosHeroCardState extends State<_SosHeroCard>
 }
 
 // ============================================================================
-// RAIL « DISPOSITIFS CAN 2027 » — 5 fonctionnalités avancées (aperçu)
+// RAIL « DISPOSITIFS AVANCÉS » — 5 fonctionnalités (aperçu)
 // ============================================================================
-class _AfconFeature {
+class _AdvancedFeature {
   final IconData icon;
   final Color color;
   final String title;
   final String subtitle;
 
-  const _AfconFeature({
+  const _AdvancedFeature({
     required this.icon,
     required this.color,
     required this.title,
@@ -1104,40 +1036,40 @@ class _AfconFeature {
   });
 }
 
-class _AfconFeaturesRail extends StatelessWidget {
+class _AdvancedFeaturesRail extends StatelessWidget {
   final void Function(String label) onTap;
-  const _AfconFeaturesRail({required this.onTap});
+  const _AdvancedFeaturesRail({required this.onTap});
 
-  static const List<_AfconFeature> _features = [
-    _AfconFeature(
+  static const List<_AdvancedFeature> _features = [
+    _AdvancedFeature(
       icon: Icons.sensors_rounded,
-      color: _Af.green,
-      title: 'Zones stade',
-      subtitle: 'Alerte automatique à l’entrée d’un stade ou d’une fan zone.',
+      color: _Af.primary,
+      title: 'Zones sécurisées',
+      subtitle: 'Mode renforcé automatique à l’entrée d’un lieu à forte affluence.',
     ),
-    _AfconFeature(
+    _AdvancedFeature(
       icon: Icons.groups_rounded,
-      color: _Af.danger,
+      color: _Af.slate,
       title: 'Radar de foule',
       subtitle: 'Densité en temps réel et sorties les moins saturées.',
     ),
-    _AfconFeature(
+    _AdvancedFeature(
       icon: Icons.translate_rounded,
       color: _Af.primary,
       title: 'SOS multilingue',
-      subtitle: 'Message d’urgence traduit EN, FR, SW, PT, AR pour les secours.',
+      subtitle: 'Message d’urgence traduit automatiquement pour les secours locaux.',
     ),
-    _AfconFeature(
+    _AdvancedFeature(
       icon: Icons.directions_walk_rounded,
-      color: _Af.gold,
+      color: _Af.slate,
       title: 'Retour sécurisé',
-      subtitle: 'Trajet stade → hôtel partagé, alerte si déviation ou arrêt.',
+      subtitle: 'Trajet partagé en direct, alerte si déviation ou arrêt prolongé.',
     ),
-    _AfconFeature(
+    _AdvancedFeature(
       icon: Icons.qr_code_2_rounded,
-      color: _Af.violet,
+      color: _Af.primary,
       title: 'Carte vitale QR',
-      subtitle: 'Infos médicales et contacts, lisibles hors ligne par un secouriste.',
+      subtitle: 'Infos médicales et contacts lisibles hors ligne par un secouriste.',
     ),
   ];
 
@@ -1706,7 +1638,7 @@ class _CircleBadge extends StatelessWidget {
         ];
         break;
       case 2:
-        bg = _Af.primary.withValues(alpha: 0.12);
+        bg = _Af.primary.withValues(alpha: 0.10);
         fg = _Af.primary;
         border = Border.all(color: _Af.primary.withValues(alpha: 0.25));
         shadow = null;
@@ -1918,7 +1850,7 @@ class _InstitutionalFooter extends StatelessWidget {
         ),
         const SizedBox(height: _Af.s4),
         Text(
-          'CAN 2027 • KENYA • TANZANIE • OUGANDA',
+          'THIX HUB',
           style: _Af.micro.copyWith(
             color: _Af.inkMuted.withValues(alpha: 0.85),
             letterSpacing: 1.2,
