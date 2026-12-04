@@ -1,7 +1,12 @@
-/// THIX SOS — Chambre de crise (victime)
-/// ✅ Charte CAF claire · angles droits · logique inchangée
-/// Le live Agora reste une action manuelle et optionnelle (carte dédiée,
-/// message persistant en cas d'échec).
+/// ============================================================================
+/// THIX SOS — CHAMBRE DE CRISE (VICTIME) — Charte institutionnelle claire
+/// ----------------------------------------------------------------------------
+/// ✅ SÉCURISÉ : validation URL, permissions, timeouts, retry, i18n, semantics
+/// ✅ UX : live Agora = action manuelle optionnelle ; échec = message persistant
+///    orienté solution (Photo/Vidéo/Audio restent le système fiable)
+/// ✅ FIX P0 : _toggleCamera ne court-circuite plus _startCamera (_camBusy)
+/// ✅ DESIGN : header rouge plein (urgence), corps blanc, callouts DSFR
+/// ============================================================================
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -13,23 +18,114 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'package:thix_id/nav.dart';
 import 'package:thix_id/models/chat/chat_conversation.dart';
+import 'package:thix_id/core/theme/thix_ds.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
-import 'package:thix_id/presentation/chat/providers/chat_providers.dart' show chatServiceProvider;
+import 'package:thix_id/presentation/chat/providers/chat_providers.dart'
+    show chatServiceProvider;
 import '../services/sos_crisis_media_service.dart';
 import '../services/sos_remote_capture_service.dart';
 import '../services/sos_victim_capture_daemon.dart';
 import '../services/sos_evidence_service.dart';
 import '../models/sos_models.dart';
 import '../providers/sos_providers.dart';
-import '../sos_ui.dart';
 import 'sos_pin_page.dart';
 
+// ============================================================================
+// CONSTANTS
+// ============================================================================
+const Duration _kActionTimeout = Duration(seconds: 15);
 const Duration _kMediaTimeout = Duration(seconds: 30);
+const int _kMaxRetries = 1;
+const Duration _kRetryDelay = Duration(milliseconds: 600);
 const Duration _kQuickCooldown = Duration(seconds: 30);
 const int _kMaxEvents = 30;
 
+// ============================================================================
+// VALIDATORS
+// ============================================================================
+class _CrisisValidators {
+  _CrisisValidators._();
+
+  static bool isValidId(String? id) {
+    if (id == null || id.trim().isEmpty) return false;
+    return id.trim().length >= 8;
+  }
+
+  static bool isValidUrl(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    return (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
+  static String safeInitial(String? name, {String fallback = '?'}) {
+    if (name == null || name.trim().isEmpty) return fallback;
+    return name.trim()[0].toUpperCase();
+  }
+
+  static String sanitizeText(String? input, {int maxLength = 200}) {
+    if (input == null) return '';
+    var s = input
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '')
+        .trim();
+    return s.length > maxLength ? s.substring(0, maxLength) : s;
+  }
+
+  static String friendlyError(dynamic e, AppLocalizations l10n) {
+    final msg = e.toString().toLowerCase();
+    if (msg.contains('timeout')) return l10n.t('sos_error_timeout');
+    if (msg.contains('permission')) return l10n.t('sos_error_permission');
+    if (msg.contains('network') || msg.contains('socket')) {
+      return l10n.t('sos_error_network');
+    }
+    return l10n.t('sos_error_generic');
+  }
+}
+
+// ============================================================================
+// HELPERS
+// ============================================================================
+Future<T> _crisisRetry<T>(
+  Future<T> Function() fn, {
+  required String label,
+  Duration timeout = _kActionTimeout,
+  int maxRetries = _kMaxRetries,
+}) async {
+  int attempt = 0;
+  while (true) {
+    try {
+      return await fn().timeout(timeout);
+    } on TimeoutException {
+      attempt++;
+      if (attempt > maxRetries) {
+        debugPrint('[ChambreCrise] ❌ $label: timeout after $attempt');
+        rethrow;
+      }
+      debugPrint('[ChambreCrise] ⏱️ $label timeout — retry $attempt/$maxRetries');
+      await Future.delayed(_kRetryDelay);
+    } catch (e) {
+      attempt++;
+      if (attempt > maxRetries) {
+        debugPrint('[ChambreCrise] ❌ $label: $e');
+        rethrow;
+      }
+      await Future.delayed(_kRetryDelay);
+    }
+  }
+}
+
+// ============================================================================
+// PAGE
+// ============================================================================
 class ChambreCrisePage extends ConsumerStatefulWidget {
-  const ChambreCrisePage({super.key, required this.incidentId, this.conversationId});
+  const ChambreCrisePage({
+    super.key,
+    required this.incidentId,
+    this.conversationId,
+  });
+
   final String incidentId;
   final String? conversationId;
 
@@ -37,7 +133,8 @@ class ChambreCrisePage extends ConsumerStatefulWidget {
   ConsumerState<ChambreCrisePage> createState() => _ChambreCrisePageState();
 }
 
-class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with WidgetsBindingObserver {
+class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage>
+    with WidgetsBindingObserver {
   Timer? _uiTimer;
   Duration _elapsed = Duration.zero;
   String? _resolvedConversationId;
@@ -61,14 +158,15 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
     WidgetsBinding.instance.addObserver(this);
     _resolvedConversationId = widget.conversationId;
 
-    if (!SosU.isValidId(widget.incidentId)) {
+    if (!_CrisisValidators.isValidId(widget.incidentId)) {
       debugPrint('[ChambreCrise] ⚠️ incidentId invalide');
       return;
     }
 
     _uiTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      final incident = ref.read(sosIncidentProvider(widget.incidentId)).valueOrNull;
+      final incident =
+          ref.read(sosIncidentProvider(widget.incidentId)).valueOrNull;
       if (incident != null) {
         var d = DateTime.now().difference(incident.startedAt.toLocal());
         if (d.isNegative) d = Duration.zero;
@@ -78,17 +176,21 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ref.read(sosHeartbeatControllerProvider.notifier).start(widget.incidentId);
+      ref
+          .read(sosHeartbeatControllerProvider.notifier)
+          .start(widget.incidentId);
       _loadConversationId();
       _pollConversation();
-      // Le live Agora n'est PAS démarré automatiquement : action manuelle.
+      // Live Agora = action manuelle optionnelle (pas de démarrage auto).
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     debugPrint('[ChambreCrise] 🔄 lifecycle: ${state.name}');
-    if (state == AppLifecycleState.resumed && _camOn && mounted) _startCamera();
+    if (state == AppLifecycleState.resumed && _camOn && mounted) {
+      _startCamera();
+    }
   }
 
   @override
@@ -132,8 +234,9 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
         }
         return;
       }
-      await sosRetry(
-        () => SosCrisisMediaService.instance.startVictimBroadcast(widget.incidentId),
+      await _crisisRetry(
+        () => SosCrisisMediaService.instance
+            .startVictimBroadcast(widget.incidentId),
         label: 'startCamera',
         timeout: _kMediaTimeout,
       );
@@ -150,23 +253,31 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
     }
   }
 
+  // ✅ FIX P0 : ne plus positionner _camBusy avant d'appeler _startCamera,
+  // sinon _startCamera se court-circuitait → live jamais activable.
   Future<void> _toggleCamera() async {
     if (_camBusy) return;
     HapticFeedback.mediumImpact();
-    setState(() => _camBusy = true);
-    try {
-      if (_camOn) {
-        await sosRetry(() => SosCrisisMediaService.instance.leave(), label: 'stopCamera', timeout: _kMediaTimeout);
+
+    if (_camOn) {
+      setState(() => _camBusy = true);
+      try {
+        await _crisisRetry(
+          () => SosCrisisMediaService.instance.leave(),
+          label: 'stopCamera',
+          timeout: _kMediaTimeout,
+        );
         if (mounted) setState(() => _camOn = false);
-      } else {
-        await _startCamera();
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _camFailed = true);
+        _snack(_CrisisValidators.friendlyError(e, AppLocalizations.of(context)));
+      } finally {
+        if (mounted) setState(() => _camBusy = false);
       }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _camFailed = true);
-      _snack(SosU.friendlyError(e, AppLocalizations.of(context)));
-    } finally {
-      if (mounted) setState(() => _camBusy = false);
+    } else {
+      // _startCamera gère lui-même _camBusy et _camFailed
+      await _startCamera();
     }
   }
 
@@ -178,8 +289,10 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
   Future<void> _loadConversationId() async {
     try {
       if (_resolvedConversationId == null) {
-        final incident = await sosRetry(
-          () => ref.read(sosServiceProvider).getIncidentById(widget.incidentId),
+        final incident = await _crisisRetry(
+          () => ref
+              .read(sosServiceProvider)
+              .getIncidentById(widget.incidentId),
           label: 'getIncident',
         );
         _resolvedConversationId = incident?.chatConversationId;
@@ -195,7 +308,7 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
       onInfo: _snack,
       onError: (e) {
         if (!mounted) return;
-        _snack(SosU.friendlyError(e, AppLocalizations.of(context)));
+        _snack(_CrisisValidators.friendlyError(e, AppLocalizations.of(context)));
       },
     );
 
@@ -206,7 +319,49 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
     );
   }
 
-  void _snack(String m) => sosSnack(context, m, color: SC.green);
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(m, style: ThixDS.body.copyWith(color: Colors.white)),
+        backgroundColor: ThixDS.ink,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ThixDS.rSm)),
+      ),
+    );
+  }
+
+  Future<void> _launchClip10(SosIncident incident) async {
+    if (_clipBusy) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _clipBusy = true);
+    final l10n = AppLocalizations.of(context);
+    try {
+      final conv = incident.chatConversationId ?? _resolvedConversationId;
+      final e = await _crisisRetry(
+        () => SosRemoteCaptureService.instance.runVictimClip10(
+          incidentId: incident.id,
+          conversationId: conv,
+        ),
+        label: 'clip10',
+        timeout: _kMediaTimeout,
+      );
+      if (!mounted) return;
+      _snack(
+        e == null
+            ? l10n.t('sos_clip_unavailable')
+            : e.postedToChat
+                ? l10n.t('sos_clip_sent')
+                : l10n.t('sos_clip_pending'),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _snack(_CrisisValidators.friendlyError(e, l10n));
+    } finally {
+      if (mounted) setState(() => _clipBusy = false);
+    }
+  }
 
   void _pollConversation() {
     _convPoll?.cancel();
@@ -217,23 +372,31 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
         t.cancel();
         return;
       }
-      if (_resolvedConversationId != null && _resolvedConversationId!.isNotEmpty) {
+      if (_resolvedConversationId != null &&
+          _resolvedConversationId!.isNotEmpty) {
         t.cancel();
         return;
       }
       try {
-        final inc = await ref.read(sosServiceProvider).getIncidentById(widget.incidentId);
+        final inc = await ref
+            .read(sosServiceProvider)
+            .getIncidentById(widget.incidentId);
         final id = inc?.chatConversationId;
         if (id != null && id.isNotEmpty && mounted) {
           setState(() => _resolvedConversationId = id);
-          _remoteCapture.listenAsVictim(incidentId: widget.incidentId, conversationId: id, onInfo: _snack);
+          _remoteCapture.listenAsVictim(
+            incidentId: widget.incidentId,
+            conversationId: id,
+            onInfo: _snack,
+          );
           t.cancel();
         }
       } catch (_) {}
     });
   }
 
-  String? _conv(SosIncident incident) => incident.chatConversationId ?? _resolvedConversationId;
+  String? _conv(SosIncident incident) =>
+      incident.chatConversationId ?? _resolvedConversationId;
 
   Future<void> _sendPhoto(SosIncident incident) async {
     if (_photoBusy || _videoBusy || _audioBusy) return;
@@ -242,12 +405,20 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
     final l10n = AppLocalizations.of(context);
     try {
       final e = await SosCrisisMediaService.instance.withCameraReleased(
-        () => _evidence.takePhoto(incident.id, conversationId: _conv(incident), source: 'victim'),
+        () => _evidence.takePhoto(
+          incident.id,
+          conversationId: _conv(incident),
+          source: 'victim',
+        ),
       );
       if (!mounted) return;
-      _snack(e == null ? l10n.t('sos_clip_unavailable') : (e.postedToChat ? l10n.t('sos_ev_photo_sent') : l10n.t('sos_ev_photo_captured')));
+      _snack(e == null
+          ? l10n.t('sos_clip_unavailable')
+          : (e.postedToChat
+              ? l10n.t('sos_ev_photo_sent')
+              : l10n.t('sos_ev_photo_captured')));
     } catch (e) {
-      if (mounted) _snack(SosU.friendlyError(e, l10n));
+      if (mounted) _snack(_CrisisValidators.friendlyError(e, l10n));
     } finally {
       if (mounted) setState(() => _photoBusy = false);
     }
@@ -261,12 +432,21 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
     _snack(l10n.t('sos_clip_recording'));
     try {
       final e = await SosCrisisMediaService.instance.withCameraReleased(
-        () => _evidence.recordVideo(incident.id, conversationId: _conv(incident), duration: const Duration(seconds: 60), source: 'victim'),
+        () => _evidence.recordVideo(
+          incident.id,
+          conversationId: _conv(incident),
+          duration: const Duration(seconds: 60),
+          source: 'victim',
+        ),
       );
       if (!mounted) return;
-      _snack(e == null ? l10n.t('sos_clip_unavailable') : (e.postedToChat ? l10n.t('sos_ev_video_sent') : l10n.t('sos_ev_video_captured')));
+      _snack(e == null
+          ? l10n.t('sos_clip_unavailable')
+          : (e.postedToChat
+              ? l10n.t('sos_ev_video_sent')
+              : l10n.t('sos_ev_video_captured')));
     } catch (e) {
-      if (mounted) _snack(SosU.friendlyError(e, l10n));
+      if (mounted) _snack(_CrisisValidators.friendlyError(e, l10n));
     } finally {
       if (mounted) setState(() => _videoBusy = false);
     }
@@ -280,14 +460,22 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
     if (_audioBusy) {
       _audioTimer?.cancel();
       try {
-        final e = await _evidence.stopAudio(incident.id, conversationId: _conv(incident), source: 'victim');
+        final e = await _evidence.stopAudio(
+          incident.id,
+          conversationId: _conv(incident),
+          source: 'victim',
+        );
         if (!mounted) return;
         setState(() => _audioBusy = false);
-        _snack(e == null ? l10n.t('sos_clip_unavailable') : (e.postedToChat ? l10n.t('sos_ev_audio_sent') : l10n.t('sos_ev_audio_captured')));
+        _snack(e == null
+            ? l10n.t('sos_clip_unavailable')
+            : (e.postedToChat
+                ? l10n.t('sos_ev_audio_sent')
+                : l10n.t('sos_ev_audio_captured')));
       } catch (e) {
         if (mounted) {
           setState(() => _audioBusy = false);
-          _snack(SosU.friendlyError(e, l10n));
+          _snack(_CrisisValidators.friendlyError(e, l10n));
         }
       }
       return;
@@ -303,7 +491,7 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
         if (mounted && _audioBusy) _toggleAudio20(incident);
       });
     } catch (e) {
-      if (mounted) _snack(SosU.friendlyError(e, l10n));
+      if (mounted) _snack(_CrisisValidators.friendlyError(e, l10n));
     }
   }
 
@@ -324,7 +512,10 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
 
     ChatConversation? conversation;
     try {
-      conversation = await sosRetry(() => ref.read(chatServiceProvider).getConversation(convId), label: 'getConversation');
+      conversation = await _crisisRetry(
+        () => ref.read(chatServiceProvider).getConversation(convId),
+        label: 'getConversation',
+      );
     } catch (e) {
       debugPrint('[ChambreCrise] ⚠️ getConversation: $e');
     }
@@ -338,13 +529,17 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
     );
 
     if (!mounted) return;
-    context.push(AppRoutes.chatDetail(convId), extra: conversation);
+    context.push(
+      AppRoutes.chatDetail(convId),
+      extra: conversation,
+    );
   }
 
   Future<void> _callContact(SosContact contact) async {
     final l10n = AppLocalizations.of(context);
     HapticFeedback.mediumImpact();
-    final userId = await ref.read(sosServiceProvider).resolveContactUserId(contact);
+    final userId =
+        await ref.read(sosServiceProvider).resolveContactUserId(contact);
     if (!mounted) return;
     if (userId == null) {
       _snack(l10n.t('sos_no_thix_account'));
@@ -355,22 +550,32 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
 
   Future<void> _sendQuickMessage(SosIncident incident, String text) async {
     final lastSent = _quickSentAt[text];
-    if (lastSent != null && DateTime.now().difference(lastSent) < _kQuickCooldown) return;
+    if (lastSent != null &&
+        DateTime.now().difference(lastSent) < _kQuickCooldown) {
+      return;
+    }
     setState(() => _quickSentAt[text] = DateTime.now());
     HapticFeedback.lightImpact();
 
     final convId = incident.chatConversationId ?? _resolvedConversationId;
 
     try {
-      await ref.read(sosServiceProvider).logEventPublic(incident.id, 'QUICK_MESSAGE', {'text': text});
+      await ref.read(sosServiceProvider).logEventPublic(
+            incident.id,
+            'QUICK_MESSAGE',
+            {'text': text},
+          );
     } catch (e) {
       debugPrint('[ChambreCrise] ❌ logEvent: $e');
     }
 
     if (convId != null && convId.isNotEmpty) {
       try {
-        await sosRetry(
-          () => ref.read(chatServiceProvider).sendMessage(conversationId: convId, content: text),
+        await _crisisRetry(
+          () => ref.read(chatServiceProvider).sendMessage(
+                conversationId: convId,
+                content: text,
+              ),
           label: 'quickMsg',
         );
       } catch (e) {
@@ -379,17 +584,305 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
     }
 
     if (!mounted) return;
-    sosSnack(context, text, color: SC.green);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content:
+            Text(text, style: ThixDS.body.copyWith(color: Colors.white)),
+        backgroundColor: ThixDS.ink,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ThixDS.rSm)),
+      ),
+    );
   }
 
   void _endSos() {
     HapticFeedback.mediumImpact();
-    Navigator.push(context, MaterialPageRoute(builder: (_) => SosPinPage(incidentId: widget.incidentId, mode: SosPinMode.resolve)));
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SosPinPage(
+          incidentId: widget.incidentId,
+          mode: SosPinMode.resolve,
+        ),
+      ),
+    );
   }
 
   void _cancelSos() {
     HapticFeedback.mediumImpact();
-    Navigator.push(context, MaterialPageRoute(builder: (_) => SosPinPage(incidentId: widget.incidentId, mode: SosPinMode.cancel)));
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SosPinPage(
+          incidentId: widget.incidentId,
+          mode: SosPinMode.cancel,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final incidentAsync = ref.watch(sosIncidentProvider(widget.incidentId));
+    final eventsAsync = ref.watch(sosEventsProvider(widget.incidentId));
+    final contactsAsync = ref.watch(sosContactsProvider);
+
+    return Scaffold(
+      backgroundColor: ThixDS.bg,
+      body: SafeArea(
+        child: incidentAsync.when(
+          loading: () => const _SkeletonLoader(),
+          error: (e, _) => _ErrorState(
+            message: _CrisisValidators.friendlyError(e, l10n),
+            onRetry: () =>
+                ref.invalidate(sosIncidentProvider(widget.incidentId)),
+          ),
+          data: (incident) {
+            if (incident == null) {
+              return _ErrorState(
+                message: l10n.t('sos_incident_not_found'),
+                onRetry: () =>
+                    ref.invalidate(sosIncidentProvider(widget.incidentId)),
+              );
+            }
+
+            final circleContacts = contactsAsync.maybeWhen(
+              data: (all) => all
+                  .where((c) => c.circle == incident.activeCircle)
+                  .toList(),
+              orElse: () => <SosContact>[],
+            );
+
+            return Column(
+              children: [
+                _Header(
+                  publicId: incident.publicId,
+                  elapsed: _elapsedLabel,
+                  status: incident.status,
+                  onBack: () => Navigator.pop(context),
+                  onEnd: _endSos,
+                  camOn: _camOn,
+                  onToggleCam: _toggleCamera,
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    color: ThixDS.danger,
+                    backgroundColor: ThixDS.surface,
+                    onRefresh: () async {
+                      ref.invalidate(sosIncidentProvider(widget.incidentId));
+                      ref.invalidate(sosEventsProvider(widget.incidentId));
+                      ref.invalidate(sosContactsProvider);
+                    },
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                          ThixDS.s16, ThixDS.s16, ThixDS.s16, ThixDS.s32),
+                      children: [
+                        _StatusStrip(incident: incident, camOn: _camOn),
+                        const SizedBox(height: ThixDS.s16),
+                        _LiveVideoOptInCard(
+                          camOn: _camOn,
+                          camBusy: _camBusy,
+                          camFailed: _camFailed,
+                          onActivate: _toggleCamera,
+                          onDismissFailure: _dismissCamFailedBanner,
+                        ),
+                        const SizedBox(height: ThixDS.s16),
+                        _section(l10n.t('sos_section_location')),
+                        const SizedBox(height: ThixDS.s8),
+                        _LiveMapCard(incident: incident),
+                        const SizedBox(height: ThixDS.s20),
+                        _section(
+                            '${l10n.t('sos_section_rescuers')} — ${l10n.t('sos_circle')} ${incident.activeCircle}'),
+                        const SizedBox(height: ThixDS.s8),
+                        if (circleContacts.isEmpty)
+                          _EmptyBox(l10n.t('sos_no_rescuers_circle'))
+                        else
+                          ...circleContacts.map(
+                            (c) => _ResponderTile(
+                              contact: c,
+                              onCall: () => _callContact(c),
+                            ),
+                          ),
+                        const SizedBox(height: ThixDS.s20),
+                        _section(l10n.t('sos_section_communication')),
+                        const SizedBox(height: ThixDS.s8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _ComButton(
+                                icon: Icons.photo_camera_rounded,
+                                label: _photoBusy ? '…' : l10n.t('sos_photo'),
+                                color: ThixDS.primary,
+                                background: ThixDS.primarySoft,
+                                onTap: _photoBusy
+                                    ? () {}
+                                    : () => _sendPhoto(incident),
+                              ),
+                            ),
+                            const SizedBox(width: ThixDS.s8),
+                            Expanded(
+                              child: _ComButton(
+                                icon: Icons.videocam_rounded,
+                                label: _videoBusy
+                                    ? l10n.t('sos_clip_busy')
+                                    : l10n.t('sos_video_60'),
+                                color: ThixDS.warning,
+                                background: ThixDS.warningSoft,
+                                onTap: _videoBusy
+                                    ? () {}
+                                    : () => _sendVideo60(incident),
+                              ),
+                            ),
+                            const SizedBox(width: ThixDS.s8),
+                            Expanded(
+                              child: _ComButton(
+                                icon: _audioBusy
+                                    ? Icons.stop_rounded
+                                    : Icons.mic_rounded,
+                                label: _audioBusy
+                                    ? l10n.t('sos_audio_stop')
+                                    : l10n.t('sos_audio_20'),
+                                color: _audioBusy
+                                    ? ThixDS.danger
+                                    : ThixDS.success,
+                                background: _audioBusy
+                                    ? ThixDS.dangerSoft
+                                    : ThixDS.successSoft,
+                                onTap: () => _toggleAudio20(incident),
+                              ),
+                            ),
+                            const SizedBox(width: ThixDS.s8),
+                            Expanded(
+                              child: _ComButton(
+                                icon: Icons.chat_bubble_outline_rounded,
+                                label: l10n.t('sos_chat'),
+                                color: ThixDS.info,
+                                background: ThixDS.infoSoft,
+                                onTap: () => _openChat(incident),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_clipBusy) ...[
+                          const SizedBox(height: ThixDS.s8),
+                          Text(
+                            l10n.t('sos_clip_recording'),
+                            style: ThixDS.caption
+                                .copyWith(color: ThixDS.inkMuted),
+                          ),
+                        ],
+                        const SizedBox(height: ThixDS.s20),
+                        _section(l10n.t('sos_section_quick')),
+                        const SizedBox(height: ThixDS.s8),
+                        Wrap(
+                          spacing: ThixDS.s8,
+                          runSpacing: ThixDS.s8,
+                          children: [
+                            for (final msg in _quickMessages(l10n))
+                              _QuickMsg(
+                                label: msg,
+                                sent: _quickSentAt[msg] != null &&
+                                    DateTime.now()
+                                            .difference(_quickSentAt[msg]!) <
+                                        _kQuickCooldown,
+                                onTap: () => _sendQuickMessage(incident, msg),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: ThixDS.s20),
+                        _section(l10n.t('sos_section_system')),
+                        const SizedBox(height: ThixDS.s8),
+                        _SystemRow(incident: incident),
+                        const SizedBox(height: ThixDS.s20),
+                        _section(l10n.t('sos_section_events')),
+                        const SizedBox(height: ThixDS.s8),
+                        eventsAsync.when(
+                          loading: () => const _SkeletonLoader(compact: true),
+                          error: (_, __) =>
+                              _EmptyBox(l10n.t('sos_events_error')),
+                          data: (events) {
+                            if (events.isEmpty) {
+                              return _EmptyBox(l10n.t('sos_no_events'));
+                            }
+                            return Container(
+                              padding: const EdgeInsets.all(ThixDS.s12),
+                              decoration: BoxDecoration(
+                                color: ThixDS.surface,
+                                borderRadius:
+                                    BorderRadius.circular(ThixDS.rSm),
+                                border: Border.all(color: ThixDS.border),
+                              ),
+                              child: Column(
+                                children: events
+                                    .take(_kMaxEvents)
+                                    .map((e) => _EventTile(event: e))
+                                    .toList(),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: ThixDS.s24),
+                        Semantics(
+                          button: true,
+                          label: l10n.t('sos_cancel_sos'),
+                          child: Material(
+                            color: ThixDS.surface,
+                            borderRadius: BorderRadius.circular(ThixDS.rMd),
+                            child: InkWell(
+                              onTap: _cancelSos,
+                              borderRadius: BorderRadius.circular(ThixDS.rMd),
+                              child: Container(
+                                width: double.infinity,
+                                padding: ThixDS.cardPadding,
+                                decoration: BoxDecoration(
+                                  borderRadius:
+                                      BorderRadius.circular(ThixDS.rMd),
+                                  border: Border.all(
+                                      color: ThixDS.dangerBorder),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.lock_outline_rounded,
+                                        color: ThixDS.danger),
+                                    const SizedBox(width: ThixDS.s12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            l10n.t('sos_cancel_sos'),
+                                            style: ThixDS.body.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              color: ThixDS.danger,
+                                            ),
+                                          ),
+                                          Text(
+                                            l10n.t('sos_pin_required'),
+                                            style: ThixDS.caption.copyWith(
+                                                color: ThixDS.inkMuted),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 
   List<String> _quickMessages(AppLocalizations l10n) => [
@@ -403,144 +896,21 @@ class _ChambreCrisePageState extends ConsumerState<ChambreCrisePage> with Widget
         l10n.t('sos_qm_ok'),
       ];
 
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final incidentAsync = ref.watch(sosIncidentProvider(widget.incidentId));
-    final eventsAsync = ref.watch(sosEventsProvider(widget.incidentId));
-    final contactsAsync = ref.watch(sosContactsProvider);
-
-    return SosScaffold(
-      body: incidentAsync.when(
-        loading: () => const SosSkeleton(),
-        error: (e, _) => SafeArea(child: SosErrorState(message: SosU.friendlyError(e, l10n), onRetry: () => ref.invalidate(sosIncidentProvider(widget.incidentId)))),
-        data: (incident) {
-          if (incident == null) {
-            return SafeArea(child: SosErrorState(message: l10n.t('sos_incident_not_found'), onRetry: () => ref.invalidate(sosIncidentProvider(widget.incidentId))));
-          }
-
-          final circleContacts = contactsAsync.maybeWhen(
-            data: (all) => all.where((c) => c.circle == incident.activeCircle).toList(),
-            orElse: () => <SosContact>[],
-          );
-
-          return Column(children: [
-            _Header(
-              publicId: incident.publicId,
-              elapsed: _elapsedLabel,
-              status: incident.status,
-              onBack: () => Navigator.pop(context),
-              onEnd: _endSos,
-              camOn: _camOn,
-              onToggleCam: _toggleCamera,
-            ),
-            Expanded(
-              child: RefreshIndicator(
-                color: SC.red,
-                backgroundColor: Colors.white,
-                onRefresh: () async {
-                  ref.invalidate(sosIncidentProvider(widget.incidentId));
-                  ref.invalidate(sosEventsProvider(widget.incidentId));
-                  ref.invalidate(sosContactsProvider);
-                },
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 32 + MediaQuery.of(context).padding.bottom),
-                  children: [
-                    _StatusStrip(incident: incident, camOn: _camOn),
-                    const SizedBox(height: 16),
-                    _LiveVideoOptInCard(
-                      camOn: _camOn,
-                      camBusy: _camBusy,
-                      camFailed: _camFailed,
-                      onActivate: _toggleCamera,
-                      onDismissFailure: _dismissCamFailedBanner,
-                    ),
-                    const SizedBox(height: 16),
-                    SosSection(l10n.t('sos_section_location')),
-                    const SizedBox(height: 8),
-                    _LiveMapCard(incident: incident),
-                    const SizedBox(height: 22),
-                    SosSection('${l10n.t('sos_section_rescuers')} — ${l10n.t('sos_circle')} ${incident.activeCircle}'),
-                    const SizedBox(height: 8),
-                    if (circleContacts.isEmpty)
-                      SosEmpty(l10n.t('sos_no_rescuers_circle'), icon: Icons.person_add_alt_1_rounded)
-                    else
-                      ...circleContacts.map((c) => _ResponderTile(contact: c, onCall: () => _callContact(c))),
-                    const SizedBox(height: 22),
-                    SosSection(l10n.t('sos_section_communication')),
-                    const SizedBox(height: 8),
-                    Row(children: [
-                      Expanded(child: _ComButton(icon: Icons.photo_camera_rounded, label: _photoBusy ? '…' : l10n.t('sos_photo'), color: SC.green, onTap: _photoBusy ? () {} : () => _sendPhoto(incident))),
-                      const SizedBox(width: 8),
-                      Expanded(child: _ComButton(icon: Icons.videocam_rounded, label: _videoBusy ? l10n.t('sos_clip_busy') : l10n.t('sos_video_60'), color: SC.amber, onTap: _videoBusy ? () {} : () => _sendVideo60(incident))),
-                      const SizedBox(width: 8),
-                      Expanded(child: _ComButton(icon: _audioBusy ? Icons.stop_rounded : Icons.mic_rounded, label: _audioBusy ? l10n.t('sos_audio_stop') : l10n.t('sos_audio_20'), color: SC.red, active: _audioBusy, onTap: () => _toggleAudio20(incident))),
-                      const SizedBox(width: 8),
-                      Expanded(child: _ComButton(icon: Icons.chat_bubble_outline_rounded, label: l10n.t('sos_chat'), color: SC.green, onTap: () => _openChat(incident))),
-                    ]),
-                    if (_clipBusy) ...[
-                      const SizedBox(height: 8),
-                      Text(l10n.t('sos_clip_recording'), style: sosT(11.5, w: FontWeight.w600, c: SC.muted)),
-                    ],
-                    const SizedBox(height: 22),
-                    SosSection(l10n.t('sos_section_quick')),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (final msg in _quickMessages(l10n))
-                        _QuickMsg(
-                          label: msg,
-                          sent: _quickSentAt[msg] != null && DateTime.now().difference(_quickSentAt[msg]!) < _kQuickCooldown,
-                          onTap: () => _sendQuickMessage(incident, msg),
-                        ),
-                    ]),
-                    const SizedBox(height: 22),
-                    SosSection(l10n.t('sos_section_system')),
-                    const SizedBox(height: 8),
-                    _SystemRow(incident: incident),
-                    const SizedBox(height: 22),
-                    SosSection(l10n.t('sos_section_events')),
-                    const SizedBox(height: 8),
-                    eventsAsync.when(
-                      loading: () => const SosSkeleton(compact: true),
-                      error: (_, __) => SosEmpty(l10n.t('sos_events_error'), icon: Icons.error_outline_rounded),
-                      data: (events) {
-                        if (events.isEmpty) return SosEmpty(l10n.t('sos_no_events'), icon: Icons.history_rounded);
-                        return SosCard(
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                          child: Column(children: events.take(_kMaxEvents).map((e) => _EventTile(event: e)).toList()),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 24),
-                    SosCard(
-                      accent: SC.red,
-                      onTap: _cancelSos,
-                      child: Row(children: [
-                        const Icon(Icons.lock_outline_rounded, color: SC.red),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(l10n.t('sos_cancel_sos'), style: sosT(14, w: FontWeight.w800, c: SC.red)),
-                            Text(l10n.t('sos_pin_required'), style: sosT(12, w: FontWeight.w500, c: SC.muted)),
-                          ]),
-                        ),
-                        const Icon(Icons.chevron_right_rounded, color: SC.faint),
-                      ]),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ]);
-        },
+  Widget _section(String title) {
+    return Text(
+      title,
+      style: ThixDS.label.copyWith(
+        fontWeight: FontWeight.w700,
+        color: ThixDS.inkMuted,
+        letterSpacing: 0.3,
       ),
     );
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 📹 Carte d'activation du live (optionnelle)
-// ═══════════════════════════════════════════════════════════════════════════
+// ============================================================================
+// CARTE D'ACTIVATION VIDÉO LIVE (OPTIONNELLE) — 3 états + échec persistant
+// ============================================================================
 class _LiveVideoOptInCard extends StatelessWidget {
   const _LiveVideoOptInCard({
     required this.camOn,
@@ -549,64 +919,182 @@ class _LiveVideoOptInCard extends StatelessWidget {
     required this.onActivate,
     required this.onDismissFailure,
   });
-  final bool camOn, camBusy, camFailed;
-  final VoidCallback onActivate, onDismissFailure;
+
+  final bool camOn;
+  final bool camBusy;
+  final bool camFailed;
+  final VoidCallback onActivate;
+  final VoidCallback onDismissFailure;
 
   @override
   Widget build(BuildContext context) {
     if (camOn) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
 
+    // ── Échec : callout orange persistant, orienté solution ──
     if (camFailed) {
-      return SosCard(
-        accent: SC.amber,
-        fill: SC.amberSoft,
-        border: SC.amber.withValues(alpha: 0.4),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Icon(Icons.videocam_off_outlined, color: SC.amber, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text(l10n.t('sos_live_video_unavailable_title'), style: sosT(13.5, w: FontWeight.w800, c: SC.amberDark))),
+      return Container(
+        width: double.infinity,
+        padding: ThixDS.cardPadding,
+        decoration: BoxDecoration(
+          color: ThixDS.warningSoft,
+          borderRadius: BorderRadius.circular(ThixDS.rMd),
+          border:
+              Border.all(color: ThixDS.warning.withOpacity(0.4)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.videocam_off_outlined,
+                    color: ThixDS.warning, size: 20),
+                const SizedBox(width: ThixDS.s8),
+                Expanded(
+                  child: Text(
+                    l10n.t('sos_live_video_unavailable_title'),
+                    style: ThixDS.body
+                        .copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: l10n.t('common_close'),
+                  child: InkWell(
+                    onTap: onDismissFailure,
+                    borderRadius: BorderRadius.circular(ThixDS.rFull),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: Icon(Icons.close_rounded,
+                          size: 18, color: ThixDS.inkMuted),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: ThixDS.s8),
+            Text(
+              l10n.t('sos_live_video_unavailable_hint'),
+              style: ThixDS.bodySmall.copyWith(
+                color: ThixDS.inkSoft,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: ThixDS.s12),
             Semantics(
               button: true,
-              label: l10n.t('common_close'),
-              child: InkWell(onTap: onDismissFailure, child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.close_rounded, size: 18, color: SC.muted))),
+              label: l10n.t('sos_live_video_retry'),
+              child: OutlinedButton.icon(
+                onPressed: camBusy
+                    ? null
+                    : () {
+                        HapticFeedback.lightImpact();
+                        onActivate();
+                      },
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(l10n.t('sos_live_video_retry')),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ThixDS.warning,
+                  side: BorderSide(
+                      color: ThixDS.warning.withOpacity(0.5)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(ThixDS.rSm)),
+                ),
+              ),
             ),
-          ]),
-          const SizedBox(height: 8),
-          Text(l10n.t('sos_live_video_unavailable_hint'), style: sosT(12, w: FontWeight.w500, c: SC.muted, h: 1.4)),
-          const SizedBox(height: 12),
-          SosBtn(label: l10n.t('sos_live_video_retry'), icon: Icons.refresh_rounded, kind: SosBtnKind.amber, expand: false, height: 42, busy: camBusy, onPressed: onActivate),
-        ]),
+          ],
+        ),
       );
     }
 
-    return SosCard(
-      child: Row(children: [
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(color: SC.greenSoft, borderRadius: BorderRadius.circular(kSRs)),
-          child: Icon(camBusy ? Icons.sync_rounded : Icons.videocam_outlined, color: SC.green, size: 22),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(l10n.t('sos_live_video_optional_title'), style: sosT(13.5, w: FontWeight.w800)),
-            const SizedBox(height: 2),
-            Text(camBusy ? l10n.t('sos_live_video_connecting') : l10n.t('sos_live_video_optional_hint'), style: sosT(11.5, w: FontWeight.w500, c: SC.muted)),
-          ]),
-        ),
-        const SizedBox(width: 8),
-        SosBtn(label: l10n.t('sos_live_video_activate'), expand: false, height: 40, busy: camBusy, onPressed: onActivate),
-      ]),
+    // ── Proposition neutre d'activation (optionnel) ──
+    return Container(
+      width: double.infinity,
+      padding: ThixDS.cardPadding,
+      decoration: BoxDecoration(
+        color: ThixDS.surface,
+        borderRadius: BorderRadius.circular(ThixDS.rMd),
+        border: Border.all(color: ThixDS.border),
+        boxShadow: ThixDS.shadowSm,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: ThixDS.infoSoft,
+              borderRadius: BorderRadius.circular(ThixDS.rSm),
+            ),
+            child: Icon(
+              camBusy ? Icons.sync_rounded : Icons.videocam_outlined,
+              color: ThixDS.info,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: ThixDS.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.t('sos_live_video_optional_title'),
+                  style: ThixDS.body
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  camBusy
+                      ? l10n.t('sos_live_video_connecting')
+                      : l10n.t('sos_live_video_optional_hint'),
+                  style: ThixDS.caption
+                      .copyWith(color: ThixDS.inkMuted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: ThixDS.s8),
+          if (camBusy)
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: ThixDS.info),
+            )
+          else
+            Semantics(
+              button: true,
+              label: l10n.t('sos_live_video_activate'),
+              child: ElevatedButton(
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  onActivate();
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: ThixDS.info,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(ThixDS.rSm)),
+                ),
+                child: Text(
+                  l10n.t('sos_live_video_activate'),
+                  style: ThixDS.label.copyWith(
+                      color: Colors.white, fontSize: 12.5),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// En-tête + bandeau d'état
-// ═══════════════════════════════════════════════════════════════════════════
+// ============================================================================
+// HEADER — bandeau rouge plein (contexte d'urgence)
+// ============================================================================
 class _Header extends StatelessWidget {
   const _Header({
     required this.publicId,
@@ -617,50 +1105,143 @@ class _Header extends StatelessWidget {
     this.camOn = false,
     this.onToggleCam,
   });
-  final String publicId, elapsed;
+
+  final String publicId;
+  final String elapsed;
   final SosStatus status;
-  final VoidCallback onBack, onEnd;
+  final VoidCallback onBack;
+  final VoidCallback onEnd;
   final bool camOn;
   final VoidCallback? onToggleCam;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      SosTopBar(
-        title: l10n.t('sos_crisis_room'),
-        subtitle: publicId,
-        onLeading: onBack,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: SosBtn(label: l10n.t('sos_end'), kind: SosBtnKind.outlineDanger, expand: false, height: 36, onPressed: onEnd),
-          ),
-        ],
+    return RepaintBoundary(
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(4, 4, 8, 12),
+        color: ThixDS.danger,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Semantics(
+                  button: true,
+                  label: l10n.t('common_back'),
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded,
+                        color: Colors.white),
+                    onPressed: onBack,
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    l10n.t('sos_crisis_room'),
+                    textAlign: TextAlign.center,
+                    style: ThixDS.title.copyWith(color: Colors.white),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: l10n.t('sos_end'),
+                  child: TextButton(
+                    onPressed: onEnd,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      backgroundColor: Colors.white.withOpacity(0.15),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: ThixDS.s12, vertical: 6),
+                      shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(ThixDS.rSm)),
+                      textStyle: ThixDS.label
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    child: Text(l10n.t('sos_end')),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  publicId,
+                  style: ThixDS.body.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withOpacity(0.85),
+                  ),
+                ),
+                const SizedBox(width: ThixDS.s16),
+                Icon(Icons.timer_outlined,
+                    size: 16, color: Colors.white.withOpacity(0.7)),
+                const SizedBox(width: 4),
+                Text(
+                  elapsed,
+                  style: ThixDS.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: ThixDS.s12),
+                Semantics(
+                  button: true,
+                  label:
+                      camOn ? l10n.t('sos_cam_off') : l10n.t('sos_cam_on'),
+                  child: InkWell(
+                    onTap: onToggleCam,
+                    borderRadius: BorderRadius.circular(ThixDS.rXs),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            camOn
+                                ? Icons.videocam_rounded
+                                : Icons.videocam_off_rounded,
+                            size: 16,
+                            color: camOn
+                                ? Colors.white
+                                : Colors.white.withOpacity(0.7),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            camOn ? 'LIVE' : 'CAM',
+                            style: ThixDS.caption.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: camOn
+                                  ? Colors.white
+                                  : Colors.white.withOpacity(0.7),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              status.labelFr.toUpperCase(),
+              style: ThixDS.micro.copyWith(
+                color: Colors.white.withOpacity(0.85),
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
       ),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: SC.line))),
-        child: Row(children: [
-          const Icon(Icons.timer_outlined, size: 18, color: SC.red),
-          const SizedBox(width: 6),
-          Text(elapsed, style: sosT(18, w: FontWeight.w900, c: SC.red)),
-          const Spacer(),
-          SosChip(
-            label: camOn ? 'LIVE' : 'CAM',
-            icon: camOn ? Icons.videocam_rounded : Icons.videocam_off_rounded,
-            color: camOn ? SC.red : SC.muted,
-            filled: camOn,
-            onTap: onToggleCam,
-          ),
-          const SizedBox(width: 8),
-          SosPill(status.labelFr.toUpperCase(), color: SC.green),
-        ]),
-      ),
-    ]);
+    );
   }
 }
 
+// ============================================================================
+// STATUS STRIP
+// ============================================================================
 class _StatusStrip extends StatelessWidget {
   const _StatusStrip({required this.incident, this.camOn = false});
   final SosIncident incident;
@@ -669,76 +1250,162 @@ class _StatusStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Row(children: [
-      Expanded(
-        child: SosStatTile(
-          icon: Icons.location_on_rounded,
-          label: l10n.t('sos_status_location'),
-          value: incident.hasLocation ? l10n.t('sos_status_active') : l10n.t('sos_status_waiting'),
-          active: incident.hasLocation,
+    return Row(
+      children: [
+        _chip(
+          Icons.location_on_rounded,
+          l10n.t('sos_status_location'),
+          incident.hasLocation
+              ? l10n.t('sos_status_active')
+              : l10n.t('sos_status_waiting'),
+          incident.hasLocation,
+        ),
+        const SizedBox(width: ThixDS.s8),
+        _chip(Icons.favorite_rounded, 'Heartbeat',
+            l10n.t('sos_status_active'), true),
+        const SizedBox(width: ThixDS.s8),
+        _chip(
+          Icons.videocam_rounded,
+          l10n.t('sos_status_camera'),
+          camOn ? 'LIVE' : 'OFF',
+          camOn,
+        ),
+      ],
+    );
+  }
+
+  Widget _chip(IconData icon, String label, String value, bool on) {
+    final color = on ? ThixDS.success : ThixDS.inkMuted;
+    return Expanded(
+      child: Container(
+        padding:
+            const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        decoration: BoxDecoration(
+          color: ThixDS.surface,
+          borderRadius: BorderRadius.circular(ThixDS.rSm),
+          border: Border.all(color: ThixDS.border),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(height: 4),
+            Text(label,
+                style:
+                    ThixDS.micro.copyWith(color: ThixDS.inkMuted)),
+            Text(
+              value,
+              style: ThixDS.micro.copyWith(
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
         ),
       ),
-      const SizedBox(width: 8),
-      Expanded(child: SosStatTile(icon: Icons.favorite_rounded, label: 'Heartbeat', value: l10n.t('sos_status_active'), active: true)),
-      const SizedBox(width: 8),
-      Expanded(child: SosStatTile(icon: Icons.videocam_rounded, label: l10n.t('sos_status_camera'), value: camOn ? 'LIVE' : 'OFF', active: camOn)),
-    ]);
-  }
-}
-
-class _LiveMapCard extends StatelessWidget {
-  const _LiveMapCard({required this.incident});
-  final SosIncident incident;
-
-  String _fmt(DateTime d) {
-    final l = d.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(l.hour)}:${two(l.minute)}:${two(l.second)}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final hasPos = incident.hasLocation && incident.lastLat != null && incident.lastLng != null;
-    return Container(
-      height: 190,
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: SC.greenSoft, borderRadius: BorderRadius.circular(kSR), border: Border.all(color: SC.line)),
-      child: Stack(children: [
-        const Positioned.fill(child: CustomPaint(painter: SosGridPainter())),
-        Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(kSRs), border: Border.all(color: SC.line)),
-              child: Icon(hasPos ? Icons.my_location_rounded : Icons.location_off_rounded, color: hasPos ? SC.green : SC.faint, size: 25),
-            ),
-            const SizedBox(height: 8),
-            Text(l10n.t('sos_map_disabled'), textAlign: TextAlign.center, style: sosT(11.5, w: FontWeight.w600, c: SC.muted)),
-          ]),
-        ),
-        if (hasPos)
-          Positioned(
-            left: 10,
-            top: 10,
-            right: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(kSRs), border: Border.all(color: SC.line)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(l10n.t('sos_current_position'), style: sosT(10.5, w: FontWeight.w700, c: SC.muted)),
-                Text('${incident.lastLat!.toStringAsFixed(5)}, ${incident.lastLng!.toStringAsFixed(5)}', style: sosT(13, w: FontWeight.w800)),
-                if (incident.lastLocationAt != null) Text('MAJ ${_fmt(incident.lastLocationAt!)}', style: sosT(10, w: FontWeight.w600, c: SC.faint)),
-              ]),
-            ),
-          ),
-      ]),
     );
   }
 }
 
+// ============================================================================
+// LIVE MAP CARD
+// ============================================================================
+class _LiveMapCard extends StatelessWidget {
+  const _LiveMapCard({required this.incident});
+  final SosIncident incident;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final hasPos = incident.hasLocation &&
+        incident.lastLat != null &&
+        incident.lastLng != null;
+
+    final lat = incident.lastLat ?? -6.80381;
+    final lng = incident.lastLng ?? 39.26000;
+
+    return Container(
+      height: 220,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: ThixDS.surfaceMuted,
+        borderRadius: BorderRadius.circular(ThixDS.rMd),
+        border: Border.all(color: ThixDS.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.location_off_rounded,
+                    color: ThixDS.inkMuted, size: 48),
+                const SizedBox(height: ThixDS.s8),
+                Text(
+                  l10n.t('sos_map_disabled'),
+                  textAlign: TextAlign.center,
+                  style: ThixDS.caption
+                      .copyWith(color: ThixDS.inkMuted),
+                ),
+              ],
+            ),
+          ),
+          if (hasPos)
+            Positioned(
+              left: 12,
+              top: 12,
+              right: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: ThixDS.surface.withOpacity(0.95),
+                  borderRadius: BorderRadius.circular(ThixDS.rSm),
+                  border: Border.all(color: ThixDS.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.t('sos_current_position'),
+                      style: ThixDS.caption.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: ThixDS.inkMuted,
+                      ),
+                    ),
+                    Text(
+                      '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}',
+                      style: ThixDS.label.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [
+                          FontFeature.tabularFigures()
+                        ],
+                      ),
+                    ),
+                    if (incident.lastLocationAt != null)
+                      Text(
+                        'MAJ ${_fmt(incident.lastLocationAt!)}',
+                        style: ThixDS.micro
+                            .copyWith(color: ThixDS.inkMuted),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _fmt(DateTime d) {
+    final l = d.toLocal();
+    return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}:${l.second.toString().padLeft(2, '0')}';
+  }
+}
+
+// ============================================================================
+// RESPONDER TILE — URL validée + initiale safe
+// ============================================================================
 class _ResponderTile extends StatelessWidget {
   const _ResponderTile({required this.contact, required this.onCall});
   final SosContact contact;
@@ -747,44 +1414,102 @@ class _ResponderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: SosCard(
-        padding: const EdgeInsets.all(10),
-        child: Row(children: [
-          SosAvatar(url: contact.photoUrl, name: contact.name, size: 40),
-          const SizedBox(width: 12),
+    final validPhoto = _CrisisValidators.isValidUrl(contact.photoUrl);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(ThixDS.s12),
+      decoration: BoxDecoration(
+        color: ThixDS.surface,
+        borderRadius: BorderRadius.circular(ThixDS.rSm),
+        border: Border.all(color: ThixDS.border),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundColor: ThixDS.primarySoft,
+            backgroundImage:
+                validPhoto ? NetworkImage(contact.photoUrl!) : null,
+            child: !validPhoto
+                ? Text(
+                    _CrisisValidators.safeInitial(contact.name),
+                    style: ThixDS.body.copyWith(
+                        color: ThixDS.primary,
+                        fontWeight: FontWeight.w700),
+                  )
+                : null,
+          ),
+          const SizedBox(width: ThixDS.s12),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(SosU.sanitize(contact.name, maxLength: 60), maxLines: 1, overflow: TextOverflow.ellipsis, style: sosT(13.5, w: FontWeight.w800)),
-              Text(
-                contact.thixId ?? (contact.available ? l10n.t('sos_available') : l10n.t('sos_unavailable')),
-                style: sosT(11.5, w: FontWeight.w700, c: SC.green),
-              ),
-            ]),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _CrisisValidators.sanitizeText(contact.name,
+                      maxLength: 60),
+                  style: ThixDS.body
+                      .copyWith(fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  contact.thixId ??
+                      (contact.available
+                          ? l10n.t('sos_available')
+                          : l10n.t('sos_unavailable')),
+                  style: ThixDS.caption.copyWith(
+                    color: contact.available
+                        ? ThixDS.success
+                        : ThixDS.inkMuted,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
           Semantics(
             button: true,
             label: '${l10n.t('sos_call')} ${contact.name}',
             child: Material(
-              color: SC.greenSoft,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kSRs), side: BorderSide(color: SC.green.withValues(alpha: 0.35))),
-              child: InkWell(onTap: onCall, child: const SizedBox(width: 40, height: 40, child: Icon(Icons.phone_rounded, color: SC.green, size: 20))),
+              color: ThixDS.successSoft,
+              borderRadius: BorderRadius.circular(ThixDS.rSm),
+              child: InkWell(
+                onTap: onCall,
+                borderRadius: BorderRadius.circular(ThixDS.rSm),
+                child: const SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Icon(Icons.phone_rounded,
+                      color: ThixDS.success, size: 20),
+                ),
+              ),
             ),
           ),
-        ]),
+        ],
       ),
     );
   }
 }
 
+// ============================================================================
+// COM BUTTON — icône tonale + label
+// ============================================================================
 class _ComButton extends StatelessWidget {
-  const _ComButton({required this.icon, required this.label, required this.color, required this.onTap, this.active = false});
+  const _ComButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.background,
+    required this.onTap,
+  });
+
   final IconData icon;
   final String label;
   final Color color;
+  final Color background;
   final VoidCallback onTap;
-  final bool active;
 
   @override
   Widget build(BuildContext context) {
@@ -792,26 +1517,46 @@ class _ComButton extends StatelessWidget {
       button: true,
       label: label,
       child: Material(
-        color: active ? color : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kSR), side: BorderSide(color: active ? color : SC.line)),
-        clipBehavior: Clip.antiAlias,
+        color: ThixDS.surface,
+        borderRadius: BorderRadius.circular(ThixDS.rSm),
         child: InkWell(
           onTap: () {
             HapticFeedback.lightImpact();
             onTap();
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
-            child: Column(children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: active ? Colors.white.withValues(alpha: 0.2) : color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(kSRs)),
-                child: Icon(icon, color: active ? Colors.white : color, size: 20),
-              ),
-              const SizedBox(height: 8),
-              Text(label, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: sosT(10.5, w: FontWeight.w800, c: active ? Colors.white : SC.text, h: 1.2)),
-            ]),
+          borderRadius: BorderRadius.circular(ThixDS.rSm),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: ThixDS.s12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(ThixDS.rSm),
+              border: Border.all(color: ThixDS.border),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: background,
+                    borderRadius: BorderRadius.circular(ThixDS.rSm),
+                  ),
+                  child: Icon(icon, color: color, size: 18),
+                ),
+                const SizedBox(height: 6),
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: ThixDS.caption
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -819,23 +1564,70 @@ class _ComButton extends StatelessWidget {
   }
 }
 
+// ============================================================================
+// QUICK MSG — chip avec état "envoyé"
+// ============================================================================
 class _QuickMsg extends StatelessWidget {
-  const _QuickMsg({required this.label, required this.onTap, this.sent = false});
+  const _QuickMsg({
+    required this.label,
+    required this.onTap,
+    this.sent = false,
+  });
+
   final String label;
   final VoidCallback onTap;
   final bool sent;
 
   @override
   Widget build(BuildContext context) {
-    return SosChip(
+    return Semantics(
+      button: true,
       label: label,
-      icon: sent ? Icons.check_rounded : null,
-      color: sent ? SC.green : SC.muted,
-      onTap: sent ? null : onTap,
+      enabled: !sent,
+      child: Material(
+        color: sent ? ThixDS.successSoft : ThixDS.surface,
+        borderRadius: BorderRadius.circular(ThixDS.rSm),
+        child: InkWell(
+          onTap: sent ? null : onTap,
+          borderRadius: BorderRadius.circular(ThixDS.rSm),
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+                horizontal: ThixDS.s12, vertical: ThixDS.s8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(ThixDS.rSm),
+              border: Border.all(
+                color: sent
+                    ? ThixDS.success.withOpacity(0.4)
+                    : ThixDS.border,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (sent) ...[
+                  const Icon(Icons.check_rounded,
+                      size: 14, color: ThixDS.success),
+                  const SizedBox(width: 4),
+                ],
+                Text(
+                  label,
+                  style: ThixDS.caption.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: sent ? ThixDS.success : ThixDS.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
+// ============================================================================
+// SYSTEM ROW
+// ============================================================================
 class _SystemRow extends StatelessWidget {
   const _SystemRow({required this.incident});
   final SosIncident incident;
@@ -843,31 +1635,54 @@ class _SystemRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final low = (incident.batteryPct ?? 100) < 20;
-    return SosCard(
-      child: Row(children: [
-        const Icon(Icons.favorite_rounded, color: SC.red, size: 18),
-        const SizedBox(width: 8),
-        Text('HEARTBEAT', style: sosT(12, w: FontWeight.w800, ls: 0.6)),
-        const Spacer(),
-        if (incident.batteryPct != null) ...[
-          Icon(Icons.battery_std_rounded, size: 17, color: low ? SC.red : SC.green),
-          const SizedBox(width: 4),
-          Text('${incident.batteryPct}%', style: sosT(13, w: FontWeight.w800, c: low ? SC.red : SC.green)),
-        ] else
-          Text('${l10n.t('sos_circle')} ${incident.activeCircle}', style: sosT(12, w: FontWeight.w600, c: SC.muted)),
-      ]),
+    return Container(
+      padding: const EdgeInsets.all(ThixDS.s16),
+      decoration: BoxDecoration(
+        color: ThixDS.surface,
+        borderRadius: BorderRadius.circular(ThixDS.rSm),
+        border: Border.all(color: ThixDS.border),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.favorite_rounded,
+              color: ThixDS.danger, size: 18),
+          const SizedBox(width: ThixDS.s8),
+          Text('HEARTBEAT',
+              style:
+                  ThixDS.label.copyWith(fontWeight: FontWeight.w700)),
+          const Spacer(),
+          if (incident.batteryPct != null) ...[
+            Icon(
+              Icons.battery_std_rounded,
+              size: 16,
+              color: incident.batteryPct! < 20
+                  ? ThixDS.danger
+                  : ThixDS.success,
+            ),
+            const SizedBox(width: 4),
+            Text('${incident.batteryPct}%', style: ThixDS.body),
+          ] else
+            Text(
+              '${l10n.t('sos_circle')} ${incident.activeCircle}',
+              style: ThixDS.bodySmall
+                  .copyWith(color: ThixDS.inkMuted),
+            ),
+        ],
+      ),
     );
   }
 }
 
+// ============================================================================
+// EVENT TILE — payloads sanitizés, chiffres tabulaires
+// ============================================================================
 class _EventTile extends StatelessWidget {
   const _EventTile({required this.event});
   final SosEvent event;
 
   String _label(AppLocalizations l10n) {
     final p = event.payload;
-    final text = SosU.sanitize(p?['text']?.toString());
+    final text = _CrisisValidators.sanitizeText(p?['text']?.toString());
     switch (event.type) {
       case 'CMD_INSTRUCT':
         return '📢 ${l10n.t('sos_ev_instruct')}: ${text.isNotEmpty ? text : l10n.t('sos_ev_instruction')}';
@@ -886,11 +1701,17 @@ class _EventTile extends StatelessWidget {
       case 'CMD_SURVEILLANCE_OFF':
         return '🛰️ ${l10n.t('sos_ev_surveillance_off')}';
       case 'EVIDENCE_PHOTO':
-        return p?['posted_to_chat'] == true ? '📸 ${l10n.t('sos_ev_photo_sent')}' : '📸 ${l10n.t('sos_ev_photo_captured')}';
+        return p?['posted_to_chat'] == true
+            ? '📸 ${l10n.t('sos_ev_photo_sent')}'
+            : '📸 ${l10n.t('sos_ev_photo_captured')}';
       case 'EVIDENCE_VIDEO':
-        return p?['posted_to_chat'] == true ? '🎥 ${l10n.t('sos_ev_video_sent')}' : '🎥 ${l10n.t('sos_ev_video_captured')}';
+        return p?['posted_to_chat'] == true
+            ? '🎥 ${l10n.t('sos_ev_video_sent')}'
+            : '🎥 ${l10n.t('sos_ev_video_captured')}';
       case 'EVIDENCE_AUDIO':
-        return p?['posted_to_chat'] == true ? '🎤 ${l10n.t('sos_ev_audio_sent')}' : '🎤 ${l10n.t('sos_ev_audio_captured')}';
+        return p?['posted_to_chat'] == true
+            ? '🎤 ${l10n.t('sos_ev_audio_sent')}'
+            : '🎤 ${l10n.t('sos_ev_audio_captured')}';
       case 'EVIDENCE_FAILED':
         return '⚠️ ${l10n.t('sos_ev_capture_failed')}';
       case 'QUICK_MESSAGE':
@@ -902,7 +1723,7 @@ class _EventTile extends StatelessWidget {
       case 'SOS_STARTED':
         return l10n.t('sos_ev_started');
       default:
-        return SosU.sanitize(event.type, maxLength: 60);
+        return _CrisisValidators.sanitizeText(event.type, maxLength: 60);
     }
   }
 
@@ -910,15 +1731,197 @@ class _EventTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = event.createdAt.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    final time = '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+    final time =
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 58, child: Text(time, style: sosT(11, w: FontWeight.w700, c: SC.muted))),
-        Container(width: 7, height: 7, margin: const EdgeInsets.only(top: 4, right: 10), color: SC.red),
-        Expanded(child: Text(_label(l10n), style: sosT(12.5, w: FontWeight.w600, h: 1.3))),
-      ]),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 52,
+            child: Text(
+              time,
+              style: ThixDS.caption.copyWith(
+                color: ThixDS.inkMuted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          Container(
+            width: 8,
+            height: 8,
+            margin: const EdgeInsets.only(top: 4, right: 10),
+            decoration: const BoxDecoration(
+              color: ThixDS.danger,
+              shape: BoxShape.circle,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              _label(l10n),
+              style:
+                  ThixDS.label.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// EMPTY BOX
+// ============================================================================
+class _EmptyBox extends StatelessWidget {
+  const _EmptyBox(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: ThixDS.cardPadding,
+      decoration: BoxDecoration(
+        color: ThixDS.surface,
+        borderRadius: BorderRadius.circular(ThixDS.rSm),
+        border: Border.all(color: ThixDS.border),
+      ),
+      child: Text(text,
+          style: ThixDS.bodySmall.copyWith(color: ThixDS.inkMuted)),
+    );
+  }
+}
+
+// ============================================================================
+// SKELETON LOADER
+// ============================================================================
+class _SkeletonLoader extends StatefulWidget {
+  const _SkeletonLoader({this.compact = false});
+  final bool compact;
+
+  @override
+  State<_SkeletonLoader> createState() => _SkeletonLoaderState();
+}
+
+class _SkeletonLoaderState extends State<_SkeletonLoader>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Widget _box(double h, [double w = double.infinity]) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, __) => Opacity(
+        opacity: 0.5 + 0.4 * _ctrl.value,
+        child: Container(
+          height: h,
+          width: w,
+          decoration: BoxDecoration(
+            color: ThixDS.border,
+            borderRadius: BorderRadius.circular(ThixDS.rSm),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.compact) {
+      return Padding(
+        padding: const EdgeInsets.all(ThixDS.s16),
+        child: Column(
+          children: [
+            _box(16),
+            const SizedBox(height: 8),
+            _box(16),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.all(ThixDS.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _box(64),
+          const SizedBox(height: 16),
+          _box(24, 140),
+          const SizedBox(height: 12),
+          _box(120),
+          const SizedBox(height: 16),
+          _box(24, 180),
+          const SizedBox(height: 12),
+          _box(56),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// ERROR STATE — friendly + retry
+// ============================================================================
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, required this.onRetry});
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded,
+                color: ThixDS.danger, size: 40),
+            const SizedBox(height: 12),
+            Text(message,
+                textAlign: TextAlign.center, style: ThixDS.body),
+            const SizedBox(height: 16),
+            Semantics(
+              button: true,
+              label: l10n.t('common_retry'),
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  onRetry();
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(l10n.t('common_retry')),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: ThixDS.danger,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: ThixDS.s20, vertical: ThixDS.s12),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(ThixDS.rSm)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
