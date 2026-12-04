@@ -1,4 +1,3 @@
-/// THIX · Blanc Dépoli — Verre dépoli lumineux partagé.
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:thix_id/core/theme/thix_design_policy.dart';
@@ -26,11 +25,10 @@ class GlassBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      // Ombre portée HORS du clip (sinon elle serait rognée)
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(borderRadius),
-          boxShadow: shadow ?? ThixPolicy.shadowSoft,
+          boxShadow: shadow ?? ThixPolicy.shadowSoftValue, // ✅ valeur, pas fonction
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(borderRadius),
