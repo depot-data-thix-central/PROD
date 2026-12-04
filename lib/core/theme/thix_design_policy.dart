@@ -132,6 +132,50 @@ class ThixPolicy {
   static const Color domainReservation = Color(0xFF0D9488);
 
   // ══════════════════════════════════════════════════════════════════════════
+  // 23. SOS · BLANC DÉPOLI — Extension additive
+  // ══════════════════════════════════════════════════════════════════════════
+  //
+  // Tokens introduits par la charte "Blanc Dépoli" du module SOS.
+  // Les noms existants (surface, card, border, textSecondary, textMuted…)
+  // restent la source de vérité. On ajoute des aliases + des utilitaires.
+  // ══════════════════════════════════════════════════════════════════════════
+
+  // ─── Surfaces claires (aliases sémantiques) ───
+  static const Color canvas = surface;      // fond de page
+  static const Color paper = card;          // surfaces pleines
+  static const Color hairline = border;     // filets
+
+  // ─── Encre (aliases) ───
+  static const Color ink = textMain;
+  static const Color inkSoft = textSecondary;
+  static const Color inkMuted = textMuted;
+
+  // ─── Accents SOS ───
+  static const Color dangerDeep = Color(0xFFB91C1C);   // rouge sombre pour texte sur rose
+  static const Color warningAccent = Color(0xFFB45309); // or profond
+  static const Color successAccent = Color(0xFF047857); // vert profond
+
+  // ─── Glass (Blanc Dépoli) ───
+  static final Color glassColor = Colors.white.withOpacity(0.68);
+  static final Color glassBorder = Colors.white.withOpacity(0.92);
+  static const double glassBlur = 18.0;
+
+  // ─── Ombres — valeurs constantes (pour les `const` contexts) ───
+  //    (distinctes des fonctions shadowSoft()/shadowCard() ci-dessus)
+  static const List<BoxShadow> shadowSoftValue = [
+    BoxShadow(color: Color(0x1210192E), blurRadius: 24, offset: Offset(0, 10)),
+    BoxShadow(color: Color(0x0A10192E), blurRadius: 2, offset: Offset(0, 1)),
+  ];
+  static const List<BoxShadow> shadowLiftedValue = [
+    BoxShadow(color: Color(0x1F10192E), blurRadius: 32, offset: Offset(0, 14)),
+  ];
+
+  // ─── Helper : fond teinté d'un accent pour icônes / badges ───
+  //    Nommé `tintAccent` pour éviter le conflit avec la couleur `tint` existante.
+  static Color tintAccent(Color c, [double opacity = 0.12]) =>
+      c.withOpacity(opacity);
+
+  // ══════════════════════════════════════════════════════════════════════════
   // 06. SPACING
   // ══════════════════════════════════════════════════════════════════════════
   static const double s2 = 2;
