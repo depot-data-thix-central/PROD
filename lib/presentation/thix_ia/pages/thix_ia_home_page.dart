@@ -1,12 +1,11 @@
 // lib/presentation/thix_ia/pages/thix_ia_home_page.dart
 //
-// SonaHomePage — « Sona S.I » · Command Center v5
+// Sona S.I — Command Center v5.1 (compact)
 //
-// • Marque Sona S.I (barre fixe, monogramme)
-// • Mise en page centrée (max 640), grilles à hauteur fixe : zéro débordement
-// • Hero « Copilote » avec saisie + raccourcis
-// • Statistiques PERSONNELLES uniquement (filtrage par propriétaire)
-// • Dock flottant (Nouveau projet / Mon site) — ne masque plus le contenu
+// • Tailles réduites (icônes, titres, tuiles, dock)
+// • Statistiques / analyses / sélecteur : UNIQUEMENT les projets de l'utilisateur
+//   (filtre côté base, repli sur le champ propriétaire du modèle)
+// • Mise en page centrée (max 640), grilles à hauteur fixe
 // • i18n FR/EN inline
 
 import 'dart:math' as math;
@@ -29,9 +28,7 @@ import '../providers/thix_ia_provider.dart';
 import '../providers/analysis_provider.dart';
 
 // ─── i18n minimaliste FR/EN ─────────────────────────────────────────────────
-String _lang(BuildContext c) =>
-    Localizations.localeOf(c).languageCode.toLowerCase();
-
+String _lang(BuildContext c) => Localizations.localeOf(c).languageCode.toLowerCase();
 String _s(BuildContext c, String fr, String en) => _lang(c) == 'fr' ? fr : en;
 
 // ============================================================================
@@ -42,7 +39,7 @@ const String _kRouteBusinessCreate = '/business/create';
 const String _kRouteBusinessMine = '/business/mine';
 
 // ============================================================================
-// PALETTE « SONA »
+// PALETTE
 // ============================================================================
 
 class _K {
@@ -60,6 +57,7 @@ class _K {
   static const Color cyan = Color(0xFF06B6D4);
   static const Color amber = Color(0xFFF59E0B);
   static const Color green = Color(0xFF10B981);
+  static const Color pink = Color(0xFFEC4899);
 
   static const LinearGradient brand = LinearGradient(
     begin: Alignment.topLeft,
@@ -73,15 +71,15 @@ class _K {
     colors: [Color(0xFF0284C7), Color(0xFF2563EB)],
   );
 
-  static List<BoxShadow> soft([double a = 0.05, double b = 16, double y = 6]) =>
+  static List<BoxShadow> soft([double a = 0.05, double b = 14, double y = 5]) =>
       [BoxShadow(color: Colors.black.withValues(alpha: a), blurRadius: b, offset: Offset(0, y))];
 
-  static List<BoxShadow> glow(Color c, [double a = 0.30]) =>
-      [BoxShadow(color: c.withValues(alpha: a), blurRadius: 24, offset: const Offset(0, 10))];
+  static List<BoxShadow> glow(Color c, [double a = 0.26]) =>
+      [BoxShadow(color: c.withValues(alpha: a), blurRadius: 20, offset: const Offset(0, 8))];
 }
 
 const double _kMaxW = 640;
-const double _kPad = 18;
+const double _kPad = 16;
 
 // ============================================================================
 // CONSTANTS / LOGGING / SANITIZER
@@ -118,8 +116,36 @@ class _Sanitizer {
 }
 
 // ============================================================================
-// ✅ FILTRE « MES PROJETS » — statistiques personnelles uniquement
+// ✅ MES PROJETS — filtre fiable (base de données d'abord)
 // ============================================================================
+
+/// Codes de projets appartenant à l'utilisateur connecté (null = impossible à déterminer).
+final _myProjectCodesProvider = FutureProvider<Set<String>?>((ref) async {
+  final client = Supabase.instance.client;
+  final uid = client.auth.currentUser?.id;
+  if (uid == null) return <String>{};
+
+  const tables = ['thix_projects', 'thix_ia_projects', 'projects'];
+  const cols = ['user_id', 'owner_id', 'created_by'];
+
+  for (final t in tables) {
+    for (final c in cols) {
+      try {
+        final rows = await client.from(t).select('project_code').eq(c, uid);
+        final codes = (rows as List)
+            .map((r) => (r as Map)['project_code']?.toString() ?? '')
+            .where((e) => e.isNotEmpty)
+            .toSet();
+        _IaHomeLogger.info('Owner filter OK', {'table': t, 'column': c, 'count': codes.length});
+        return codes;
+      } catch (_) {
+        // table ou colonne absente → on essaie la suivante
+      }
+    }
+  }
+  _IaHomeLogger.warn('Owner filter: aucune table/colonne trouvée, repli sur le modèle');
+  return null;
+});
 
 String? _ownerOf(ThixProject p) {
   final d = p as dynamic;
@@ -128,6 +154,9 @@ String? _ownerOf(ThixProject p) {
     () => d.ownerId,
     () => d.createdBy,
     () => d.user_id,
+    () => d.toJson()['user_id'],
+    () => d.toJson()['owner_id'],
+    () => d.toJson()['created_by'],
   ];
   for (final g in getters) {
     try {
@@ -135,22 +164,38 @@ String? _ownerOf(ThixProject p) {
       if (v is String && v.isNotEmpty) return v;
     } catch (_) {}
   }
-  return null; // champ propriétaire introuvable
+  return null;
 }
 
-List<ThixProject> _mine(dynamic projects) {
+/// Repli strict : seuls les projets dont le propriétaire == utilisateur courant.
+List<ThixProject> _byModel(List<ThixProject> all) {
   final uid = Supabase.instance.client.auth.currentUser?.id;
-  if (uid == null || projects is! List) return const [];
-  final all = projects.whereType<ThixProject>().toList();
-  // Si le modèle n'expose aucun propriétaire, on suppose le provider déjà filtré.
-  return all.where((p) {
-    final o = _ownerOf(p);
-    return o == null || o == uid;
-  }).toList();
+  if (uid == null) return const [];
+  return all.where((p) => _ownerOf(p) == uid).toList();
 }
+
+final _myProjectsProvider = Provider<AsyncValue<List<ThixProject>>>((ref) {
+  final all = ref.watch(projectsProvider);
+  final codes = ref.watch(_myProjectCodesProvider);
+
+  return all.when(
+    loading: () => const AsyncValue<List<ThixProject>>.loading(),
+    error: (e, s) => AsyncValue<List<ThixProject>>.error(e, s),
+    data: (d) {
+      final list = d is List ? d.whereType<ThixProject>().toList() : <ThixProject>[];
+      return codes.when(
+        loading: () => const AsyncValue<List<ThixProject>>.loading(),
+        error: (_, __) => AsyncValue.data(_byModel(list)),
+        data: (set) => set != null
+            ? AsyncValue.data(list.where((p) => set.contains(p.projectCode)).toList())
+            : AsyncValue.data(_byModel(list)),
+      );
+    },
+  );
+});
 
 // ============================================================================
-// ENUM / PROVIDER
+// ENUM / PROVIDER PROFIL
 // ============================================================================
 
 enum ThixQuickAction { idea, market, businessPlan, legal }
@@ -195,7 +240,7 @@ class _ThixIaHomePageState extends ConsumerState<ThixIaHomePage> {
   void initState() {
     super.initState();
     Future.microtask(() => ref.read(projectsProvider.notifier).refresh());
-    _IaHomeLogger.info('Home initialized (Sona S.I v5)');
+    _IaHomeLogger.info('Home initialized (Sona S.I v5.1)');
   }
 
   @override
@@ -204,9 +249,8 @@ class _ThixIaHomePageState extends ConsumerState<ThixIaHomePage> {
     super.dispose();
   }
 
-  // ── Actions rapides (logique inchangée, projets filtrés sur l'utilisateur) ──
   Future<void> _onQuickAction(ThixQuickAction action) async {
-    final projects = _mine(ref.read(projectsProvider).value);
+    final projects = ref.read(_myProjectsProvider).valueOrNull ?? <ThixProject>[];
 
     if (projects.isEmpty) {
       if (!mounted) return;
@@ -215,13 +259,13 @@ class _ThixIaHomePageState extends ConsumerState<ThixIaHomePage> {
         builder: (ctx) => AlertDialog(
           backgroundColor: _K.surface,
           surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           title: Text(_s(context, 'Aucun projet actif', 'No active project'),
-              style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800)),
+              style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800, fontSize: 16)),
           content: Text(
               _s(context, 'Vous devez créer un projet avant de lancer une analyse.',
                   'You need to create a project before starting an analysis.'),
-              style: const TextStyle(color: _K.inkSoft)),
+              style: const TextStyle(color: _K.inkSoft, fontSize: 13)),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -233,7 +277,7 @@ class _ThixIaHomePageState extends ConsumerState<ThixIaHomePage> {
                 backgroundColor: ThixPolicy.primary,
                 foregroundColor: Colors.white,
                 elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
               child: Text(_s(context, 'Créer un projet', 'Create a project')),
             ),
@@ -329,15 +373,13 @@ class _ThixIaHomePageState extends ConsumerState<ThixIaHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final projectsAsync = ref.watch(projectsProvider);
+    final mineAsync = ref.watch(_myProjectsProvider);
     final profileAsync = ref.watch(thixIaCurrentProfileProvider);
     final bottom = MediaQuery.of(context).padding.bottom;
 
     Widget gap(double h) => SliverToBoxAdapter(child: SizedBox(height: h));
     Widget box(Widget child) => SliverToBoxAdapter(
-          child: Center(
-            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: _kMaxW), child: child),
-          ),
+          child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: _kMaxW), child: child)),
         );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -353,37 +395,32 @@ class _ThixIaHomePageState extends ConsumerState<ThixIaHomePage> {
               onRefresh: () async {
                 HapticFeedback.mediumImpact();
                 ref.invalidate(thixIaCurrentProfileProvider);
+                ref.invalidate(_myProjectCodesProvider);
                 await ref.read(projectsProvider.notifier).refresh();
               },
               child: CustomScrollView(
                 controller: _scroll,
                 physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
                 slivers: [
-                  _TopBar(),
-                  gap(6),
+                  const _TopBar(),
+                  gap(8),
                   box(_Welcome(profileAsync: profileAsync)),
-                  gap(16),
+                  gap(12),
                   box(_CopilotHero(onStart: _newProject, onAction: _onQuickAction)
                       .animate()
-                      .fadeIn(duration: 450.ms)
-                      .slideY(begin: 0.05, duration: 450.ms, curve: Curves.easeOutCubic)),
-                  gap(26),
-                  box(_SectionHeader(
-                      icon: Icons.bolt_rounded,
-                      title: _s(context, 'Lancer une analyse', 'Start an analysis'))),
-                  gap(12),
+                      .fadeIn(duration: 400.ms)
+                      .slideY(begin: 0.04, duration: 400.ms, curve: Curves.easeOutCubic)),
+                  gap(20),
+                  box(_SectionHeader(icon: Icons.bolt_rounded, title: _s(context, 'Lancer une analyse', 'Start an analysis'))),
+                  gap(10),
                   box(_ActionGrid(onAction: _onQuickAction)),
-                  gap(26),
-                  box(_PortfolioCard(onCreate: _createSite, onMine: _mySites)
-                      .animate(delay: 80.ms)
-                      .fadeIn(duration: 450.ms)),
-                  gap(26),
-                  box(_SectionHeader(
-                      icon: Icons.hub_rounded,
-                      title: _s(context, 'Moteurs spécialisés', 'Specialized engines'))),
-                  gap(12),
+                  gap(20),
+                  box(_PortfolioCard(onCreate: _createSite, onMine: _mySites).animate(delay: 60.ms).fadeIn(duration: 400.ms)),
+                  gap(20),
+                  box(_SectionHeader(icon: Icons.hub_rounded, title: _s(context, 'Moteurs spécialisés', 'Specialized engines'))),
+                  gap(10),
                   box(_EnginesGrid(onAction: _onQuickAction, onDesign: _newProject)),
-                  gap(26),
+                  gap(20),
                   box(_SectionHeader(
                     icon: Icons.history_rounded,
                     title: _s(context, 'Mes analyses récentes', 'My recent analyses'),
@@ -393,33 +430,29 @@ class _ThixIaHomePageState extends ConsumerState<ThixIaHomePage> {
                       context.push(ThixIARoutes.projects);
                     },
                   )),
-                  gap(12),
+                  gap(10),
                   box(_RecentList(
-                    projectsAsync: projectsAsync,
+                    mineAsync: mineAsync,
                     onOpen: (c) => context.push(ThixIARoutes.projectDetailPath(c)),
                     onCreate: _newProject,
                   )),
-                  gap(26),
+                  gap(20),
                   box(_SectionHeader(
                     icon: Icons.insights_rounded,
                     title: _s(context, 'Mes statistiques', 'My statistics'),
                     badge: _s(context, 'Personnel', 'Personal'),
                   )),
-                  gap(12),
-                  box(_MyStats(projectsAsync: projectsAsync)),
-                  gap(110 + bottom),
+                  gap(10),
+                  box(_MyStats(mineAsync: mineAsync)),
+                  gap(96 + bottom),
                 ],
               ),
             ),
-
-            // DOCK
             Positioned(
               left: 0,
               right: 0,
-              bottom: 14 + bottom,
-              child: Center(
-                child: _Dock(onNew: _newProject, onSite: _createSite),
-              ),
+              bottom: 12 + bottom,
+              child: Center(child: _Dock(onNew: _newProject, onSite: _createSite)),
             ),
           ],
         ),
@@ -435,38 +468,25 @@ class _ThixIaHomePageState extends ConsumerState<ThixIaHomePage> {
 class _SoftBackdrop extends StatelessWidget {
   const _SoftBackdrop();
   @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: RepaintBoundary(
-        child: CustomPaint(painter: _BackdropPainter()),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _BackdropPainter())));
 }
 
 class _BackdropPainter extends CustomPainter {
+  const _BackdropPainter();
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = _K.bg);
-    final top = Rect.fromLTWH(0, 0, size.width, size.height * 0.38);
+    final top = Rect.fromLTWH(0, 0, size.width, size.height * 0.34);
     canvas.drawRect(
       top,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [ThixPolicy.primary.withValues(alpha: 0.07), Colors.transparent],
+          colors: [ThixPolicy.primary.withValues(alpha: 0.06), Colors.transparent],
         ).createShader(top),
     );
-    final grid = Paint()
-      ..color = ThixPolicy.primary.withValues(alpha: 0.035)
-      ..strokeWidth = 1;
-    for (double x = 0; x <= size.width; x += 28) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height * 0.5), grid);
-    }
-    for (double y = 0; y <= size.height * 0.5; y += 28) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
   }
 
   @override
@@ -478,13 +498,15 @@ class _BackdropPainter extends CustomPainter {
 // ============================================================================
 
 class _TopBar extends StatelessWidget {
+  const _TopBar();
+
   @override
   Widget build(BuildContext context) {
     return SliverAppBar(
       pinned: true,
       elevation: 0,
       scrolledUnderElevation: 0,
-      toolbarHeight: 64,
+      toolbarHeight: 54,
       automaticallyImplyLeading: false,
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -493,7 +515,7 @@ class _TopBar extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
           child: Container(
             decoration: BoxDecoration(
-              color: _K.surface.withValues(alpha: 0.80),
+              color: _K.surface.withValues(alpha: 0.86),
               border: const Border(bottom: BorderSide(color: _K.line)),
             ),
           ),
@@ -508,60 +530,47 @@ class _TopBar extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    gradient: _K.brand,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: _K.glow(ThixPolicy.primary, 0.28),
-                  ),
-                  child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 21),
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(gradient: _K.brand, borderRadius: BorderRadius.circular(10), boxShadow: _K.glow(ThixPolicy.primary, 0.22)),
+                  child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 18),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text.rich(
-                        const TextSpan(children: [
+                      const Text.rich(
+                        TextSpan(children: [
                           TextSpan(text: 'Sona', style: TextStyle(color: _K.ink)),
                           TextSpan(text: ' S.I', style: TextStyle(color: ThixPolicy.primary)),
                         ]),
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.4, height: 1.1),
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: -0.3, height: 1.1),
                       ),
                       Text(
                         _s(context, 'Votre copilote business', 'Your business copilot'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: _K.muted),
+                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _K.muted),
                       ),
                     ],
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: _K.bg,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: _K.line),
-                  ),
-                  child: Text(_lang(context) == 'fr' ? 'FR' : 'EN',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _K.ink)),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(color: _K.bg, borderRadius: BorderRadius.circular(8), border: Border.all(color: _K.line)),
+                  child: Text(_lang(context) == 'fr' ? 'FR' : 'EN', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: _K.ink)),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 7),
                 Semantics(
                   button: true,
                   label: 'Notifications',
                   child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: _K.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: _K.line),
-                    ),
-                    child: const Icon(Icons.notifications_none_rounded, size: 21, color: _K.ink),
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: _K.line)),
+                    child: const Icon(Icons.notifications_none_rounded, size: 18, color: _K.ink),
                   ),
                 ),
               ],
@@ -595,7 +604,7 @@ class _Welcome extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: _kPad),
       child: profileAsync.when(
-        loading: () => const SizedBox(height: 64, child: Align(alignment: Alignment.centerLeft, child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4)))),
+        loading: () => const SizedBox(height: 46, child: Align(alignment: Alignment.centerLeft, child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2)))),
         error: (_, __) => _body(context, _s(context, 'Utilisateur', 'User'), null, null, ''),
         data: (p) {
           final city = (p?['city'] as String?)?.trim();
@@ -625,39 +634,34 @@ class _Welcome extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 60,
-          height: 60,
-          padding: const EdgeInsets.all(2.5),
-          decoration: BoxDecoration(gradient: _K.brand, borderRadius: BorderRadius.circular(20), boxShadow: _K.glow(ThixPolicy.primary, 0.22)),
+          width: 46,
+          height: 46,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(gradient: _K.brand, borderRadius: BorderRadius.circular(15)),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(17.5),
+            borderRadius: BorderRadius.circular(13),
             child: Container(
               color: _K.surface,
               child: hasPhoto
-                  ? CachedNetworkImage(
-                      imageUrl: photo,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => _initial(name),
-                    )
+                  ? CachedNetworkImage(imageUrl: photo, fit: BoxFit.cover, errorWidget: (_, __, ___) => _initial(name))
                   : _initial(name),
             ),
           ),
         ),
-        const SizedBox(width: 14),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('$greet,', style: const TextStyle(fontSize: 12.5, color: _K.inkSoft, fontWeight: FontWeight.w600)),
-              Text(name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: _K.ink, letterSpacing: -0.5, height: 1.15)),
-              const SizedBox(height: 6),
-              Wrap(spacing: 6, runSpacing: 4, children: [
-                if (role != null && role.isNotEmpty) _chip(Icons.work_outline_rounded, role, ThixPolicy.primary),
-                if (loc.isNotEmpty) _chip(Icons.location_on_outlined, loc, _K.inkSoft),
-              ]),
+              Text('$greet,', style: const TextStyle(fontSize: 11.5, color: _K.inkSoft, fontWeight: FontWeight.w600, height: 1.1)),
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: _K.ink, letterSpacing: -0.3, height: 1.2)),
+              if ((role != null && role.isNotEmpty) || loc.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Wrap(spacing: 5, runSpacing: 3, children: [
+                  if (role != null && role.isNotEmpty) _chip(Icons.work_outline_rounded, role, ThixPolicy.primary),
+                  if (loc.isNotEmpty) _chip(Icons.location_on_outlined, loc, _K.inkSoft),
+                ]),
+              ],
             ],
           ),
         ),
@@ -666,17 +670,16 @@ class _Welcome extends StatelessWidget {
   }
 
   Widget _initial(String name) => Center(
-        child: Text(name.isNotEmpty ? name[0].toUpperCase() : '?',
-            style: const TextStyle(color: ThixPolicy.primary, fontWeight: FontWeight.w900, fontSize: 24)),
+        child: Text(name.isNotEmpty ? name[0].toUpperCase() : '?', style: const TextStyle(color: ThixPolicy.primary, fontWeight: FontWeight.w900, fontSize: 19)),
       );
 
   Widget _chip(IconData i, String t, Color c) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: c.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8)),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(color: c.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(6)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(i, size: 12, color: c),
-          const SizedBox(width: 4),
-          Flexible(child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c))),
+          Icon(i, size: 10.5, color: c),
+          const SizedBox(width: 3),
+          Flexible(child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: c))),
         ]),
       );
 }
@@ -700,23 +703,21 @@ class _SectionHeader extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(9)),
-            child: Icon(icon, size: 17, color: ThixPolicy.primary),
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+            child: Icon(icon, size: 15, color: ThixPolicy.primary),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, color: _K.ink, letterSpacing: -0.3)),
-          ),
+          const SizedBox(width: 9),
+          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: _K.ink, letterSpacing: -0.2))),
           if (badge != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: _K.green.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(color: _K.green.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(7)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.person_rounded, size: 12, color: _K.green),
-                const SizedBox(width: 4),
-                Text(badge!, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: _K.green)),
+                const Icon(Icons.person_rounded, size: 11, color: _K.green),
+                const SizedBox(width: 3),
+                Text(badge!, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _K.green)),
               ]),
             ),
           if (actionLabel != null && onAction != null)
@@ -726,9 +727,9 @@ class _SectionHeader extends StatelessWidget {
               child: GestureDetector(
                 onTap: onAction,
                 child: Row(children: [
-                  Text(actionLabel!, style: const TextStyle(color: ThixPolicy.primary, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  Text(actionLabel!, style: const TextStyle(color: ThixPolicy.primary, fontWeight: FontWeight.w800, fontSize: 12)),
                   const SizedBox(width: 3),
-                  const Icon(Icons.arrow_forward_rounded, size: 14, color: ThixPolicy.primary),
+                  const Icon(Icons.arrow_forward_rounded, size: 13, color: ThixPolicy.primary),
                 ]),
               ),
             ),
@@ -769,16 +770,16 @@ class _CopilotHeroState extends State<_CopilotHero> with SingleTickerProviderSta
             widget.onAction(a);
           },
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.26)),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 15, color: Colors.white),
-              const SizedBox(width: 6),
-              Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+              Icon(icon, size: 13, color: Colors.white),
+              const SizedBox(width: 5),
+              Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
             ]),
           ),
         ),
@@ -794,25 +795,25 @@ class _CopilotHeroState extends State<_CopilotHero> with SingleTickerProviderSta
           final t = _c.value;
           return Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(28),
+              borderRadius: BorderRadius.circular(22),
               gradient: LinearGradient(
                 begin: Alignment.lerp(Alignment.topLeft, Alignment.bottomLeft, t)!,
                 end: Alignment.lerp(Alignment.bottomRight, Alignment.topRight, t)!,
                 colors: const [ThixPolicy.primary, Color(0xFF4F46E5), _K.violet],
               ),
-              boxShadow: _K.glow(ThixPolicy.primary),
+              boxShadow: _K.glow(ThixPolicy.primary, 0.22),
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(28),
+              borderRadius: BorderRadius.circular(22),
               child: Stack(
                 children: [
-                  Positioned(right: -34 + t * 12, top: -40, child: _blob(150, 0.10)),
-                  Positioned(left: -30, bottom: -50 + t * 10, child: _blob(120, 0.07)),
+                  Positioned(right: -30 + t * 10, top: -34, child: _blob(110, 0.10)),
+                  Positioned(left: -26, bottom: -40 + t * 8, child: _blob(90, 0.07)),
                   for (var i = 0; i < 3; i++)
                     Positioned(
-                      right: 28 + i * 34.0,
-                      top: 22 + math.sin((t + i * 0.33) * math.pi * 2) * 10,
-                      child: Icon(Icons.star_rounded, size: 15 - i * 3.0, color: Colors.white.withValues(alpha: 0.42 - i * 0.1)),
+                      right: 22 + i * 26.0,
+                      top: 16 + math.sin((t + i * 0.33) * math.pi * 2) * 7,
+                      child: Icon(Icons.star_rounded, size: 12 - i * 2.0, color: Colors.white.withValues(alpha: 0.42 - i * 0.1)),
                     ),
                   child!,
                 ],
@@ -821,60 +822,59 @@ class _CopilotHeroState extends State<_CopilotHero> with SingleTickerProviderSta
           );
         },
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.26)),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.psychology_alt_rounded, size: 14, color: Colors.white),
-                  const SizedBox(width: 6),
-                  Text(_s(context, 'COPILOTE IA', 'AI COPILOT'),
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                  const Icon(Icons.psychology_alt_rounded, size: 12, color: Colors.white),
+                  const SizedBox(width: 5),
+                  Text(_s(context, 'COPILOTE IA', 'AI COPILOT'), style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.9)),
                 ]),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               Text(_s(context, 'Analysez votre idée en un instant', 'Analyze your idea instantly'),
-                  style: const TextStyle(color: Colors.white, fontSize: 24, height: 1.15, fontWeight: FontWeight.w900, letterSpacing: -0.6)),
-              const SizedBox(height: 6),
+                  style: const TextStyle(color: Colors.white, fontSize: 19, height: 1.15, fontWeight: FontWeight.w900, letterSpacing: -0.4)),
+              const SizedBox(height: 4),
               Text(_s(context, 'Des analyses rapides, précises et actionnables.', 'Fast, accurate and actionable insights.'),
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.88), fontSize: 13, fontWeight: FontWeight.w500)),
-              const SizedBox(height: 16),
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.88), fontSize: 12, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 12),
               Semantics(
                 button: true,
                 label: _s(context, 'Décrire mon projet', 'Describe my project'),
                 child: GestureDetector(
                   onTap: widget.onStart,
                   child: Container(
-                    height: 54,
-                    padding: const EdgeInsets.only(left: 14, right: 6),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: _K.soft(0.12, 14, 6)),
+                    height: 44,
+                    padding: const EdgeInsets.only(left: 12, right: 5),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(13), boxShadow: _K.soft(0.10, 10, 4)),
                     child: Row(children: [
-                      const Icon(Icons.edit_note_rounded, color: _K.muted, size: 22),
-                      const SizedBox(width: 10),
+                      const Icon(Icons.edit_note_rounded, color: _K.muted, size: 19),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(_s(context, 'Décrivez votre projet…', 'Describe your project…'),
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _K.muted, fontWeight: FontWeight.w600, fontSize: 14)),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _K.muted, fontWeight: FontWeight.w600, fontSize: 13)),
                       ),
                       Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(gradient: _K.brand, borderRadius: BorderRadius.circular(12)),
-                        child: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 22),
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(gradient: _K.brand, borderRadius: BorderRadius.circular(10)),
+                        child: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 18),
                       ),
                     ]),
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              Wrap(spacing: 8, runSpacing: 8, children: [
+              const SizedBox(height: 10),
+              Wrap(spacing: 7, runSpacing: 7, children: [
                 _shortcut(Icons.query_stats_rounded, _s(context, 'Marché', 'Market'), ThixQuickAction.market),
                 _shortcut(Icons.payments_rounded, 'Finance', ThixQuickAction.businessPlan),
                 _shortcut(Icons.gavel_rounded, _s(context, 'Juridique', 'Legal'), ThixQuickAction.legal),
@@ -890,7 +890,7 @@ class _CopilotHeroState extends State<_CopilotHero> with SingleTickerProviderSta
 }
 
 // ============================================================================
-// GRILLE D'ACTIONS 2×2
+// GRILLE D'ACTIONS 2×2 (tuiles horizontales compactes)
 // ============================================================================
 
 class _ActionGrid extends StatelessWidget {
@@ -900,8 +900,8 @@ class _ActionGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = <(IconData, Color, String, String, ThixQuickAction)>[
-      (Icons.tips_and_updates_rounded, ThixPolicy.primary, _s(context, 'Idée', 'Idea'), _s(context, 'Brainstorming guidé', 'Guided brainstorming'), ThixQuickAction.idea),
-      (Icons.query_stats_rounded, _K.violet, _s(context, 'Marché', 'Market'), _s(context, 'Tendances & données', 'Trends & data'), ThixQuickAction.market),
+      (Icons.tips_and_updates_rounded, ThixPolicy.primary, _s(context, 'Idée', 'Idea'), _s(context, 'Brainstorming', 'Brainstorming'), ThixQuickAction.idea),
+      (Icons.query_stats_rounded, _K.violet, _s(context, 'Marché', 'Market'), _s(context, 'Tendances & data', 'Trends & data'), ThixQuickAction.market),
       (Icons.request_quote_rounded, _K.cyan, 'Business plan', _s(context, 'Plan financier', 'Financial plan'), ThixQuickAction.businessPlan),
       (Icons.gavel_rounded, _K.amber, _s(context, 'Juridique', 'Legal'), _s(context, 'Lois & normes', 'Laws & norms'), ThixQuickAction.legal),
     ];
@@ -912,9 +912,9 @@ class _ActionGrid extends StatelessWidget {
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 1.22,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 2.45,
         children: [
           for (final it in items)
             _ActionTile(
@@ -947,35 +947,32 @@ class _ActionTile extends StatelessWidget {
       label: title,
       child: Material(
         color: _K.surface,
-        elevation: 0,
         clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: _K.line)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: _K.line)),
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [tint.withValues(alpha: 0.18), tint.withValues(alpha: 0.06)]),
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(icon, color: tint, size: 23),
-                  ),
-                  const Spacer(),
-                  const Icon(Icons.arrow_outward_rounded, size: 17, color: _K.muted),
-                ]),
-                const Spacer(),
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: _K.ink, height: 1.15)),
-                const SizedBox(height: 2),
-                Text(tag, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: _K.inkSoft, fontWeight: FontWeight.w600)),
-              ],
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(color: tint.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                child: Icon(icon, color: tint, size: 18),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: _K.ink, height: 1.15)),
+                    Text(tag, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: _K.inkSoft, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, size: 16, color: _K.muted),
+            ]),
           ),
         ),
       ),
@@ -996,13 +993,8 @@ class _PortfolioCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: _kPad),
       child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: _K.surface,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: _K.line),
-          boxShadow: _K.soft(0.05, 18, 8),
-        ),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: _K.line), boxShadow: _K.soft(0.04, 14, 6)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1010,63 +1002,59 @@ class _PortfolioCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(gradient: _K.site, borderRadius: BorderRadius.circular(18), boxShadow: _K.glow(const Color(0xFF2563EB), 0.25)),
-                  child: const Icon(Icons.web_rounded, color: Colors.white, size: 28),
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(gradient: _K.site, borderRadius: BorderRadius.circular(13)),
+                  child: const Icon(Icons.web_rounded, color: Colors.white, size: 22),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 11),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(color: const Color(0xFF2563EB).withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
-                        child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(Icons.verified_rounded, size: 12, color: Color(0xFF2563EB)),
-                          SizedBox(width: 4),
-                          Text('THIX PORTFOLIO', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: Color(0xFF2563EB), letterSpacing: 0.8)),
-                        ]),
-                      ),
-                      const SizedBox(height: 8),
+                      Row(children: const [
+                        Icon(Icons.verified_rounded, size: 11, color: Color(0xFF2563EB)),
+                        SizedBox(width: 4),
+                        Text('THIX PORTFOLIO', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFF2563EB), letterSpacing: 0.8)),
+                      ]),
+                      const SizedBox(height: 3),
                       Text(_s(context, 'Votre entreprise mérite un site pro', 'Your business deserves a pro website'),
-                          style: const TextStyle(fontSize: 16.5, height: 1.2, fontWeight: FontWeight.w900, color: _K.ink, letterSpacing: -0.3)),
-                      const SizedBox(height: 4),
-                      Text(_s(context, 'Créez votre portfolio animé et partagez votre THIX ID.', 'Create your animated portfolio and share your THIX ID.'),
-                          style: const TextStyle(fontSize: 12.5, color: _K.inkSoft, fontWeight: FontWeight.w500, height: 1.35)),
+                          style: const TextStyle(fontSize: 14, height: 1.2, fontWeight: FontWeight.w900, color: _K.ink, letterSpacing: -0.2)),
+                      const SizedBox(height: 2),
+                      Text(_s(context, 'Portfolio animé, partagez votre THIX ID.', 'Animated portfolio, share your THIX ID.'),
+                          style: const TextStyle(fontSize: 11, color: _K.inkSoft, fontWeight: FontWeight.w500, height: 1.3)),
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 11),
             Row(children: [
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: onCreate,
-                  icon: const Icon(Icons.add_business_rounded, size: 18),
-                  label: Text(_s(context, 'Créer mon site', 'Create my site'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                  icon: const Icon(Icons.add_business_rounded, size: 16),
+                  label: Text(_s(context, 'Créer mon site', 'Create my site'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: ThixPolicy.primary,
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: onMine,
-                  icon: const Icon(Icons.folder_special_rounded, size: 18),
-                  label: Text(_s(context, 'Mes sites', 'My sites'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                  icon: const Icon(Icons.folder_special_rounded, size: 16),
+                  label: Text(_s(context, 'Mes sites', 'My sites'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: ThixPolicy.primary,
-                    side: BorderSide(color: ThixPolicy.primary.withValues(alpha: 0.4), width: 1.4),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    side: BorderSide(color: ThixPolicy.primary.withValues(alpha: 0.4), width: 1.2),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                   ),
                 ),
               ),
@@ -1079,7 +1067,7 @@ class _PortfolioCard extends StatelessWidget {
 }
 
 // ============================================================================
-// MOTEURS SPÉCIALISÉS — GRILLE 3 COLONNES
+// MOTEURS SPÉCIALISÉS — GRILLE 3 COLONNES COMPACTE
 // ============================================================================
 
 class _EnginesGrid extends StatelessWidget {
@@ -1095,7 +1083,7 @@ class _EnginesGrid extends StatelessWidget {
       (Icons.business_center_rounded, _K.cyan, 'Business', () => onAction(ThixQuickAction.businessPlan)),
       (Icons.payments_rounded, _K.green, 'Finance', () => onAction(ThixQuickAction.businessPlan)),
       (Icons.gavel_rounded, _K.amber, _s(context, 'Juridique', 'Legal'), () => onAction(ThixQuickAction.legal)),
-      (Icons.palette_rounded, const Color(0xFFEC4899), 'Design', onDesign),
+      (Icons.palette_rounded, _K.pink, 'Design', onDesign),
     ];
 
     return Padding(
@@ -1104,9 +1092,9 @@ class _EnginesGrid extends StatelessWidget {
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisCount: 3,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.02,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 1.35,
         children: [
           for (final e in engines)
             Semantics(
@@ -1115,7 +1103,7 @@ class _EnginesGrid extends StatelessWidget {
               child: Material(
                 color: _K.surface,
                 clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: _K.line)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: _K.line)),
                 child: InkWell(
                   onTap: () {
                     HapticFeedback.selectionClick();
@@ -1125,13 +1113,13 @@ class _EnginesGrid extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(color: e.$2.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
-                        child: Icon(e.$1, color: e.$2, size: 23),
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(color: e.$2.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                        child: Icon(e.$1, color: e.$2, size: 17),
                       ),
-                      const SizedBox(height: 8),
-                      Text(e.$3, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _K.ink)),
+                      const SizedBox(height: 6),
+                      Text(e.$3, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _K.ink)),
                     ],
                   ),
                 ),
@@ -1144,18 +1132,18 @@ class _EnginesGrid extends StatelessWidget {
 }
 
 // ============================================================================
-// MES ANALYSES RÉCENTES
+// MES ANALYSES RÉCENTES (projets de l'utilisateur uniquement)
 // ============================================================================
 
 class _RecentList extends StatelessWidget {
-  const _RecentList({required this.projectsAsync, required this.onOpen, required this.onCreate});
-  final AsyncValue projectsAsync;
+  const _RecentList({required this.mineAsync, required this.onOpen, required this.onCreate});
+  final AsyncValue<List<ThixProject>> mineAsync;
   final void Function(String) onOpen;
   final VoidCallback onCreate;
 
   Widget _card(Widget child) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: _K.line), boxShadow: _K.soft(0.04, 12, 5)),
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: _K.line), boxShadow: _K.soft(0.03, 10, 4)),
         child: child,
       );
 
@@ -1163,36 +1151,35 @@ class _RecentList extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: _kPad),
-      child: projectsAsync.when(
-        loading: () => const Padding(padding: EdgeInsets.all(20), child: Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: ThixPolicy.primary)))),
+      child: mineAsync.when(
+        loading: () => const Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.6, color: ThixPolicy.primary)))),
         error: (e, _) => _card(Row(children: [
-          const Icon(Icons.error_outline_rounded, color: ThixPolicy.danger, size: 22),
-          const SizedBox(width: 12),
-          Expanded(child: Text(_s(context, 'Erreur : ${_Sanitizer.errorMessage(e)}', 'Error: ${_Sanitizer.errorMessage(e)}'), style: const TextStyle(color: _K.inkSoft))),
+          const Icon(Icons.error_outline_rounded, color: ThixPolicy.danger, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(_s(context, 'Erreur : ${_Sanitizer.errorMessage(e)}', 'Error: ${_Sanitizer.errorMessage(e)}'), style: const TextStyle(color: _K.inkSoft, fontSize: 12))),
         ])),
-        data: (projects) {
-          final list = _mine(projects);
+        data: (list) {
           if (list.isEmpty) {
             return _card(Column(children: [
               Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(color: _K.bg, borderRadius: BorderRadius.circular(16)),
-                child: const Icon(Icons.folder_open_rounded, size: 26, color: _K.muted),
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: _K.bg, borderRadius: BorderRadius.circular(12)),
+                child: const Icon(Icons.folder_open_rounded, size: 21, color: _K.muted),
               ),
+              const SizedBox(height: 8),
+              Text(_s(context, 'Aucune analyse pour le moment', 'No analyses yet'), style: const TextStyle(color: _K.inkSoft, fontWeight: FontWeight.w700, fontSize: 12.5)),
               const SizedBox(height: 10),
-              Text(_s(context, 'Aucune analyse pour le moment', 'No analyses yet'), style: const TextStyle(color: _K.inkSoft, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: onCreate,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(_s(context, 'Créer un projet', 'Create a project')),
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: Text(_s(context, 'Créer un projet', 'Create a project'), style: const TextStyle(fontSize: 12)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _K.ink,
                   foregroundColor: Colors.white,
                   elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
               ),
             ]));
@@ -1208,7 +1195,7 @@ class _RecentList extends StatelessWidget {
               final active = p.isActive;
 
               return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Semantics(
                   button: true,
                   label: name,
@@ -1219,41 +1206,40 @@ class _RecentList extends StatelessWidget {
                     },
                     child: _card(Row(children: [
                       Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
-                        child: const Icon(Icons.folder_rounded, color: ThixPolicy.primary, size: 23),
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(11)),
+                        child: const Icon(Icons.folder_rounded, color: ThixPolicy.primary, size: 19),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Row(children: [
-                            Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _K.ink))),
-                            const SizedBox(width: 8),
+                            Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _K.ink))),
+                            const SizedBox(width: 6),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                              decoration: BoxDecoration(color: (active ? _K.green : _K.amber).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(7)),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(color: (active ? _K.green : _K.amber).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
                               child: Text(active ? _s(context, 'Actif', 'Active') : _s(context, 'Brouillon', 'Draft'),
-                                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: active ? _K.green : _K.amber)),
+                                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: active ? _K.green : _K.amber)),
                             ),
                           ]),
-                          const SizedBox(height: 2),
-                          Text('$code • $sector', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: _K.inkSoft, fontWeight: FontWeight.w500)),
-                          const SizedBox(height: 8),
+                          Text('$code • $sector', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, color: _K.inkSoft, fontWeight: FontWeight.w500)),
+                          const SizedBox(height: 6),
                           Row(children: [
                             Expanded(
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(value: progress, minHeight: 6, backgroundColor: _K.line, valueColor: const AlwaysStoppedAnimation(ThixPolicy.primary)),
+                                borderRadius: BorderRadius.circular(3),
+                                child: LinearProgressIndicator(value: progress, minHeight: 5, backgroundColor: _K.line, valueColor: const AlwaysStoppedAnimation(ThixPolicy.primary)),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Text('$pct%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: _K.ink)),
+                            const SizedBox(width: 7),
+                            Text('$pct%', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: _K.ink)),
                           ]),
                         ]),
                       ),
-                      const SizedBox(width: 6),
-                      const Icon(Icons.chevron_right_rounded, color: _K.muted, size: 22),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded, color: _K.muted, size: 19),
                     ])),
                   ),
                 ),
@@ -1271,26 +1257,25 @@ class _RecentList extends StatelessWidget {
 // ============================================================================
 
 class _MyStats extends StatelessWidget {
-  const _MyStats({required this.projectsAsync});
-  final AsyncValue projectsAsync;
+  const _MyStats({required this.mineAsync});
+  final AsyncValue<List<ThixProject>> mineAsync;
 
   @override
   Widget build(BuildContext context) {
-    return projectsAsync.when(
-      loading: () => const SizedBox(height: 120),
+    return mineAsync.when(
+      loading: () => const SizedBox(height: 90),
       error: (_, __) => const SizedBox.shrink(),
-      data: (projects) {
-        final list = _mine(projects);
-        final active = list.where((p) => p.isActive || p.status == 'draft').length;
+      data: (list) {
+        final active = list.where((p) => p.isActive).length;
         final analyses = list.fold<int>(0, (s, p) => s + p.analysesCount);
-        final countries = list.map((p) => p.country).where((c) => c.trim().isNotEmpty).toSet();
+        final countries = list.map((p) => p.country.trim()).where((c) => c.isNotEmpty).toSet();
         final avg = list.isEmpty ? 0 : (list.fold<double>(0, (s, p) => s + p.progress) / list.length * 100).round();
 
         final stats = <(String, String, IconData, Color)>[
           ('$analyses', _s(context, 'Analyses réalisées', 'Analyses done'), Icons.insights_rounded, ThixPolicy.primary),
           ('$active', _s(context, 'Projets actifs', 'Active projects'), Icons.rocket_launch_rounded, _K.violet),
           ('${countries.length}', _s(context, 'Pays ciblés', 'Target countries'), Icons.public_rounded, _K.cyan),
-          ('$avg%', _s(context, 'Progression moyenne', 'Average progress'), Icons.donut_large_rounded, _K.amber),
+          ('$avg%', _s(context, 'Progression moy.', 'Avg. progress'), Icons.donut_large_rounded, _K.amber),
         ];
 
         return Padding(
@@ -1299,36 +1284,35 @@ class _MyStats extends StatelessWidget {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             crossAxisCount: 2,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 1.75,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 2.45,
             children: [
               for (final s in stats)
                 Semantics(
                   label: '${s.$1} ${s.$2}',
                   child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: _K.line), boxShadow: _K.soft(0.04, 10, 4)),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(children: [
-                          Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(color: s.$4.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(9)),
-                            child: Icon(s.$3, size: 17, color: s.$4),
-                          ),
-                          const Spacer(),
-                          Container(width: 7, height: 7, decoration: BoxDecoration(color: s.$4, shape: BoxShape.circle)),
-                        ]),
-                        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(s.$1, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _K.ink, letterSpacing: -0.6, height: 1.05)),
-                          Text(s.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: _K.inkSoft, fontWeight: FontWeight.w600)),
-                        ]),
-                      ],
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: _K.line)),
+                    child: Row(children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(color: s.$4.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                        child: Icon(s.$3, size: 17, color: s.$4),
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.$1, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _K.ink, letterSpacing: -0.4, height: 1.05)),
+                            Text(s.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: _K.inkSoft, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                    ]),
                   ),
                 ),
             ],
@@ -1340,7 +1324,7 @@ class _MyStats extends StatelessWidget {
 }
 
 // ============================================================================
-// DOCK FLOTTANT
+// DOCK FLOTTANT (compact)
 // ============================================================================
 
 class _Dock extends StatelessWidget {
@@ -1350,16 +1334,16 @@ class _Dock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(18),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Container(
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
-            color: _K.surface.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(22),
+            color: _K.surface.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: _K.line),
-            boxShadow: _K.soft(0.12, 24, 10),
+            boxShadow: _K.soft(0.10, 20, 8),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1370,29 +1354,29 @@ class _Dock extends StatelessWidget {
                 child: GestureDetector(
                   onTap: onNew,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-                    decoration: BoxDecoration(gradient: _K.brand, borderRadius: BorderRadius.circular(16), boxShadow: _K.glow(ThixPolicy.primary, 0.25)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(gradient: _K.brand, borderRadius: BorderRadius.circular(13)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.add_rounded, color: Colors.white, size: 20),
-                      const SizedBox(width: 6),
-                      Text(_s(context, 'Nouveau projet', 'New project'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                      const Icon(Icons.add_rounded, color: Colors.white, size: 17),
+                      const SizedBox(width: 5),
+                      Text(_s(context, 'Nouveau projet', 'New project'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
                     ]),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Semantics(
                 button: true,
                 label: _s(context, 'Mon site', 'My site'),
                 child: GestureDetector(
                   onTap: onSite,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                    decoration: BoxDecoration(color: _K.bg, borderRadius: BorderRadius.circular(16), border: Border.all(color: _K.line)),
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                    decoration: BoxDecoration(color: _K.bg, borderRadius: BorderRadius.circular(13), border: Border.all(color: _K.line)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.web_rounded, color: ThixPolicy.primary, size: 19),
-                      const SizedBox(width: 6),
-                      Text(_s(context, 'Mon site', 'My site'), style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800, fontSize: 13)),
+                      const Icon(Icons.web_rounded, color: ThixPolicy.primary, size: 16),
+                      const SizedBox(width: 5),
+                      Text(_s(context, 'Mon site', 'My site'), style: const TextStyle(color: _K.ink, fontWeight: FontWeight.w800, fontSize: 12)),
                     ]),
                   ),
                 ),
@@ -1416,9 +1400,9 @@ class _LoadingDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Container(
-        padding: const EdgeInsets.all(26),
-        decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(24), boxShadow: _K.soft(0.15, 40, 20)),
-        child: const SizedBox(width: 42, height: 42, child: CircularProgressIndicator(strokeWidth: 3.5, color: ThixPolicy.primary)),
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(color: _K.surface, borderRadius: BorderRadius.circular(20), boxShadow: _K.soft(0.15, 36, 16)),
+        child: const SizedBox(width: 34, height: 34, child: CircularProgressIndicator(strokeWidth: 3, color: ThixPolicy.primary)),
       ),
     );
   }
@@ -1432,37 +1416,37 @@ class _ProjectPickerSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DraggableScrollableSheet(
-      initialChildSize: 0.55,
+      initialChildSize: 0.5,
       minChildSize: 0.35,
       maxChildSize: 0.85,
       builder: (_, controller) => Container(
-        decoration: const BoxDecoration(color: _K.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+        decoration: const BoxDecoration(color: _K.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         child: Column(
           children: [
-            const SizedBox(height: 10),
-            Container(width: 44, height: 5, decoration: BoxDecoration(color: _K.line, borderRadius: BorderRadius.circular(3))),
+            const SizedBox(height: 8),
+            Container(width: 38, height: 4, decoration: BoxDecoration(color: _K.line, borderRadius: BorderRadius.circular(3))),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
+              padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
               child: Row(children: [
-                Expanded(child: Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: _K.ink))),
+                Expanded(child: Text(title, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, color: _K.ink))),
                 TextButton.icon(
                   onPressed: () {
                     Navigator.pop(context);
                     context.push(ThixIARoutes.createProject);
                   },
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(_s(context, 'Nouveau', 'New'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(_s(context, 'Nouveau', 'New'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
                   style: TextButton.styleFrom(foregroundColor: ThixPolicy.primary),
                 ),
               ]),
             ),
             const Divider(height: 1, color: _K.line),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 4),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(_s(context, 'Sélectionnez un de vos projets', 'Select one of your projects'),
-                    style: const TextStyle(color: _K.inkSoft, fontWeight: FontWeight.w600, fontSize: 12.5)),
+                    style: const TextStyle(color: _K.inkSoft, fontWeight: FontWeight.w600, fontSize: 12)),
               ),
             ),
             Expanded(
@@ -1475,16 +1459,17 @@ class _ProjectPickerSheet extends StatelessWidget {
                   final name = _Sanitizer.text(p.name, maxLength: _kMaxNameLength);
                   final code = _Sanitizer.text(p.projectCode, maxLength: _kMaxCodeLength);
                   return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
                     leading: Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
-                      child: const Icon(Icons.folder_rounded, color: ThixPolicy.primary, size: 22),
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(color: ThixPolicy.primary.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(11)),
+                      child: const Icon(Icons.folder_rounded, color: ThixPolicy.primary, size: 19),
                     ),
-                    title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _K.ink)),
-                    subtitle: Text('$code • $pct%', style: const TextStyle(fontSize: 12.5, color: _K.inkSoft, fontWeight: FontWeight.w600)),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: _K.muted, size: 22),
+                    title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _K.ink)),
+                    subtitle: Text('$code • $pct%', style: const TextStyle(fontSize: 11.5, color: _K.inkSoft, fontWeight: FontWeight.w600)),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: _K.muted, size: 20),
                     onTap: () => Navigator.pop(context, p),
                   );
                 },
