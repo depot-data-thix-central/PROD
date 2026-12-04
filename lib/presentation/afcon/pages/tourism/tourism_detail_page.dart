@@ -23,7 +23,9 @@ class TourismDetailPage extends ConsumerStatefulWidget {
 class _TourismDetailPageState extends ConsumerState<TourismDetailPage> {
   final _pc = PageController();
   int _page = 0;
-  Row? _guide; // guide choisi pour la réservation
+  
+  // ✅ Remplacé Row par TRow
+  TRow? _guide; // guide choisi pour la réservation
 
   @override
   void dispose() {
@@ -47,7 +49,8 @@ class _TourismDetailPageState extends ConsumerState<TourismDetailPage> {
     );
   }
 
-  Widget _body(BuildContext context, Row m, TL l) {
+  // ✅ Remplacé Row par TRow
+  Widget _body(BuildContext context, TRow m, TL l) {
     final k = widget.kind;
     final title = tS(m, k.nameCol);
     final gallery = <String>[
@@ -421,7 +424,8 @@ class _TourismDetailPageState extends ConsumerState<TourismDetailPage> {
     );
   }
 
-  void _openBooking(Row m, TL l) {
+  // ✅ Remplacé Row par TRow
+  void _openBooking(TRow m, TL l) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -437,8 +441,9 @@ class _TourismDetailPageState extends ConsumerState<TourismDetailPage> {
 
 class _BookingSheet extends ConsumerStatefulWidget {
   final TKind kind;
-  final Row row;
-  final Row? guide;
+  // ✅ Remplacé Row par TRow
+  final TRow row;
+  final TRow? guide;
   const _BookingSheet({required this.kind, required this.row, required this.guide});
   @override
   ConsumerState<_BookingSheet> createState() => _BookingSheetState();
