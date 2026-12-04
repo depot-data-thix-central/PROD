@@ -12,18 +12,19 @@ import 'tourism_models.dart';
 SupabaseClient get _sb => Supabase.instance.client;
 String? get tUid => _sb.auth.currentUser?.id;
 
-typedef TourismRow = Map<String, dynamic>;
+// ✅ ALIAS RENOMMÉ : TRow au lieu de Row (évite le conflit avec le widget Flutter Row)
+typedef TRow = Map<String, dynamic>;
 
 final tourismFilterProvider = StateProvider<TFilter>((_) => const TFilter());
 
-Future<List<TourismRow>> _fetchApproved(TKind k) async {
+Future<List<TRow>> _fetchApproved(TKind k) async {
   final r = await _sb.from(k.table).select().eq('status', 'approved').order('created_at', ascending: false).limit(150);
-  return List<TourismRow>.from(r);
+  return List<TRow>.from(r);
 }
 
 // ─── Catalogue public ───
 final tourismCatalogProvider = FutureProvider<TCatalog>((ref) async {
-  final res = await Future.wait(TKind.values.map((k) => _fetchApproved(k).catchError((_) => <TourismRow>[])));
+  final res = await Future.wait(TKind.values.map((k) => _fetchApproved(k).catchError((_) => <TRow>[])));
   List<TItem> mk(TKind k) => res[k.index].map((m) => TItem.fromMap(k, m)).toList();
   return TCatalog(
     sites: mk(TKind.site),
@@ -38,33 +39,33 @@ final tourismCatalogProvider = FutureProvider<TCatalog>((ref) async {
 // ─── Hero ───
 final tourismHeroProvider = FutureProvider<List<THero>>((ref) async {
   final r = await _sb.from('tourism_hero').select().order('sort').order('created_at');
-  return List<TourismRow>.from(r).map(THero.fromMap).toList();
+  return List<TRow>.from(r).map(THero.fromMap).toList();
 });
 
 Future<void> tourismHeroAdd(String url) async => _sb.from('tourism_hero').insert({'url': url});
 Future<void> tourismHeroDelete(String id) async => _sb.from('tourism_hero').delete().eq('id', id);
 
 // ─── Détail d'une ligne ───
-final tourismRowProvider = FutureProvider.family<TourismRow, (TKind, String)>((ref, a) async {
-  return TourismRow.from(await _sb.from(a.$1.table).select().eq('id', a.$2).single());
+final tourismRowProvider = FutureProvider.family<TRow, (TKind, String)>((ref, a) async {
+  return TRow.from(await _sb.from(a.$1.table).select().eq('id', a.$2).single());
 });
 
 // ─── Mes offres ───
-final tourismMineProvider = FutureProvider.family<List<TourismRow>, TKind>((ref, k) async {
+final tourismMineProvider = FutureProvider.family<List<TRow>, TKind>((ref, k) async {
   final u = tUid;
   if (u == null) return [];
   final r = await _sb.from(k.table).select().eq('owner_id', u).order('created_at', ascending: false);
-  return List<TourismRow>.from(r);
+  return List<TRow>.from(r);
 });
 
 // ─── Modération admin (kind, status) ───
-final tourismByStatusProvider = FutureProvider.family<List<TourismRow>, (TKind, String)>((ref, a) async {
+final tourismByStatusProvider = FutureProvider.family<List<TRow>, (TKind, String)>((ref, a) async {
   final r = await _sb.from(a.$1.table).select().eq('status', a.$2).order('created_at', ascending: false).limit(100);
-  return List<TourismRow>.from(r);
+  return List<TRow>.from(r);
 });
 
 // ─── CRUD ───
-Future<void> tourismSave(TKind k, String? id, TourismRow data, {required bool admin}) async {
+Future<void> tourismSave(TKind k, String? id, TRow data, {required bool admin}) async {
   final d = {...data};
   d['status'] = admin ? (d['status'] ?? 'approved') : 'pending';
   if (id == null) {
@@ -101,8 +102,8 @@ Future<String?> tourismPickUpload({String folder = 'misc'}) async {
 // ─── Réservations ───
 Future<void> tourismBook({
   required TKind kind,
-  required TourismRow row,
-  TourismRow? guide,
+  required TRow row,
+  TRow? guide,
   required DateTime date,
   required int qty,
   required double total,
@@ -128,18 +129,18 @@ Future<void> tourismBook({
   });
 }
 
-final tourismMyBookingsProvider = FutureProvider<List<TourismRow>>((ref) async {
+final tourismMyBookingsProvider = FutureProvider<List<TRow>>((ref) async {
   final u = tUid;
   if (u == null) return [];
   final r = await _sb.from('tourism_bookings').select().eq('user_id', u).order('created_at', ascending: false);
-  return List<TourismRow>.from(r);
+  return List<TRow>.from(r);
 });
 
-final tourismIncomingProvider = FutureProvider<List<TourismRow>>((ref) async {
+final tourismIncomingProvider = FutureProvider<List<TRow>>((ref) async {
   final u = tUid;
   if (u == null) return [];
   final r = await _sb.from('tourism_bookings').select().eq('provider_id', u).order('created_at', ascending: false);
-  return List<TourismRow>.from(r);
+  return List<TRow>.from(r);
 });
 
 Future<void> tourismBookingStatus(String id, String status) async =>
