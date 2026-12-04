@@ -1,18 +1,55 @@
-/// THIX SOS — Ajouter un secours via THIX ID
-/// ✅ Charte Blanc Dépoli : fond clair, verre dépoli, composition centrée
-/// ✅ Logique inchangée : lookup, validation E.164, addFromThix, haptique, pop(true)
+/// ============================================================================
+/// THIX SOS — AJOUTER UN SECOURS VIA THIX ID (charte institutionnelle claire)
+/// ----------------------------------------------------------------------------
+/// ✅ SÉCURISÉ : validation URL/téléphone, extraction safe, mounted checks,
+///    double-tap protection, invalidation du profil si l'ID change,
+///    protection contre les résultats de recherche obsolètes
+/// ✅ DESIGN : surfaces blanches, focus bleu, rouge réservé urgence/erreurs,
+///    cercles cohérents avec la homepage (1 rouge / 2 bleu / 3 neutre)
+/// ============================================================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:thix_id/core/theme/thix_design_policy.dart';
+import 'package:thix_id/core/theme/thix_ds.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 
 import '../providers/sos_providers.dart';
-import '../widgets/glass_box.dart';
 
+// ============================================================================
+// HELPERS DE VALIDATION
+// ============================================================================
+class _InputValidator {
+  /// Valide qu'une URL est safe (http/https + hôte non vide)
+  static bool isValidUrl(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    return (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
+  /// Valide un numéro de téléphone international (optionnel)
+  static bool isValidPhone(String? phone) {
+    if (phone == null || phone.trim().isEmpty) return true;
+    final cleaned = phone.replaceAll(RegExp(r'[^\d+]'), '');
+    return RegExp(r'^\+?[1-9]\d{6,14}$').hasMatch(cleaned);
+  }
+
+  /// Extrait une initiale de manière safe (pas de RangeError)
+  static String safeInitial(String? name, {String fallback = '?'}) {
+    if (name == null || name.trim().isEmpty) return fallback;
+    final trimmed = name.trim();
+    return trimmed[0].toUpperCase();
+  }
+}
+
+// ============================================================================
+// PAGE PRINCIPALE
+// ============================================================================
 class AjouterSecoursPage extends ConsumerStatefulWidget {
   const AjouterSecoursPage({super.key, this.initialCircle = 1});
+
   final int initialCircle;
 
   @override
@@ -36,21 +73,31 @@ class _AjouterSecoursPageState extends ConsumerState<AjouterSecoursPage> {
   void initState() {
     super.initState();
     _circle = widget.initialCircle.clamp(1, 3);
+    // ✅ AUDIT : si l'utilisateur modifie l'ID après une recherche réussie,
+    // le profil trouvé ne correspond plus → on l'invalide.
+    _thixCtrl.addListener(_onThixIdChanged);
   }
 
   @override
   void dispose() {
+    _thixCtrl.removeListener(_onThixIdChanged);
     _thixCtrl.dispose();
     _relationCtrl.dispose();
     _phoneCtrl.dispose();
     super.dispose();
   }
 
-  // ─── LOGIQUE MÉTIER (inchangée) ───
-  bool _isValidPhone(String phone) {
-    if (phone.trim().isEmpty) return true;
-    final cleaned = phone.replaceAll(RegExp(r'[^\d+]'), '');
-    return RegExp(r'^\+?[1-9]\d{6,14}$').hasMatch(cleaned);
+  void _onThixIdChanged() {
+    final profile = _profile;
+    if (profile == null) return;
+    final current = _thixCtrl.text.trim().toUpperCase();
+    final found = ((profile['thix_id'] as String?) ?? '').toUpperCase();
+    if (current != found) {
+      setState(() {
+        _profile = null;
+        _searchError = null;
+      });
+    }
   }
 
   String _displayName(Map<String, dynamic> p) {
@@ -73,15 +120,10 @@ class _AjouterSecoursPageState extends ConsumerState<AjouterSecoursPage> {
     return null;
   }
 
-  static bool _isValidUrl(String? url) {
-    if (url == null || url.isEmpty) return false;
-    final uri = Uri.tryParse(url);
-    if (uri == null) return false;
-    return uri.scheme == 'http' || uri.scheme == 'https';
-  }
-
+  // ✅ Double-tap protection + mounted checks + garde anti-résultat obsolète
   Future<void> _search() async {
     if (_searching) return;
+
     final raw = _thixCtrl.text.trim();
     if (raw.isEmpty) {
       setState(() {
@@ -90,16 +132,27 @@ class _AjouterSecoursPageState extends ConsumerState<AjouterSecoursPage> {
       });
       return;
     }
+
     setState(() {
       _searching = true;
       _searchError = null;
       _profile = null;
     });
+
     HapticFeedback.lightImpact();
+
     try {
       final profile =
           await ref.read(sosServiceProvider).lookupProfileByThixId(raw);
+
       if (!mounted) return;
+
+      // ✅ AUDIT : si le champ a changé pendant la requête, on ignore le résultat
+      if (_thixCtrl.text.trim().toUpperCase() != raw.toUpperCase()) {
+        setState(() => _searching = false);
+        return;
+      }
+
       if (profile == null) {
         setState(() {
           _searching = false;
@@ -107,6 +160,7 @@ class _AjouterSecoursPageState extends ConsumerState<AjouterSecoursPage> {
         });
         return;
       }
+
       setState(() {
         _searching = false;
         _profile = profile;
@@ -120,26 +174,33 @@ class _AjouterSecoursPageState extends ConsumerState<AjouterSecoursPage> {
     }
   }
 
+  // ✅ Double-tap protection + validation complète
   Future<void> _save() async {
     if (_saving) return;
+
     final profile = _profile;
     if (profile == null) {
       setState(() => _searchError = 'Recherchez d\'abord un THIX ID valide');
       return;
     }
+
     final phone = _phoneCtrl.text.trim();
-    if (phone.isNotEmpty && !_isValidPhone(phone)) {
+    if (phone.isNotEmpty && !_InputValidator.isValidPhone(phone)) {
       setState(() => _phoneError = 'Format de téléphone invalide');
       return;
     }
+
     setState(() {
       _saving = true;
       _phoneError = null;
     });
+
     HapticFeedback.mediumImpact();
+
     try {
       final thixId = (profile['thix_id'] as String?) ?? _thixCtrl.text.trim();
       final userId = profile['id'] as String;
+
       await ref.read(sosContactActionsProvider).addFromThix(
             thixId: thixId,
             contactUserId: userId,
@@ -151,619 +212,541 @@ class _AjouterSecoursPageState extends ConsumerState<AjouterSecoursPage> {
                 ? null
                 : _relationCtrl.text.trim(),
           );
+
       if (!mounted) return;
+
       HapticFeedback.heavyImpact();
-      _snack(context, AppLocalizations.of(context).t('sos_rescuer_saved'),
-          accent: ThixPolicy.success, icon: Icons.check_circle_rounded);
+      _showSnack(
+        AppLocalizations.of(context).t('sos_rescuer_saved'),
+        background: ThixDS.success,
+        icon: Icons.check_circle_rounded,
+      );
       Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      _snack(context,
-          '${AppLocalizations.of(context).t('common_error')} : $e',
-          accent: ThixPolicy.danger, icon: Icons.error_outline_rounded);
+      _showSnack(
+        '${AppLocalizations.of(context).t('common_error')} : $e',
+        background: ThixDS.danger,
+        icon: Icons.error_outline_rounded,
+      );
     }
   }
 
-  // ─── HELPERS UI (Blanc Dépoli) ───
-  static void _snack(BuildContext context, String message,
-      {required Color accent, required IconData icon}) {
+  void _showSnack(String message,
+      {required Color background, required IconData icon}) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            Icon(icon, color: accent, size: 18),
-            const SizedBox(width: 12),
+            Icon(icon, color: Colors.white, size: 18),
+            const SizedBox(width: ThixDS.s10),
             Expanded(
-              child: Text(message,
-                  style: ThixPolicy.bodyStyle.copyWith(
-                      color: ThixPolicy.ink, fontWeight: ThixPolicy.bold)),
+              child:
+                  Text(message, style: ThixDS.body.copyWith(color: Colors.white)),
             ),
           ],
         ),
-        backgroundColor: ThixPolicy.paper,
-        elevation: 6,
+        backgroundColor: background,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-          side: const BorderSide(color: ThixPolicy.hairline),
-        ),
+            borderRadius: BorderRadius.circular(ThixDS.rSm)),
       ),
     );
   }
-
-  InputDecoration _input(String hint, {String? error}) {
-    OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-          borderSide: BorderSide(color: c, width: w),
-        );
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.inkMuted),
-      filled: true,
-      fillColor: ThixPolicy.paper,
-      contentPadding: const EdgeInsets.symmetric(
-          horizontal: ThixPolicy.s16, vertical: ThixPolicy.s14),
-      enabledBorder: border(ThixPolicy.hairline),
-      focusedBorder: border(ThixPolicy.primary, 1.5),
-      errorText: error,
-      errorStyle:
-          ThixPolicy.captionStyle.copyWith(color: ThixPolicy.danger),
-      errorBorder: border(ThixPolicy.danger.withOpacity(0.6)),
-      focusedErrorBorder: border(ThixPolicy.danger, 1.5),
-    );
-  }
-
-  Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: ThixPolicy.s8),
-        child: Text(text,
-            textAlign: TextAlign.center,
-            style: ThixPolicy.labelStyle.copyWith(
-                color: ThixPolicy.inkSoft, fontWeight: ThixPolicy.bold)),
-      );
-
-  Widget _sectionHeader(String title, IconData icon, Color accent) => Column(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: ThixPolicy.tint(accent),
-              borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-            ),
-            child: Icon(icon, size: 18, color: accent),
-          ),
-          const SizedBox(height: ThixPolicy.s10),
-          Text(title,
-              textAlign: TextAlign.center,
-              style: ThixPolicy.h2Style.copyWith(color: ThixPolicy.ink)),
-        ],
-      );
-
-  Widget _errorLine(String message) => Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.error_outline_rounded,
-              size: 15, color: ThixPolicy.danger),
-          const SizedBox(width: ThixPolicy.s6),
-          Flexible(
-            child: Text(message,
-                textAlign: TextAlign.center,
-                style: ThixPolicy.captionStyle.copyWith(
-                    color: ThixPolicy.danger, fontWeight: ThixPolicy.semiBold)),
-          ),
-        ],
-      );
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+
     return Scaffold(
-      backgroundColor: ThixPolicy.canvas,
-      body: Stack(
-        children: [
-          // ─── HALOS PASTEL (identité SOS, très diffus) ───
-          Positioned(
-            top: -160,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: RepaintBoundary(
-                child: Container(
-                  width: 320,
-                  height: 320,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: ThixPolicy.danger.withOpacity(0.06),
-                    boxShadow: [
-                      BoxShadow(
-                          color: ThixPolicy.danger.withOpacity(0.08),
-                          blurRadius: 130,
-                          spreadRadius: 60),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+      backgroundColor: ThixDS.bg,
+      appBar: AppBar(
+        backgroundColor: ThixDS.surface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        shape: const Border(
+            bottom: BorderSide(color: ThixDS.border, width: 1)),
+        leading: Semantics(
+          button: true,
+          label: l10n.t('common_close'),
+          child: IconButton(
+            icon: const Icon(Icons.close_rounded, color: ThixDS.inkSoft),
+            onPressed: () => Navigator.pop(context),
           ),
-          Positioned(
-            bottom: -140,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: RepaintBoundary(
-                child: Container(
-                  width: 280,
-                  height: 280,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: ThixPolicy.primary.withOpacity(0.05),
-                    boxShadow: [
-                      BoxShadow(
-                          color: ThixPolicy.primary.withOpacity(0.06),
-                          blurRadius: 110,
-                          spreadRadius: 50),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          SafeArea(
-            child: Column(
-              children: [
-                _buildTopBar(l10n),
-                Expanded(
-                  child: ListView(
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: EdgeInsets.fromLTRB(16, 20, 16,
-                        24 + MediaQuery.of(context).padding.bottom),
-                    children: [
-                      // ─── BANDEAU INFO (verre teinté vert, centré) ───
-                      GlassBox(
-                        color: ThixPolicy.tint(ThixPolicy.success, 0.06),
-                        border: Border.all(
-                            color: ThixPolicy.success.withOpacity(0.25)),
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 34,
-                              height: 34,
-                              decoration: BoxDecoration(
-                                color: ThixPolicy.tint(ThixPolicy.success),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.info_outline_rounded,
-                                  color: ThixPolicy.success, size: 18),
-                            ),
-                            const SizedBox(height: ThixPolicy.s10),
-                            Text(l10n.t('sos_add_rescuer_info'),
-                                textAlign: TextAlign.center,
-                                style: ThixPolicy.bodySmallStyle
-                                    .copyWith(color: ThixPolicy.inkSoft)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: ThixPolicy.s24),
-
-                      // ─── CERCLE (3 tuiles centrées, carte unifiée) ───
-                      _sectionHeader(l10n.t('sos_circle'),
-                          Icons.blur_circular_rounded, ThixPolicy.primary),
-                      const SizedBox(height: ThixPolicy.s12),
-                      GlassBox(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: ThixPolicy.s12),
-                        child: IntrinsicHeight(
-                          child: Row(
-                            children: [
-                              for (final c in [1, 2, 3]) ...[
-                                Expanded(
-                                  child: _CircleChoice(
-                                    circle: c,
-                                    selected: _circle == c,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      setState(() => _circle = c);
-                                    },
-                                  ),
-                                ),
-                                if (c < 3)
-                                  const VerticalDivider(
-                                      width: 1,
-                                      thickness: 1,
-                                      indent: 8,
-                                      endIndent: 8,
-                                      color: ThixPolicy.hairline),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: ThixPolicy.s24),
-
-                      // ─── RECHERCHE THIX ID ───
-                      _sectionHeader('${l10n.t('sos_thix_id_label')} *',
-                          Icons.badge_rounded, ThixPolicy.primary),
-                      const SizedBox(height: ThixPolicy.s12),
-                      GlassBox(
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Semantics(
-                                    textField: true,
-                                    label: l10n.t('sos_thix_id_hint'),
-                                    child: TextField(
-                                      controller: _thixCtrl,
-                                      style: ThixPolicy.bodyStyle.copyWith(
-                                          fontWeight: ThixPolicy.bold),
-                                      textCapitalization:
-                                          TextCapitalization.characters,
-                                      autocorrect: false,
-                                      enableSuggestions: false,
-                                      textInputAction: TextInputAction.search,
-                                      decoration:
-                                          _input(l10n.t('sos_thix_id_hint')),
-                                      onSubmitted: (_) => _search(),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: ThixPolicy.s10),
-                                Semantics(
-                                  button: true,
-                                  label: 'Rechercher',
-                                  child: Material(
-                                    color: ThixPolicy.paper,
-                                    borderRadius:
-                                        BorderRadius.circular(ThixPolicy.rMd),
-                                    child: InkWell(
-                                      onTap: _searching ? null : _search,
-                                      borderRadius:
-                                          BorderRadius.circular(ThixPolicy.rMd),
-                                      child: Container(
-                                        width: 50,
-                                        height: 50,
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(
-                                              ThixPolicy.rMd),
-                                          border: Border.all(
-                                              color: ThixPolicy.hairline),
-                                        ),
-                                        child: Center(
-                                          child: _searching
-                                              ? const SizedBox(
-                                                  width: 18,
-                                                  height: 18,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                          color: ThixPolicy
-                                                              .danger),
-                                                )
-                                              : const Icon(
-                                                  Icons.search_rounded,
-                                                  color: ThixPolicy.danger,
-                                                  size: 22),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (_searchError != null) ...[
-                              const SizedBox(height: ThixPolicy.s10),
-                              _errorLine(_searchError!),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (_profile != null) ...[
-                        const SizedBox(height: ThixPolicy.s12),
-                        _buildProfileCard(_profile!, l10n),
-                      ],
-                      const SizedBox(height: ThixPolicy.s24),
-
-                      // ─── DÉTAILS (labels centrés) ───
-                      _label(l10n.t('sos_relation')),
-                      TextField(
-                        controller: _relationCtrl,
-                        style: ThixPolicy.bodyStyle
-                            .copyWith(fontWeight: ThixPolicy.semiBold),
-                        textInputAction: TextInputAction.next,
-                        decoration: _input(l10n.t('sos_relation_hint')),
-                      ),
-                      const SizedBox(height: ThixPolicy.s16),
-                      _label(l10n.t('sos_phone_optional')),
-                      TextField(
-                        controller: _phoneCtrl,
-                        style: ThixPolicy.bodyStyle
-                            .copyWith(fontWeight: ThixPolicy.semiBold),
-                        keyboardType: TextInputType.phone,
-                        textInputAction: TextInputAction.done,
-                        decoration: _input(l10n.t('sos_phone_hint'),
-                            error: _phoneError),
-                      ),
-                      const SizedBox(height: ThixPolicy.s28),
-
-                      // ─── ENREGISTRER (pilule rouge pleine largeur) ───
-                      _buildSaveButton(l10n),
-                      const SizedBox(height: ThixPolicy.s12),
-                      Text(l10n.t('sos_multiple_rescuers_info'),
-                          textAlign: TextAlign.center,
-                          style: ThixPolicy.microStyle
-                              .copyWith(color: ThixPolicy.inkMuted)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
+        title: Text(
+          l10n.t('sos_add_rescuer'),
+          style: ThixDS.title.copyWith(fontSize: 17),
+        ),
+        centerTitle: true,
       ),
-    );
-  }
-
-  // ─── EN-TÊTRE CENTRÉ, VERRE LUMINEUX ───
-  Widget _buildTopBar(AppLocalizations l10n) {
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-              horizontal: ThixPolicy.s16, vertical: ThixPolicy.s12),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.white.withOpacity(0.92),
-                Colors.white.withOpacity(0.78),
-              ],
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(
+            ThixDS.s16, ThixDS.s16, ThixDS.s16, ThixDS.s32),
+        children: [
+          // ─── Bandeau d'information (callout institutionnel) ───
+          Container(
+            padding: const EdgeInsets.all(ThixDS.s12),
+            decoration: BoxDecoration(
+              color: ThixDS.infoSoft,
+              borderRadius: BorderRadius.circular(ThixDS.rSm),
+              border: Border.all(color: ThixDS.info.withOpacity(0.25)),
             ),
-            border: const Border(
-              bottom: BorderSide(color: ThixPolicy.hairline),
-            ),
-          ),
-          child: Row(
-            children: [
-              Material(
-                color: ThixPolicy.paper,
-                shape: const CircleBorder(
-                    side: BorderSide(color: ThixPolicy.hairline)),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => Navigator.pop(context),
-                  child: const SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Icon(Icons.close_rounded,
-                        size: 20, color: ThixPolicy.ink),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.info_outline_rounded,
+                    size: 18, color: ThixDS.info),
+                const SizedBox(width: ThixDS.s10),
+                Expanded(
+                  child: Text(
+                    l10n.t('sos_add_rescuer_info'),
+                    style: ThixDS.caption.copyWith(
+                        color: ThixDS.inkSoft, height: 1.45),
                   ),
                 ),
-              ),
-              Expanded(
-                child: Text(l10n.t('sos_add_rescuer'),
-                    textAlign: TextAlign.center,
-                    style: ThixPolicy.h3Style.copyWith(
-                        color: ThixPolicy.ink, fontWeight: ThixPolicy.bold)),
-              ),
-              const SizedBox(width: 40), // symétrie du titre centré
+              ],
+            ),
+          ),
+          const SizedBox(height: ThixDS.s24),
+
+          // ─── Cercle de secours ───
+          _formLabel(l10n.t('sos_circle')),
+          const SizedBox(height: ThixDS.s10),
+          Row(
+            children: [
+              for (final c in [1, 2, 3]) ...[
+                Expanded(
+                  child: _CircleChoice(
+                    circle: c,
+                    selected: _circle == c,
+                    onTap: () {
+                      if (_saving) return;
+                      HapticFeedback.selectionClick();
+                      setState(() => _circle = c);
+                    },
+                  ),
+                ),
+                if (c < 3) const SizedBox(width: ThixDS.s8),
+              ],
             ],
           ),
-        ),
-      ),
-    );
-  }
+          const SizedBox(height: ThixDS.s24),
 
-  // ─── CARTE PROFIL VÉRIFIÉ (colonne centrée) ───
-  Widget _buildProfileCard(Map<String, dynamic> profile, AppLocalizations l10n) {
-    final name = _displayName(profile);
-    final thixId = (profile['thix_id'] as String?) ?? '';
-    final url = _photoUrl(profile);
-    final validUrl = _isValidUrl(url);
-    final initial = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : '';
-
-    return GlassBox(
-      border: Border.all(color: ThixPolicy.success.withOpacity(0.35)),
-      padding: ThixPolicy.cardPaddingLarge,
-      child: Column(
-        children: [
-          Container(
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: ThixPolicy.shadowSoft,
-            ),
-            child: CircleAvatar(
-              radius: 32,
-              backgroundColor: ThixPolicy.hairline,
-              backgroundImage: validUrl ? NetworkImage(url!) : null,
-              child: validUrl
-                  ? null
-                  : (initial.isNotEmpty
-                      ? Text(initial,
-                          style: ThixPolicy.h2Style
-                              .copyWith(color: ThixPolicy.inkSoft))
-                      : const Icon(Icons.person_rounded,
-                          size: 28, color: ThixPolicy.inkSoft)),
-            ),
+          // ─── THIX ID + recherche ───
+          Semantics(
+            label: l10n.t('sos_thix_id_label'),
+            child: _formLabel(l10n.t('sos_thix_id_label'), required: true),
           ),
-          const SizedBox(height: ThixPolicy.s12),
-          Text(name,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: ThixPolicy.titleStyle.copyWith(
-                  color: ThixPolicy.ink, fontWeight: ThixPolicy.bold)),
-          const SizedBox(height: ThixPolicy.s4),
-          Text(thixId,
-              textAlign: TextAlign.center,
-              style: ThixPolicy.labelStyle.copyWith(
-                  color: ThixPolicy.success, fontWeight: ThixPolicy.bold)),
-          const SizedBox(height: ThixPolicy.s10),
-          Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: ThixPolicy.s10, vertical: ThixPolicy.s6),
-            decoration: BoxDecoration(
-              color: ThixPolicy.tint(ThixPolicy.success, 0.10),
-              borderRadius: BorderRadius.circular(ThixPolicy.rFull),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+          const SizedBox(height: ThixDS.s8),
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  textField: true,
+                  label: l10n.t('sos_thix_id_hint'),
+                  child: TextField(
+                    controller: _thixCtrl,
+                    enabled: !_saving,
+                    style: ThixDS.body,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.search,
+                    decoration: _decoration(l10n.t('sos_thix_id_hint')),
+                    onSubmitted: (_) => _search(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: ThixDS.s10),
+              SizedBox(
+                height: 48,
+                child: Semantics(
+                  button: true,
+                  label: l10n.t('common_search'),
+                  child: ElevatedButton(
+                    onPressed: _searching ? null : _search,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: ThixDS.primary,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: ThixDS.primarySoft,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(ThixDS.rSm),
+                      ),
+                    ),
+                    child: _searching
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: ThixDS.primary,
+                            ),
+                          )
+                        : const Icon(Icons.search_rounded),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          if (_searchError != null) ...[
+            const SizedBox(height: ThixDS.s8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.verified_rounded,
-                    color: ThixPolicy.success, size: 14),
-                const SizedBox(width: ThixPolicy.s6),
-                Text(l10n.t('sos_verified_account'),
-                    style: ThixPolicy.microStyle.copyWith(
-                        color: ThixPolicy.success,
-                        fontWeight: ThixPolicy.bold)),
+                const Icon(Icons.error_outline_rounded,
+                    size: 14, color: ThixDS.danger),
+                const SizedBox(width: ThixDS.s6),
+                Expanded(
+                  child: Text(
+                    _searchError!,
+                    style: ThixDS.caption.copyWith(color: ThixDS.danger),
+                  ),
+                ),
               ],
             ),
+          ],
+
+          // ─── Carte profil trouvé ───
+          if (_profile != null) ...[
+            const SizedBox(height: ThixDS.s16),
+            _buildProfileCard(_profile!),
+          ],
+
+          const SizedBox(height: ThixDS.s24),
+
+          // ─── Relation (optionnel) ───
+          _formLabel(l10n.t('sos_relation')),
+          const SizedBox(height: ThixDS.s8),
+          Semantics(
+            textField: true,
+            label: l10n.t('sos_relation_hint'),
+            child: TextField(
+              controller: _relationCtrl,
+              enabled: !_saving,
+              style: ThixDS.body,
+              textInputAction: TextInputAction.next,
+              decoration: _decoration(l10n.t('sos_relation_hint')),
+            ),
+          ),
+          const SizedBox(height: ThixDS.s16),
+
+          // ─── Téléphone (optionnel) ───
+          _formLabel(l10n.t('sos_phone_optional')),
+          const SizedBox(height: ThixDS.s8),
+          Semantics(
+            textField: true,
+            label: l10n.t('sos_phone_hint'),
+            child: TextField(
+              controller: _phoneCtrl,
+              enabled: !_saving,
+              style: ThixDS.body,
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.done,
+              decoration: _decoration(
+                l10n.t('sos_phone_hint'),
+                hasError: _phoneError != null,
+              ),
+              onChanged: (_) {
+                if (_phoneError != null) setState(() => _phoneError = null);
+              },
+            ),
+          ),
+
+          if (_phoneError != null) ...[
+            const SizedBox(height: ThixDS.s6),
+            Row(
+              children: [
+                const Icon(Icons.error_outline_rounded,
+                    size: 14, color: ThixDS.danger),
+                const SizedBox(width: ThixDS.s6),
+                Expanded(
+                  child: Text(
+                    _phoneError!,
+                    style: ThixDS.caption.copyWith(color: ThixDS.danger),
+                  ),
+                ),
+              ],
+            ),
+          ],
+
+          const SizedBox(height: ThixDS.s32),
+
+          // ─── Bouton Enregistrer (Bleu France : acte de configuration) ───
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: Semantics(
+              button: true,
+              label: l10n.t('sos_save_rescuer'),
+              enabled: _profile != null && !_saving,
+              child: ElevatedButton(
+                onPressed: (_profile == null || _saving) ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: ThixDS.primary,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: ThixDS.border,
+                  disabledForegroundColor: ThixDS.inkMuted,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(ThixDS.rSm),
+                  ),
+                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.5,
+                        ),
+                      )
+                    : Text(
+                        l10n.t('sos_save_rescuer'),
+                        // Pas de couleur forcée : hérite de foregroundColor
+                        // (blanc actif / gris désactivé) → contraste correct
+                        style: ThixDS.label.copyWith(
+                            fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: ThixDS.s12),
+          Text(
+            l10n.t('sos_multiple_rescuers_info'),
+            textAlign: TextAlign.center,
+            style: ThixDS.caption.copyWith(color: ThixDS.inkMuted),
           ),
         ],
       ),
     );
   }
 
-  // ─── BOUTON ENREGISTRER ───
-  Widget _buildSaveButton(AppLocalizations l10n) {
-    final enabled = _profile != null && !_saving;
-    final active = _profile != null; // rouge conservé pendant le busy
+  // ─── Label de formulaire (astérisque rouge si requis) ───
+  Widget _formLabel(String text, {bool required = false}) {
+    return Row(
+      children: [
+        Text(text,
+            style: ThixDS.label.copyWith(color: ThixDS.inkSoft)),
+        if (required)
+          Text(' *',
+              style: ThixDS.label.copyWith(color: ThixDS.danger)),
+      ],
+    );
+  }
 
-    return Semantics(
-      button: true,
-      label: l10n.t('sos_save_rescuer'),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: enabled ? _save : null,
-          borderRadius: BorderRadius.circular(ThixPolicy.rFull),
-          child: Container(
-            height: 52,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: active
-                  ? ThixPolicy.danger
-                  : ThixPolicy.ink.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(ThixPolicy.rFull),
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                          color: ThixPolicy.danger.withOpacity(0.25),
-                          blurRadius: 14,
-                          offset: const Offset(0, 6)),
-                    ]
-                  : null,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (_saving)
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white),
+  // ✅ Carte profil : validation URL + extraction safe, callout succès
+  Widget _buildProfileCard(Map<String, dynamic> profile) {
+    final l10n = AppLocalizations.of(context);
+    final photoUrl = _photoUrl(profile);
+    final isValidPhoto = _InputValidator.isValidUrl(photoUrl);
+    final displayName = _displayName(profile);
+    final thixId = (profile['thix_id'] as String?) ?? '';
+
+    return Container(
+      padding: const EdgeInsets.all(ThixDS.s16),
+      decoration: BoxDecoration(
+        color: ThixDS.successSoft,
+        borderRadius: BorderRadius.circular(ThixDS.rMd),
+        border: Border.all(color: ThixDS.success.withOpacity(0.35)),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 26,
+            backgroundColor: ThixDS.primarySoft,
+            backgroundImage: isValidPhoto ? NetworkImage(photoUrl!) : null,
+            child: !isValidPhoto
+                ? Text(
+                    _InputValidator.safeInitial(displayName),
+                    style: ThixDS.h2.copyWith(color: ThixDS.primary),
                   )
-                else
-                  Icon(Icons.person_add_alt_1_rounded,
-                      size: 20,
-                      color: active ? Colors.white : ThixPolicy.inkMuted),
-                const SizedBox(width: ThixPolicy.s10),
-                Text(l10n.t('sos_save_rescuer'),
-                    style: ThixPolicy.labelStyle.copyWith(
-                        color: active ? Colors.white : ThixPolicy.inkMuted,
-                        fontWeight: ThixPolicy.bold)),
+                : null,
+          ),
+          const SizedBox(width: ThixDS.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  style: ThixDS.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  thixId,
+                  style: ThixDS.caption.copyWith(
+                      color: ThixDS.success,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  l10n.t('sos_verified_account'),
+                  style: ThixDS.caption.copyWith(color: ThixDS.inkMuted),
+                ),
               ],
             ),
           ),
-        ),
+          const SizedBox(width: ThixDS.s8),
+          const Icon(Icons.verified_rounded,
+              color: ThixDS.success, size: 22),
+        ],
+      ),
+    );
+  }
+
+  // ─── Décoration de champ : blanc, focus bleu, erreur rouge ───
+  InputDecoration _decoration(String hint, {bool hasError = false}) {
+    final radius = BorderRadius.circular(ThixDS.rSm);
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: ThixDS.body.copyWith(color: ThixDS.inkMuted),
+      filled: true,
+      fillColor: ThixDS.surface,
+      contentPadding: const EdgeInsets.symmetric(
+          horizontal: ThixDS.s16, vertical: ThixDS.s14),
+      border: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: const BorderSide(color: ThixDS.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(
+            color: hasError ? ThixDS.danger : ThixDS.border,
+            width: hasError ? 1.5 : 1),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(
+            color: hasError ? ThixDS.danger : ThixDS.primary, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: const BorderSide(color: ThixDS.danger, width: 1.5),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: const BorderSide(color: ThixDS.danger, width: 1.5),
       ),
     );
   }
 }
 
-// ═══ Choix du cercle (tuile centrée, badge animé) ═══
+// ============================================================================
+// COMPOSANT CERCLE — cohérent avec les badges de la homepage
+// 1 = rouge prioritaire · 2 = bleu · 3 = neutre
+// ============================================================================
 class _CircleChoice extends StatelessWidget {
-  const _CircleChoice(
-      {required this.circle, required this.selected, required this.onTap});
+  const _CircleChoice({
+    required this.circle,
+    required this.selected,
+    required this.onTap,
+  });
+
   final int circle;
   final bool selected;
   final VoidCallback onTap;
 
-  // Mapping métier conservé : 1 = priorité (vert), 2 = secondaire (ambre),
-  // 3 = urgence (rouge).
-  Color get _color => switch (circle) {
-        1 => ThixPolicy.success,
-        2 => ThixPolicy.warning,
-        _ => ThixPolicy.danger,
-      };
+  Color get _color {
+    switch (circle) {
+      case 1:
+        return ThixDS.danger;
+      case 2:
+        return ThixDS.primary;
+      default:
+        return ThixDS.inkSoft;
+    }
+  }
 
-  String _label(AppLocalizations l10n) => switch (circle) {
-        1 => l10n.t('sos_circle_priority'),
-        2 => l10n.t('sos_circle_secondary'),
-        _ => l10n.t('sos_circle_urgent'),
-      };
+  Color get _soft {
+    switch (circle) {
+      case 1:
+        return ThixDS.dangerSoft;
+      case 2:
+        return ThixDS.primarySoft;
+      default:
+        return ThixDS.surfaceMuted;
+    }
+  }
+
+  String _label(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    switch (circle) {
+      case 1:
+        return l10n.t('sos_circle_priority');
+      case 2:
+        return l10n.t('sos_circle_secondary');
+      default:
+        return l10n.t('sos_circle_urgent');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final radius = BorderRadius.circular(ThixDS.rMd);
+
     return Semantics(
       button: true,
       selected: selected,
-      label: '${l10n.t('sos_circle')} $circle, ${_label(l10n)}',
+      label: '${l10n.t('sos_circle')} $circle, ${_label(context)}',
       child: Material(
-        color: Colors.transparent,
+        color: selected ? _soft : ThixDS.surface,
+        borderRadius: radius,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(ThixPolicy.rLg),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: ThixPolicy.s8, vertical: ThixPolicy.s10),
-            child: Column(
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: selected ? _color : ThixPolicy.paper,
-                    shape: BoxShape.circle,
-                    border: selected
-                        ? null
-                        : Border.all(color: ThixPolicy.hairline),
-                    boxShadow: selected
-                        ? [
-                            BoxShadow(
-                                color: _color.withOpacity(0.25),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3)),
-                          ]
-                        : null,
-                  ),
-                  child: Center(
-                    child: Text('$circle',
-                        style: ThixPolicy.titleStyle.copyWith(
-                            fontWeight: ThixPolicy.bold,
-                            color:
-                                selected ? Colors.white : ThixPolicy.inkMuted)),
+          borderRadius: radius,
+          child: Stack(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: ThixDS.s14),
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: selected ? _color : ThixDS.border,
+                    width: selected ? 1.5 : 1,
                   ),
                 ),
-                const SizedBox(height: ThixPolicy.s8),
-                Text(_label(l10n),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ThixPolicy.microStyle.copyWith(
-                        fontWeight: ThixPolicy.bold,
-                        color: selected ? _color : ThixPolicy.inkSoft)),
-              ],
-            ),
+                child: Column(
+                  children: [
+                    Text(
+                      '$circle',
+                      style: ThixDS.h2.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: selected ? _color : ThixDS.inkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _label(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: ThixDS.micro.copyWith(
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.2,
+                        color: selected ? _color : ThixDS.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Icon(Icons.check_circle_rounded,
+                      size: 16, color: _color),
+                ),
+            ],
           ),
         ),
       ),
