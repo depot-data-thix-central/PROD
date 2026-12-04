@@ -681,7 +681,7 @@ class _SosHeroCard extends StatelessWidget {
   final bool isLoading;
   final String instruction;
   final String semanticLabel;
-  final VoidCallback onTriggered;
+  final Future<void> Function() onTriggered; 
 
   const _SosHeroCard({
     required this.enabled,
@@ -690,7 +690,7 @@ class _SosHeroCard extends StatelessWidget {
     required this.semanticLabel,
     required this.onTriggered,
   });
-
+  // ... le reste ne change pas
   @override
   Widget build(BuildContext context) {
     return GlassBox(
