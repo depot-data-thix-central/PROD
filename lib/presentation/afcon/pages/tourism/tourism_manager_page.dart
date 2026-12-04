@@ -15,7 +15,7 @@ import 'tourism_hero_sheet.dart';
 import 'tourism_models.dart';
 import 'tourism_repository.dart';
 import 'tourism_ui.dart';
-
+import '../hotels/hotel_extra.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 // 🧩 MOTEUR DE FORMULAIRE (un seul éditeur pour tous les types)
 // ═══════════════════════════════════════════════════════════════════════════
