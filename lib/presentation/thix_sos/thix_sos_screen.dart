@@ -1,7 +1,7 @@
 /// THIX SOS — Homepage « Blanc Dépoli »
 /// ✅ Charte claire : fond blanc, verre dépoli lumineux, composition centrée
 /// ✅ Logique métier inchangée : listeners Riverpod, haptique, lifecycle, sécurité
-/// ✅ Fix : pulse de la carte crise déclenché dès l'arrivée de l'alerte (ref.listen)
+/// ✅ Fix : pulse de la carte crise déclenché dès l'arrivée de l'alerte
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +22,7 @@ import 'providers/sos_providers.dart';
 import 'providers/sos_rescue_alert_provider.dart';
 import 'widgets/sos_button.dart';
 import 'widgets/nearby_alerts_card.dart';
+import 'widgets/glass_box.dart';
 
 // ============================================================================
 // HELPERS DE VALIDATION
@@ -32,58 +33,6 @@ class _ImageValidator {
     final uri = Uri.tryParse(url);
     if (uri == null) return false;
     return uri.scheme == 'http' || uri.scheme == 'https';
-  }
-}
-
-// ============================================================================
-// VERRE DÉPOLI LUMINEUX (composant réutilisable)
-// ============================================================================
-class GlassBox extends StatelessWidget {
-  final Widget child;
-  final double blur;
-  final double borderRadius;
-  final EdgeInsetsGeometry padding;
-  final Color? color;
-  final Border? border;
-  final List<BoxShadow>? shadow;
-
-  const GlassBox({
-    super.key,
-    required this.child,
-    this.blur = ThixPolicy.glassBlur,
-    this.borderRadius = ThixPolicy.rLg,
-    this.padding = ThixPolicy.cardPadding,
-    this.color,
-    this.border,
-    this.shadow,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      // Ombre portée HORS du clip (sinon elle serait coupée)
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(borderRadius),
-          boxShadow: shadow ?? ThixPolicy.shadowSoft,
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(borderRadius),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-            child: Container(
-              padding: padding,
-              decoration: BoxDecoration(
-                color: color ?? ThixPolicy.glassColor,
-                borderRadius: BorderRadius.circular(borderRadius),
-                border: border ?? Border.all(color: ThixPolicy.glassBorder),
-              ),
-              child: child,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -246,7 +195,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
                           ),
                           const SizedBox(height: ThixPolicy.s40),
 
-                          // ─── MES SECOURS (3 tuiles centrées) ───
+                          // ─── MES SECOURS ───
                           _buildSectionHeader(
                             l10n.t('sos_my_rescuers'),
                             Icons.shield_rounded,
@@ -363,7 +312,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
     );
   }
 
-  // ─── EN-TÊTRE CENTRÉ, VERRE LUMINEUX ───
+  // ─── EN-TÊTE CENTRÉ, VERRE LUMINEUX ───
   Widget _buildAppBar() {
     return ClipRect(
       child: BackdropFilter(
@@ -440,7 +389,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
     );
   }
 
-  // ─── EN-TÊTE DE SECTION CENTRÉ (icône → titre → action) ───
+  // ─── EN-TÊTE DE SECTION CENTRÉ ───
   Widget _buildSectionHeader(String text, IconData icon,
       {Color accent = ThixPolicy.ink,
       String? actionText,
@@ -607,7 +556,7 @@ class _ThixSosScreenState extends ConsumerState<ThixSosScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────
-// CARTE CHAMBRE DE CRISE — centrée, claire (pulse corrigé)
+// CARTE CHAMBRE DE CRISE (pulse corrigé via ref.listen)
 // ─────────────────────────────────────────────────────────────
 class _CrisisRoomCard extends ConsumerStatefulWidget {
   final AsyncValue<SosIncident?> activeAsync;
@@ -667,13 +616,12 @@ class _CrisisRoomCardState extends ConsumerState<_CrisisRoomCard>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
 
-    // ✅ FIX : démarre/arrête le pulse dès que l'alerte change (pas seulement
-    // au didUpdateWidget du parent).
+    // ✅ FIX : pulse réactif à chaque changement d'alerte
     ref.listen<RescueAlert?>(
         sosRescueAlertProvider, (prev, next) => _updateAnimationState());
     final alert = ref.watch(sosRescueAlertProvider);
 
-    // ─── ÉTAT ALERTE : rose pâle pulsé, contenu centré ───
+    // ─── ÉTAT ALERTE : rose pâle pulsé ───
     if (alert != null) {
       return Semantics(
         button: true,
@@ -804,7 +752,7 @@ class _CrisisRoomCardState extends ConsumerState<_CrisisRoomCard>
       );
     }
 
-    // ─── ÉTAT REPOS : verre blanc, colonne centrée ───
+    // ─── ÉTAT REPOS : verre blanc ───
     return Semantics(
       button: true,
       label: l10n.t('sos_crisis_room'),
@@ -900,7 +848,7 @@ class _CrisisRoomCardState extends ConsumerState<_CrisisRoomCard>
   }
 }
 
-// ───────────────────────── MES SECOURS : 3 tuiles centrées ─────────────────────────
+// ───────────────────────── MES SECOURS (3 tuiles centrées) ─────────────────────────
 class _UnifiedSecoursCard extends HookConsumerWidget {
   final List<dynamic> contacts;
   final Function(int) onCircleTap;
@@ -1085,7 +1033,7 @@ class _UnifiedSecoursCard extends HookConsumerWidget {
   }
 }
 
-// ───────────────────────── ACTION RAPIDE (pilule de verre) ─────────────────────────
+// ───────────────────────── ACTION RAPIDE ─────────────────────────
 class _QuickActionChip extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -1138,7 +1086,7 @@ class _QuickActionChip extends StatelessWidget {
   }
 }
 
-// ───────────────────────── NAV CARD (verre, centrée) ─────────────────────────
+// ───────────────────────── NAV CARD ─────────────────────────
 class _NavCardCompact extends StatelessWidget {
   const _NavCardCompact({
     required this.icon,
@@ -1197,7 +1145,7 @@ class _NavCardCompact extends StatelessWidget {
   }
 }
 
-// ───────────────────────── ERREUR + RETRY (clair) ─────────────────────────
+// ───────────────────────── ERREUR + RETRY ─────────────────────────
 class _ErrorRetryWidget extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
