@@ -47,6 +47,7 @@ class HubSettings {
   final double veil; // 0..1 : intensité du voile sur la photo (0 = aucun)
   final bool autoScroll;
   final bool fitContain; // true = photo entière, sans recadrage ni zoom
+  final bool afconVisible; // ✅ NOUVEAU : AFCON visible pour tous (false = admin only)
 
   const HubSettings({
     required this.images,
@@ -57,6 +58,7 @@ class HubSettings {
     required this.veil,
     required this.autoScroll,
     required this.fitContain,
+    required this.afconVisible, // ✅
   });
 
   static const HubSettings defaults = HubSettings(
@@ -68,6 +70,7 @@ class HubSettings {
     veil: 0.55,
     autoScroll: true,
     fitContain: false,
+    afconVisible: true, // ✅ visible par défaut
   );
 
   /// Voile sombre → les textes passent en blanc automatiquement.
@@ -85,6 +88,7 @@ class HubSettings {
     double? veil,
     bool? autoScroll,
     bool? fitContain,
+    bool? afconVisible, // ✅
   }) {
     return HubSettings(
       images: images ?? this.images,
@@ -95,6 +99,7 @@ class HubSettings {
       veil: veil ?? this.veil,
       autoScroll: autoScroll ?? this.autoScroll,
       fitContain: fitContain ?? this.fitContain,
+      afconVisible: afconVisible ?? this.afconVisible, // ✅
     );
   }
 
@@ -123,6 +128,7 @@ class HubSettings {
       veil: veil,
       autoScroll: (m['auto_scroll'] as bool?) ?? true,
       fitContain: (m['fit_contain'] as bool?) ?? false,
+      afconVisible: (m['afcon_visible'] as bool?) ?? true, // ✅
     );
   }
 
@@ -136,6 +142,7 @@ class HubSettings {
         'veil': double.parse(veil.toStringAsFixed(2)),
         'auto_scroll': autoScroll,
         'fit_contain': fitContain,
+        'afcon_visible': afconVisible, // ✅
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
 }
@@ -251,6 +258,25 @@ class HomeHubController extends ChangeNotifier {
       } catch (e) {
         debugPrint('[HubSettings] ⚠️ storage cleanup failed (non-critical): $e');
       }
+    }
+  }
+
+  /// ✅ NOUVEAU : bascule la visibilité AFCON pour les non-admins.
+  /// Sauvegarde immédiate dans Supabase sans passer par le sheet de personnalisation.
+  Future<void> toggleAfconVisibility() async {
+    if (!_isAdmin) return;
+    final next = settings.copyWith(afconVisible: !settings.afconVisible);
+    try {
+      await _db
+          .from(kHubTable)
+          .upsert({'id': 1, 'afcon_visible': next.afconVisible})
+          .timeout(const Duration(seconds: 10));
+      _saved = next;
+      _preview = null;
+      notifyListeners();
+      debugPrint('[HubSettings] ✅ AFCON visible = ${next.afconVisible}');
+    } catch (e) {
+      debugPrint('[HubSettings] ⚠️ toggleAfconVisibility failed: $e');
     }
   }
 
