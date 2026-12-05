@@ -252,42 +252,29 @@ class MediaPickerService {
       final bool trimmed = trim.startMs > 300 || trim.endMs < durMs - 300;
 
       final close = _showBlocking(context, 'Préparation de la vidéo…');
-      OptimizedVideo? optimized;
       try {
         // ✅ Utilisation de ThixMediaOptimizer (light_compressor_v2) au lieu de video_compress
-        optimized = await ThixMediaOptimizer.processVideo(
+        final maxMB = (maxBytes ~/ (1024 * 1024)).clamp(1, 256);
+        final optimized = await ThixMediaOptimizer.processVideo(
           x.path,
-          maxMB: maxBytes ~/ (1024 * 1024),
+          maxMB: maxMB,
           trim: trimmed
               ? VideoTrimRange(startMs: trim.startMs, endMs: trim.endMs)
               : null,
-          onProgress: (percent) {
-            debugPrint('[MediaPicker] compression: ${(percent * 100).toStringAsFixed(0)}%');
-          },
         );
-      } catch (e) {
-        debugPrint('[MediaPicker] processVideo failed: $e');
-        throw MediaException('Compression de la vidéo impossible.');
+
+        final bytes = optimized.bytes;
+        if (bytes.isEmpty) throw MediaException('Vidéo vide.');
+        if (bytes.length > maxBytes) {
+          throw MediaException('Vidéo trop volumineuse (max ${maxBytes ~/ (1024 * 1024)} Mo)');
+        }
+
+        return PickedMedia(bytes: bytes, ext: optimized.ext, path: optimized.path, isVideo: true);
+      } on MediaOptimizeException catch (e) {
+        throw MediaException(e.message);
       } finally {
         close();
       }
-
-      if (optimized == null) {
-        throw MediaException('Compression de la vidéo impossible.');
-      }
-
-      final bytes = optimized.bytes;
-      if (bytes.isEmpty) throw MediaException('Vidéo vide.');
-      if (bytes.length > maxBytes) {
-        throw MediaException('Vidéo trop volumineuse (max ${maxBytes ~/ (1024 * 1024)} Mo)');
-      }
-
-      return PickedMedia(
-        bytes: bytes,
-        ext: optimized.ext,
-        path: optimized.path,
-        isVideo: true,
-      );
     } on MediaException {
       rethrow;
     } catch (e) {
