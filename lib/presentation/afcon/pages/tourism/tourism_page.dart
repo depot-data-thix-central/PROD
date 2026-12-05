@@ -1,9 +1,10 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/pages/tourism/tourism_page.dart
-// 🧭 Accueil Tourisme CAN 2027
-//    Hero admin + pluie d'emojis · bandeau · stats · univers ronds ·
-//    À l'affiche · Merveilles · Vidéos · Circuits · Guides locaux ·
-//    Activités · Bons plans · Agences · recherche + villes + grille
+// 🧭 Accueil Tourisme CAN 2027 — v2 compacte
+//    Hero compact · stats fines · recherche · barre de villes ÉPINGLÉE ·
+//    navigation rapide en pastilles · carrousel des merveilles · vidéos ·
+//    circuits · guides · activités · bons plans · agences
+//    Tout ce qui est admin (hero, flags, aide) : visible UNIQUEMENT par les admins
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -32,6 +33,7 @@ class AfconTourismPage extends ConsumerStatefulWidget {
 class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
+  final _wonderPc = PageController(viewportFraction: 0.70);
   final Map<String, GlobalKey> _keys = {
     for (final k in ['spot', 'wonder', 'video', 'circuit', 'guide', 'activity', 'promo', 'agency']) k: GlobalKey()
   };
@@ -53,6 +55,7 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
     _deb?.cancel();
     _search.dispose();
     _scroll.dispose();
+    _wonderPc.dispose();
     super.dispose();
   }
 
@@ -79,7 +82,7 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
       hSnack(context, l.t('none_yet'));
       return;
     }
-    Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 550), curve: Curves.easeOutCubic, alignment: 0.04);
+    Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 550), curve: Curves.easeOutCubic, alignment: 0.12);
   }
 
   Future<void> _refresh() async {
@@ -92,9 +95,9 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
 
   static const SliverGridDelegate _grid = SliverGridDelegateWithFixedCrossAxisCount(
     crossAxisCount: 2,
-    mainAxisSpacing: 12,
-    crossAxisSpacing: 12,
-    childAspectRatio: 0.74,
+    mainAxisSpacing: 10,
+    crossAxisSpacing: 10,
+    childAspectRatio: 0.78,
   );
 
   List<TItem> _list(TCatalog c, TFilter f) {
@@ -140,7 +143,7 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
             backgroundColor: HC.green,
             tooltip: l.t('back_top'),
             onPressed: () => _scroll.animateTo(0, duration: const Duration(milliseconds: 650), curve: Curves.easeOutCubic),
-            child: const Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white),
+            child: const Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: 20),
           ),
         ),
         body: Stack(
@@ -156,20 +159,30 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
                   _appBar(l),
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const _THero(),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           _ticker(l),
-                          const SizedBox(height: 12),
-                          if (cat.valueOrNull != null) ...[_stats(cat.valueOrNull!, l), const SizedBox(height: 12)],
+                          const SizedBox(height: 10),
+                          if (cat.valueOrNull != null) ...[_stats(cat.valueOrNull!, l), const SizedBox(height: 10)],
                           _searchRow(l),
-                          const SizedBox(height: 12),
-                          _cityChips(l, f),
-                          const SizedBox(height: 14),
-                          _universes(l),
+                          const SizedBox(height: 4),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // 📌 Barre de villes épinglée
+                  SliverPersistentHeader(pinned: true, delegate: _PinnedBar(height: 46, child: _cityChips(l, f))),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _quickNav(l),
                           const SizedBox(height: 16),
                           if (browsing)
                             cat.when(
@@ -178,7 +191,7 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
                               data: (c) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _sections(c, l, isAdmin)),
                             ),
                           _allHeader(l, count),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           _kindChips(l, f),
                           const SizedBox(height: 10),
                         ],
@@ -220,7 +233,7 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
                   ),
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 20, 14, 60),
+                      padding: const EdgeInsets.fromLTRB(14, 18, 14, 56),
                       child: _OwnerCta(l: l, onTap: () => _push(const TourismManagerPage())),
                     ),
                   ),
@@ -233,68 +246,78 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
     );
   }
 
-  // ─── Barre du haut ───
+  // ─── Barre du haut (compacte) ───
   SliverAppBar _appBar(TL l) {
     return SliverAppBar(
       pinned: true,
       elevation: 0,
       scrolledUnderElevation: 0,
-      toolbarHeight: 60,
+      toolbarHeight: 52,
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       automaticallyImplyLeading: false,
-      titleSpacing: 4,
+      titleSpacing: 0,
       flexibleSpace: ClipRect(
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Container(decoration: BoxDecoration(color: Colors.white.withOpacity(0.78), border: const Border(bottom: BorderSide(color: HC.line)))),
+          child: Container(decoration: BoxDecoration(color: Colors.white.withOpacity(0.82), border: const Border(bottom: BorderSide(color: HC.line)))),
         ),
       ),
-      leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new_rounded, color: HC.text, size: 20), onPressed: () => Navigator.maybePop(context)),
+      leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new_rounded, color: HC.text, size: 18), onPressed: () => Navigator.maybePop(context)),
       title: Row(
         children: [
           Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(gradient: const LinearGradient(colors: [HC.lime, HC.cyan]), borderRadius: BorderRadius.circular(11)),
-            child: const Icon(Icons.travel_explore_rounded, color: Colors.white, size: 19),
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(gradient: const LinearGradient(colors: [HC.lime, HC.cyan]), borderRadius: BorderRadius.circular(9)),
+            child: const Icon(Icons.travel_explore_rounded, color: Colors.white, size: 16),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(l.t('t_title'), maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(15, w: FontWeight.w900)),
-                Text(l.t('t_sub'), style: hT(9, c: HC.green)),
+                Text(l.t('t_title'), maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(13.5, w: FontWeight.w900)),
+                Text(l.t('t_sub'), style: hT(8.5, c: HC.green)),
               ],
             ),
           ),
         ],
       ),
       actions: [
-        IconButton(tooltip: l.t('my_bookings'), icon: const Icon(Icons.receipt_long_rounded, color: HC.text, size: 22), onPressed: () => _push(const TourismMyBookingsPage())),
-        IconButton(tooltip: l.t('manager'), icon: const Icon(Icons.storefront_rounded, color: HC.green, size: 22), onPressed: () => _push(const TourismManagerPage())),
-        const SizedBox(width: 4),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: l.t('my_bookings'),
+          icon: const Icon(Icons.receipt_long_rounded, color: HC.text, size: 20),
+          onPressed: () => _push(const TourismMyBookingsPage()),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: l.t('manager'),
+          icon: const Icon(Icons.storefront_rounded, color: HC.green, size: 20),
+          onPressed: () => _push(const TourismManagerPage()),
+        ),
+        const SizedBox(width: 2),
       ],
     );
   }
 
-  // ─── Bandeau défilant ───
+  // ─── Bandeau défilant (fin) ───
   Widget _ticker(TL l) {
     Widget chip(String emoji, String text, Color c) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Container(
             decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [c.withOpacity(0.12), c.withOpacity(0.24)]),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: c.withOpacity(0.35)),
+              gradient: LinearGradient(colors: [c.withOpacity(0.10), c.withOpacity(0.20)]),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: c.withOpacity(0.30)),
             ),
-            child: Center(child: Text('$emoji  $text', maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(11, w: FontWeight.w800))),
+            child: Center(child: Text('$emoji  $text', maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(10.5, w: FontWeight.w800))),
           ),
         );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(16),
       child: RxMarquee(
         items: [
           chip('🦁', l.t('tk1'), HC.orange),
@@ -307,29 +330,34 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
     );
   }
 
-  // ─── Compteurs animés ───
+  // ─── Compteurs animés (compacts) ───
   Widget _stats(TCatalog c, TL l) {
-    Widget stat(int v, String label, Color color) => Expanded(
+    Widget stat(IconData i, int v, String label, Color color) => Expanded(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: v.toDouble()),
-                duration: const Duration(milliseconds: 1100),
-                curve: Curves.easeOutCubic,
-                builder: (_, x, __) => Text('${x.round()}', style: hT(19, w: FontWeight.w900, c: color)),
-              ),
-              Text(label, style: hT(9.5, w: FontWeight.w700, c: HC.muted)),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(i, size: 12, color: color),
+                const SizedBox(width: 4),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: v.toDouble()),
+                  duration: const Duration(milliseconds: 1000),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, x, __) => Text('${x.round()}', style: hT(15, w: FontWeight.w900, c: color)),
+                ),
+              ]),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(9, w: FontWeight.w700, c: HC.muted)),
             ],
           ),
         );
     return HGlass(
-      radius: 20,
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      radius: 16,
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(children: [
-        stat(c.sites.length, l.t('stat_sites'), HC.green),
-        stat(c.circuits.length, l.t('stat_circuits'), HC.orange),
-        stat(c.guides.length, l.t('stat_guides'), HC.cyan),
-        stat(c.activities.length, l.t('stat_acts'), HC.red),
+        stat(Icons.landscape_rounded, c.sites.length, l.t('stat_sites'), HC.green),
+        stat(Icons.route_rounded, c.circuits.length, l.t('stat_circuits'), HC.orange),
+        stat(Icons.badge_rounded, c.guides.length, l.t('stat_guides'), HC.cyan),
+        stat(Icons.hiking_rounded, c.activities.length, l.t('stat_acts'), HC.red),
       ]),
     );
   }
@@ -337,7 +365,7 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
   // ─── Recherche ───
   Widget _searchRow(TL l) {
     return HGlass(
-      radius: 18,
+      radius: 16,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: TextField(
         controller: _search,
@@ -346,16 +374,19 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
           setState(() {});
         },
         textInputAction: TextInputAction.search,
-        style: hT(13, w: FontWeight.w600),
+        style: hT(12.5, w: FontWeight.w600),
         decoration: InputDecoration(
           border: InputBorder.none,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 13),
           hintText: l.t('search_hint'),
-          hintStyle: hT(13, w: FontWeight.w500, c: HC.faint),
-          icon: const Icon(Icons.search_rounded, color: HC.green),
+          hintStyle: hT(12.5, w: FontWeight.w500, c: HC.faint),
+          icon: const Icon(Icons.search_rounded, color: HC.green, size: 19),
           suffixIcon: _search.text.isEmpty
               ? null
               : IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 18, color: HC.faint),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 16, color: HC.faint),
                   onPressed: () {
                     _search.clear();
                     _setFilter(ref.read(tourismFilterProvider).copyWith(query: ''));
@@ -367,43 +398,10 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
     );
   }
 
+  // ─── Villes (barre épinglée) ───
   Widget _cityChips(TL l, TFilter f) {
     Widget chip(String label, bool sel, VoidCallback onTap) => Padding(
-          padding: const EdgeInsetsDirectional.only(end: 8),
-          child: GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onTap();
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOut,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              decoration: BoxDecoration(
-                color: sel ? HC.green : Colors.white.withOpacity(0.9),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: sel ? HC.green : HC.green.withOpacity(0.22)),
-                boxShadow: sel ? [BoxShadow(color: HC.green.withOpacity(0.28), blurRadius: 10, offset: const Offset(0, 4))] : [],
-              ),
-              child: Text(label, style: hT(11.5, c: sel ? Colors.white : HC.text)),
-            ),
-          ),
-        );
-    return SizedBox(
-      height: 40,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          chip(l.t('all'), f.city == null, () => _setFilter(f.copyWith(clearCity: true))),
-          for (final c in kTCities) chip('${c.flag} ${c.name}', f.city == c.name, () => _setFilter(f.copyWith(city: c.name))),
-        ],
-      ),
-    );
-  }
-
-  Widget _kindChips(TL l, TFilter f) {
-    Widget chip(String label, IconData icon, Color c, bool sel, VoidCallback onTap) => Padding(
-          padding: const EdgeInsetsDirectional.only(end: 8),
+          padding: const EdgeInsetsDirectional.only(end: 7),
           child: GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
@@ -411,22 +409,91 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              curve: Curves.easeOut,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(
-                color: sel ? c : Colors.white.withOpacity(0.9),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: sel ? c : c.withOpacity(0.30)),
+                color: sel ? HC.green : Colors.white.withOpacity(0.92),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: sel ? HC.green : HC.green.withOpacity(0.22)),
               ),
+              child: Text(label, style: hT(11, c: sel ? Colors.white : HC.text)),
+            ),
+          ),
+        );
+    return ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      children: [
+        chip(l.t('all'), f.city == null, () => _setFilter(f.copyWith(clearCity: true))),
+        for (final c in kTCities) chip('${c.flag} ${c.name}', f.city == c.name, () => _setFilter(f.copyWith(city: c.name))),
+      ],
+    );
+  }
+
+  // ─── Navigation rapide (pastilles) ───
+  Widget _quickNav(TL l) {
+    Widget pill(IconData icon, String label, Color c, String key) => Padding(
+          padding: const EdgeInsetsDirectional.only(end: 7),
+          child: RxPress(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _goTo(key, l);
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(color: c.withOpacity(0.08), borderRadius: BorderRadius.circular(12), border: Border.all(color: c.withOpacity(0.28))),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 14, color: sel ? Colors.white : c),
+                Icon(icon, size: 13, color: c),
                 const SizedBox(width: 5),
-                Text(label, style: hT(11, c: sel ? Colors.white : HC.text)),
+                Text(label, style: hT(10.5, w: FontWeight.w800)),
               ]),
             ),
           ),
         );
     return SizedBox(
-      height: 38,
+      height: 30,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          pill(Icons.star_rounded, l.t('sh_spot'), HC.orange, 'spot'),
+          pill(Icons.public_rounded, l.t('sh_wonder'), HC.green, 'wonder'),
+          pill(Icons.play_circle_rounded, l.t('sh_video'), HC.red, 'video'),
+          pill(Icons.route_rounded, l.t('sh_circuit'), HC.orange, 'circuit'),
+          pill(Icons.badge_rounded, l.t('sh_guide'), HC.cyan, 'guide'),
+          pill(Icons.hiking_rounded, l.t('sh_act'), HC.red, 'activity'),
+          pill(Icons.local_offer_rounded, l.t('sh_promo'), HC.red, 'promo'),
+          pill(Icons.business_rounded, l.t('sh_agency'), HC.greenDeep, 'agency'),
+        ],
+      ),
+    );
+  }
+
+  Widget _kindChips(TL l, TFilter f) {
+    Widget chip(String label, IconData icon, Color c, bool sel, VoidCallback onTap) => Padding(
+          padding: const EdgeInsetsDirectional.only(end: 7),
+          child: GestureDetector(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: sel ? c : Colors.white.withOpacity(0.92),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: sel ? c : c.withOpacity(0.30)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 12, color: sel ? Colors.white : c),
+                const SizedBox(width: 4),
+                Text(label, style: hT(10.5, c: sel ? Colors.white : HC.text)),
+              ]),
+            ),
+          ),
+        );
+    return SizedBox(
+      height: 32,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
@@ -441,58 +508,12 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
   Widget _allHeader(TL l, int? count) {
     return Row(
       children: [
-        Container(width: 4, height: 30, decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [HC.green, HC.yellow, HC.red]), borderRadius: BorderRadius.circular(3))),
-        const SizedBox(width: 9),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(l.t('explore'), style: hT(15, w: FontWeight.w900)),
-          if (count != null) Text(l.t('results', a: {'n': '$count'}), style: hT(10, w: FontWeight.w500, c: HC.faint)),
-        ]),
+        Container(width: 3, height: 24, decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [HC.green, HC.yellow, HC.red]), borderRadius: BorderRadius.circular(3))),
+        const SizedBox(width: 8),
+        Text(l.t('explore'), style: hT(14.5, w: FontWeight.w900)),
+        const SizedBox(width: 8),
+        if (count != null) Text(l.t('results', a: {'n': '$count'}), style: hT(10, w: FontWeight.w500, c: HC.faint)),
       ],
-    );
-  }
-
-  // ─── Univers ronds (raccourcis) ───
-  Widget _universes(TL l) {
-    Widget round(String emoji, String label, Color c, String key) => RxPress(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            _goTo(key, l);
-          },
-          child: SizedBox(
-            width: 76,
-            child: Column(children: [
-              Container(
-                width: 62,
-                height: 62,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c.withOpacity(0.14), c.withOpacity(0.32)]),
-                  border: Border.all(color: c.withOpacity(0.40)),
-                  boxShadow: [BoxShadow(color: c.withOpacity(0.20), blurRadius: 12, offset: const Offset(0, 5))],
-                ),
-                child: Center(child: RxFloat(amplitude: 3, child: Text(emoji, style: const TextStyle(fontSize: 28)))),
-              ),
-              const SizedBox(height: 6),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(10.5, w: FontWeight.w800)),
-            ]),
-          ),
-        );
-    return SizedBox(
-      height: 98,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        clipBehavior: Clip.none,
-        children: [
-          round('⭐', l.t('sh_spot'), HC.orange, 'spot'),
-          round('🌍', l.t('sh_wonder'), HC.green, 'wonder'),
-          round('🎬', l.t('sh_video'), HC.red, 'video'),
-          round('🧭', l.t('sh_circuit'), HC.orange, 'circuit'),
-          round('🧑‍🏫', l.t('sh_guide'), HC.cyan, 'guide'),
-          round('🎯', l.t('sh_act'), HC.red, 'activity'),
-          round('🏷️', l.t('sh_promo'), HC.red, 'promo'),
-          round('🏢', l.t('sh_agency'), HC.greenDeep, 'agency'),
-        ],
-      ),
     );
   }
 
@@ -506,28 +527,26 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
         child: RxReveal(
           index: n++,
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 24),
+            padding: const EdgeInsets.only(bottom: 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
-                  RxFloat(
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(gradient: LinearGradient(colors: [col.withOpacity(0.18), col.withOpacity(0.36)]), borderRadius: BorderRadius.circular(13)),
-                      child: Icon(icon, color: col, size: 21),
-                    ),
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(gradient: LinearGradient(colors: [col.withOpacity(0.16), col.withOpacity(0.32)]), borderRadius: BorderRadius.circular(9)),
+                    child: Icon(icon, color: col, size: 15),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 9),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(title, style: hT(15.5, w: FontWeight.w900)),
-                      Text(sub, style: hT(10.5, w: FontWeight.w500, c: HC.faint)),
+                      Text(title, style: hT(14, w: FontWeight.w900)),
+                      Text(sub, style: hT(10, w: FontWeight.w500, c: HC.faint)),
                     ]),
                   ),
                 ]),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 body,
               ],
             ),
@@ -542,8 +561,8 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
             scrollDirection: Axis.horizontal,
             clipBehavior: Clip.none,
             itemCount: count,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
-            itemBuilder: (_, i) => RxReveal(index: i, from: const Offset(40, 0), child: b(i)),
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (_, i) => RxReveal(index: i, from: const Offset(30, 0), child: b(i)),
           ),
         );
 
@@ -551,33 +570,60 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: 2,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.74,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.78,
           children: [for (var i = 0; i < items.length && i < max; i++) RxReveal(index: i, child: _ItemCard(item: items[i], l: l, onTap: () => _open(items[i])))],
         );
 
     Widget hlist(List<TItem> items, String Function(int, TItem)? tag) => hscroll(
-          232,
+          206,
           items.length,
-          (i) => SizedBox(width: 170, child: _ItemCard(item: items[i], l: l, tag: tag?.call(i, items[i]), onTap: () => _open(items[i]))),
+          (i) => SizedBox(width: 150, child: _ItemCard(item: items[i], l: l, tag: tag?.call(i, items[i]), onTap: () => _open(items[i]))),
+        );
+
+    // Carrousel des merveilles (zoom sur la carte centrale)
+    Widget wonderCarousel(List<TItem> items) => SizedBox(
+          height: 236,
+          child: PageView.builder(
+            controller: _wonderPc,
+            padEnds: false,
+            clipBehavior: Clip.none,
+            itemCount: items.length,
+            itemBuilder: (_, i) => AnimatedBuilder(
+              animation: _wonderPc,
+              builder: (_, child) {
+                var s = 1.0;
+                if (_wonderPc.hasClients && _wonderPc.position.haveDimensions) {
+                  final p = _wonderPc.page ?? 0;
+                  s = (1 - (p - i).abs() * 0.10).clamp(0.90, 1.0);
+                }
+                return Transform.scale(scale: s, alignment: Alignment.centerLeft, child: child);
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: _WonderCard(item: items[i], index: i, l: l, onTap: () => _open(items[i])),
+              ),
+            ),
+          ),
         );
 
     final out = <Widget>[];
     final spot = c.spotlight, wonders = c.wonders, pop = c.popular, promo = c.promo;
 
+    // 🔒 Aide admin : visible UNIQUEMENT pour les admins
     if (isAdmin && (wonders.isEmpty || spot.isEmpty)) {
       out.add(Padding(
-        padding: const EdgeInsets.only(bottom: 18),
+        padding: const EdgeInsets.only(bottom: 14),
         child: HGlass(
-          radius: 18,
+          radius: 14,
           tint: const Color(0xCCFFF9DB),
           border: HC.yellow.withOpacity(0.7),
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(10),
           child: Row(children: [
-            const Icon(Icons.admin_panel_settings_rounded, color: HC.orange, size: 20),
-            const SizedBox(width: 10),
-            Expanded(child: Text(l.t('admin_hint'), style: hT(10.5, w: FontWeight.w600, c: HC.muted, h: 1.4))),
+            const Icon(Icons.admin_panel_settings_rounded, color: HC.orange, size: 17),
+            const SizedBox(width: 8),
+            Expanded(child: Text(l.t('admin_hint'), style: hT(10, w: FontWeight.w600, c: HC.muted, h: 1.4))),
           ]),
         ),
       ));
@@ -585,15 +631,14 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
 
     if (spot.isNotEmpty) {
       out.add(sec('spot', Icons.star_rounded, HC.orange, l.t('cat_spot'), l.t('cat_spot_sub'),
-          hscroll(170, spot.length, (i) => _RoundItem(item: spot[i], onTap: () => _open(spot[i])))));
+          hscroll(122, spot.length, (i) => _RoundItem(item: spot[i], onTap: () => _open(spot[i])))));
     }
     if (wonders.isNotEmpty) {
-      out.add(sec('wonder', Icons.public_rounded, HC.green, l.t('cat_wonder'), l.t('cat_wonder_sub'),
-          hscroll(278, wonders.length, (i) => _WonderCard(item: wonders[i], index: i, l: l, onTap: () => _open(wonders[i])))));
+      out.add(sec('wonder', Icons.public_rounded, HC.green, l.t('cat_wonder'), l.t('cat_wonder_sub'), wonderCarousel(wonders)));
     }
     if (c.videos.isNotEmpty) {
       out.add(sec('video', Icons.play_circle_rounded, HC.red, l.t('cat_video'), l.t('cat_video_sub'),
-          hscroll(190, c.videos.length, (i) => _VideoCard(item: c.videos[i], onTap: () => _open(c.videos[i])))));
+          hscroll(166, c.videos.length, (i) => _VideoCard(item: c.videos[i], onTap: () => _open(c.videos[i])))));
     }
     if (c.circuits.isNotEmpty) {
       out.add(sec('circuit', Icons.route_rounded, HC.orange, l.t('cat_circuit'), l.t('cat_circuit_sub'),
@@ -601,7 +646,7 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
     }
     if (c.guides.isNotEmpty) {
       out.add(sec('guide', Icons.badge_rounded, HC.cyan, l.t('cat_guide'), l.t('cat_guide_sub'),
-          hscroll(222, c.guides.length, (i) => _GuideCard(item: c.guides[i], l: l, onTap: () => _open(c.guides[i])))));
+          hscroll(176, c.guides.length, (i) => _GuideCard(item: c.guides[i], l: l, onTap: () => _open(c.guides[i])))));
     }
     if (c.activities.isNotEmpty) {
       out.add(sec('activity', Icons.hiking_rounded, HC.red, l.t('cat_act'), l.t('cat_act_sub'), grid(c.activities, max: 4)));
@@ -614,14 +659,49 @@ class _AfconTourismPageState extends ConsumerState<AfconTourismPage> {
     }
     if (c.agencies.isNotEmpty) {
       out.add(sec('agency', Icons.business_rounded, HC.greenDeep, l.t('cat_agency'), l.t('cat_agency_sub'),
-          hscroll(122, c.agencies.length, (i) => _AgencyChip(item: c.agencies[i], onTap: () => _open(c.agencies[i])))));
+          hscroll(96, c.agencies.length, (i) => _AgencyChip(item: c.agencies[i], onTap: () => _open(c.agencies[i])))));
     }
     return out;
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🎞️ HERO : photos admin · Ken Burns · pluie d'emojis · titre scintillant
+// 📌 BARRE ÉPINGLÉE
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _PinnedBar extends SliverPersistentHeaderDelegate {
+  final Widget child;
+  final double height;
+  _PinnedBar({required this.child, required this.height});
+
+  @override
+  double get minExtent => height;
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(overlapsContent ? 0.90 : 0.70),
+            border: overlapsContent ? const Border(bottom: BorderSide(color: HC.line)) : null,
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _PinnedBar oldDelegate) => true;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🎞️ HERO (compact) : photos admin · Ken Burns · pluie d'emojis
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _THero extends ConsumerStatefulWidget {
@@ -631,7 +711,7 @@ class _THero extends ConsumerStatefulWidget {
 }
 
 class _THeroState extends ConsumerState<_THero> {
-  static const double _h = 248;
+  static const double _h = 204;
   final _pc = PageController();
   Timer? _timer;
   int _page = 0;
@@ -667,9 +747,9 @@ class _THeroState extends ConsumerState<_THero> {
     final count = images.isEmpty ? 3 : images.length;
 
     return DecoratedBox(
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: HC.green.withOpacity(0.24), blurRadius: 28, offset: const Offset(0, 12))]),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), boxShadow: [BoxShadow(color: HC.green.withOpacity(0.20), blurRadius: 22, offset: const Offset(0, 10))]),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(24),
         child: SizedBox(
           height: _h,
           child: Stack(
@@ -688,66 +768,67 @@ class _THeroState extends ConsumerState<_THero> {
                   ),
                 ),
               ),
-              const Positioned.fill(child: RxEmojiRain(emojis: ['🦁', '🦒', '🐘', '🦓', '🌅', '🏔️', '🏝️', '🌍'], count: 12)),
+              const Positioned.fill(child: RxEmojiRain(emojis: ['🦁', '🦒', '🐘', '🌅', '🏝️', '🌍'], count: 8)),
               PositionedDirectional(
-                top: 12,
-                start: 12,
+                top: 10,
+                start: 10,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(12),
                   child: BackdropFilter(
                     filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.84), borderRadius: BorderRadius.circular(16)),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.84), borderRadius: BorderRadius.circular(12)),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.verified_rounded, color: HC.green, size: 12),
+                        const Icon(Icons.verified_rounded, color: HC.green, size: 11),
                         const SizedBox(width: 4),
-                        Text(l.t('hero_badge'), style: hT(8.5)),
+                        Text(l.t('hero_badge'), style: hT(8)),
                       ]),
                     ),
                   ),
                 ),
               ),
+              // 🔒 Bouton photos du hero : ADMIN uniquement
               if (isAdmin)
                 PositionedDirectional(
-                  top: 10,
-                  end: 10,
+                  top: 8,
+                  end: 8,
                   child: GestureDetector(
                     onTap: () => TourismHeroSheet.show(context),
                     child: Container(
-                      width: 38,
-                      height: 38,
+                      width: 32,
+                      height: 32,
                       decoration: BoxDecoration(color: Colors.white.withOpacity(0.92), shape: BoxShape.circle),
-                      child: const Icon(Icons.add_photo_alternate_rounded, color: HC.green, size: 20),
+                      child: const Icon(Icons.add_photo_alternate_rounded, color: HC.green, size: 17),
                     ),
                   ),
                 ),
               PositionedDirectional(
-                start: 16,
-                end: 16,
-                bottom: 28,
+                start: 14,
+                end: 14,
+                bottom: 24,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    RxShimmer(child: Text(l.t('hero_title'), maxLines: 2, overflow: TextOverflow.ellipsis, style: hT(23, w: FontWeight.w900, c: Colors.white, st: FontStyle.italic, h: 1.05))),
-                    const SizedBox(height: 4),
-                    Text(l.t('hero_sub'), maxLines: 2, overflow: TextOverflow.ellipsis, style: hT(11, w: FontWeight.w600, c: Colors.white.withOpacity(0.92), h: 1.3)),
+                    RxShimmer(child: Text(l.t('hero_title'), maxLines: 2, overflow: TextOverflow.ellipsis, style: hT(19, w: FontWeight.w900, c: Colors.white, st: FontStyle.italic, h: 1.05))),
+                    const SizedBox(height: 3),
+                    Text(l.t('hero_sub'), maxLines: 2, overflow: TextOverflow.ellipsis, style: hT(10.5, w: FontWeight.w600, c: Colors.white.withOpacity(0.92), h: 1.3)),
                   ],
                 ),
               ),
               Positioned(
                 left: 0,
                 right: 0,
-                bottom: 9,
+                bottom: 8,
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   for (var i = 0; i < count; i++)
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 300),
                       curve: Curves.easeOutBack,
-                      margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                      width: i == _page ? 22 : 6,
-                      height: 6,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      width: i == _page ? 18 : 5,
+                      height: 5,
                       decoration: BoxDecoration(color: i == _page ? HC.yellow : Colors.white.withOpacity(0.7), borderRadius: BorderRadius.circular(3)),
                     ),
                 ]),
@@ -787,15 +868,15 @@ class _DefaultSlide extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: pairs[index % 3])),
       child: Stack(children: [
-        PositionedDirectional(end: -20, top: 10, child: RxFloat(amplitude: 10, child: Text(emojis[index % 3], style: const TextStyle(fontSize: 150)))),
-        PositionedDirectional(start: -40, bottom: 10, child: Container(width: 150, height: 150, decoration: BoxDecoration(shape: BoxShape.circle, color: HC.yellow.withOpacity(0.18)))),
+        PositionedDirectional(end: -14, top: 6, child: RxFloat(amplitude: 8, child: Text(emojis[index % 3], style: const TextStyle(fontSize: 120)))),
+        PositionedDirectional(start: -36, bottom: 6, child: Container(width: 120, height: 120, decoration: BoxDecoration(shape: BoxShape.circle, color: HC.yellow.withOpacity(0.18)))),
       ]),
     );
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🔘 CARTES
+// 🔘 CARTES (compactes)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _RoundItem extends StatelessWidget {
@@ -812,20 +893,20 @@ class _RoundItem extends StatelessWidget {
         onTap();
       },
       child: SizedBox(
-        width: 100,
+        width: 84,
         child: Column(children: [
           SizedBox(
-            width: 100,
-            height: 104,
+            width: 84,
+            height: 82,
             child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-              RxSpinRing(size: 94, child: HImage(it.image, icon: tKindIcon(it.kind))),
+              RxSpinRing(size: 76, child: HImage(it.image, icon: tKindIcon(it.kind))),
               if (it.discount > 0) PositionedDirectional(top: 0, end: 0, child: RxShimmer(child: HPill(text: '-${it.discount}%', color: HC.red, filled: true))),
-              Positioned(bottom: -4, left: 0, right: 0, child: Center(child: TAdminFlags(item: it, size: 26))),
+              Positioned(bottom: -4, left: 0, right: 0, child: Center(child: TAdminFlags(item: it, size: 22))),
             ]),
           ),
-          const SizedBox(height: 7),
-          Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(11.5, w: FontWeight.w900)),
-          Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(9.5, w: FontWeight.w600, c: HC.muted)),
+          const SizedBox(height: 5),
+          Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(10.5, w: FontWeight.w900)),
+          Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(9, w: FontWeight.w600, c: HC.muted)),
         ]),
       ),
     );
@@ -848,10 +929,9 @@ class _WonderCard extends StatelessWidget {
         onTap();
       },
       child: Container(
-        width: 232,
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(26), boxShadow: [BoxShadow(color: HC.green.withOpacity(0.22), blurRadius: 20, offset: const Offset(0, 10))]),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), boxShadow: [BoxShadow(color: HC.green.withOpacity(0.18), blurRadius: 16, offset: const Offset(0, 8))]),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(22),
           child: Stack(fit: StackFit.expand, children: [
             HImage(it.image, icon: Icons.landscape_rounded),
             const IgnorePointer(
@@ -860,45 +940,42 @@ class _WonderCard extends StatelessWidget {
               ),
             ),
             PositionedDirectional(
-              top: 12,
-              start: 12,
+              top: 10,
+              start: 10,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: HC.yellow, borderRadius: BorderRadius.circular(14)),
-                child: Text('#${index + 1}', style: hT(11, w: FontWeight.w900, c: HC.greenDeep)),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(color: HC.yellow, borderRadius: BorderRadius.circular(11)),
+                child: Text('#${index + 1}', style: hT(10, w: FontWeight.w900, c: HC.greenDeep)),
               ),
             ),
             if (it.video != null)
               PositionedDirectional(
-                top: 12,
-                end: 12,
-                child: RxFloat(
-                  amplitude: 3,
-                  child: Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(color: Colors.white.withOpacity(0.9), shape: BoxShape.circle),
-                    child: const Icon(Icons.play_arrow_rounded, color: HC.red, size: 22),
-                  ),
+                top: 10,
+                end: 10,
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.9), shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow_rounded, color: HC.red, size: 18),
                 ),
               ),
             PositionedDirectional(
-              start: 14,
-              end: 14,
-              bottom: 14,
+              start: 12,
+              end: 12,
+              bottom: 12,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 HPill(icon: Icons.auto_awesome_rounded, text: l.t('wonder_tag'), color: HC.orange, filled: true),
-                const SizedBox(height: 6),
-                Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: hT(18, w: FontWeight.w900, c: Colors.white, st: FontStyle.italic, h: 1.05)),
+                const SizedBox(height: 5),
+                Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: hT(16, w: FontWeight.w900, c: Colors.white, st: FontStyle.italic, h: 1.05)),
                 const SizedBox(height: 2),
                 Row(children: [
-                  const Icon(Icons.place_rounded, color: Colors.white70, size: 13),
+                  const Icon(Icons.place_rounded, color: Colors.white70, size: 12),
                   const SizedBox(width: 3),
-                  Expanded(child: Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(10.5, w: FontWeight.w600, c: Colors.white.withOpacity(0.92)))),
+                  Expanded(child: Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(10, w: FontWeight.w600, c: Colors.white.withOpacity(0.92)))),
                 ]),
               ]),
             ),
-            PositionedDirectional(bottom: 8, end: 8, child: TAdminFlags(item: it, size: 28)),
+            PositionedDirectional(bottom: 6, end: 6, child: TAdminFlags(item: it, size: 24)),
           ]),
         ),
       ),
@@ -920,33 +997,30 @@ class _VideoCard extends StatelessWidget {
         onTap();
       },
       child: SizedBox(
-        width: 250,
+        width: 200,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
               aspectRatio: 16 / 9,
               child: Stack(fit: StackFit.expand, children: [
                 HImage(it.image, icon: Icons.movie_rounded),
                 const IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: Color(0x33000000)))),
                 Center(
-                  child: RxFloat(
-                    amplitude: 3,
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(color: HC.red, shape: BoxShape.circle, boxShadow: [BoxShadow(color: HC.red.withOpacity(0.45), blurRadius: 16)]),
-                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30),
-                    ),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(color: HC.red, shape: BoxShape.circle, boxShadow: [BoxShadow(color: HC.red.withOpacity(0.40), blurRadius: 12)]),
+                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
                   ),
                 ),
-                PositionedDirectional(bottom: 6, end: 6, child: TAdminFlags(item: it, size: 26)),
+                PositionedDirectional(bottom: 4, end: 4, child: TAdminFlags(item: it, size: 22)),
               ]),
             ),
           ),
-          const SizedBox(height: 7),
-          Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: hT(12, w: FontWeight.w900, h: 1.2)),
-          if (it.subtitle.isNotEmpty) Text('📍 ${it.subtitle}', maxLines: 1, style: hT(10, w: FontWeight.w600, c: HC.muted)),
+          const SizedBox(height: 6),
+          Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: hT(11.5, w: FontWeight.w900, h: 1.2)),
+          if (it.subtitle.isNotEmpty) Text('📍 ${it.subtitle}', maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(9.5, w: FontWeight.w600, c: HC.muted)),
         ]),
       ),
     );
@@ -968,16 +1042,16 @@ class _GuideCard extends StatelessWidget {
         onTap();
       },
       child: SizedBox(
-        width: 156,
+        width: 130,
         child: HGlass(
-          radius: 22,
-          padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
+          radius: 18,
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Stack(clipBehavior: Clip.none, children: [
               Container(
-                width: 78,
-                height: 78,
-                padding: const EdgeInsets.all(3),
+                width: 62,
+                height: 62,
+                padding: const EdgeInsets.all(2.5),
                 decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [HC.cyan, HC.lime, HC.yellow])),
                 child: Container(
                   padding: const EdgeInsets.all(2),
@@ -986,22 +1060,22 @@ class _GuideCard extends StatelessWidget {
                 ),
               ),
               if (it.verified)
-                PositionedDirectional(bottom: 0, end: 0, child: Container(padding: const EdgeInsets.all(2), decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: const Icon(Icons.verified_rounded, color: HC.cyan, size: 18))),
+                PositionedDirectional(bottom: 0, end: 0, child: Container(padding: const EdgeInsets.all(1.5), decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: const Icon(Icons.verified_rounded, color: HC.cyan, size: 14))),
             ]),
-            const SizedBox(height: 8),
-            Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(12.5, w: FontWeight.w900)),
-            Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(9.5, w: FontWeight.w600, c: HC.muted)),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
+            Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(11.5, w: FontWeight.w900)),
+            Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(9, w: FontWeight.w600, c: HC.muted)),
+            const SizedBox(height: 3),
             TStars(rating: it.rating, reviews: it.reviews),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text.rich(
               TextSpan(children: [
-                TextSpan(text: hMoney(it.price, 'USD'), style: hT(13.5, c: HC.green, w: FontWeight.w900)),
-                TextSpan(text: l.t('per_day'), style: hT(9, w: FontWeight.w600, c: HC.faint)),
+                TextSpan(text: hMoney(it.price, 'USD'), style: hT(12.5, c: HC.green, w: FontWeight.w900)),
+                TextSpan(text: l.t('per_day'), style: hT(8.5, w: FontWeight.w600, c: HC.faint)),
               ]),
               maxLines: 1,
             ),
-            TAdminFlags(item: it, size: 22),
+            TAdminFlags(item: it, size: 20),
           ]),
         ),
       ),
@@ -1023,19 +1097,19 @@ class _AgencyChip extends StatelessWidget {
         onTap();
       },
       child: SizedBox(
-        width: 92,
+        width: 76,
         child: Column(children: [
           Stack(clipBehavior: Clip.none, children: [
             Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white, border: Border.all(color: HC.greenDeep.withOpacity(0.3), width: 1.5), boxShadow: [BoxShadow(color: HC.green.withOpacity(0.14), blurRadius: 10, offset: const Offset(0, 4))]),
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white, border: Border.all(color: HC.greenDeep.withOpacity(0.3), width: 1.4), boxShadow: [BoxShadow(color: HC.green.withOpacity(0.12), blurRadius: 8, offset: const Offset(0, 3))]),
               child: ClipOval(child: HImage(it.image, icon: Icons.business_rounded)),
             ),
-            if (it.verified) PositionedDirectional(bottom: 0, end: 0, child: Container(padding: const EdgeInsets.all(1.5), decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: const Icon(Icons.verified_rounded, color: HC.green, size: 17))),
+            if (it.verified) PositionedDirectional(bottom: 0, end: 0, child: Container(padding: const EdgeInsets.all(1), decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: const Icon(Icons.verified_rounded, color: HC.green, size: 14))),
           ]),
-          const SizedBox(height: 6),
-          Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(10.5, w: FontWeight.w800, h: 1.15)),
+          const SizedBox(height: 5),
+          Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: hT(9.5, w: FontWeight.w800, h: 1.15)),
         ]),
       ),
     );
@@ -1061,75 +1135,74 @@ class _ItemCard extends StatelessWidget {
       },
       child: HGlass(
         padding: EdgeInsets.zero,
-        radius: 20,
+        radius: 18,
         child: Column(children: [
           Expanded(
             child: Stack(fit: StackFit.expand, children: [
-              ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(19)), child: HImage(it.image, icon: tKindIcon(it.kind))),
+              ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(17)), child: HImage(it.image, icon: tKindIcon(it.kind))),
               const IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(19)),
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(17)),
                     gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.55, 1.0], colors: [Color(0x00000000), Color(0x800B4D33)]),
                   ),
                 ),
               ),
               PositionedDirectional(
-                top: 8,
-                start: 8,
+                top: 7,
+                start: 7,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   if (it.discount > 0) RxShimmer(child: HPill(text: '-${it.discount}%', color: HC.red, filled: true)),
-                  if (it.wonder) ...[const SizedBox(height: 4), HPill(icon: Icons.auto_awesome_rounded, text: l.t('wonder_tag'), color: HC.orange, filled: true)],
+                  if (it.wonder) ...[const SizedBox(height: 3), HPill(icon: Icons.auto_awesome_rounded, text: l.t('wonder_tag'), color: HC.orange, filled: true)],
                 ]),
               ),
               if (it.rating > 0)
                 PositionedDirectional(
-                  top: 8,
-                  end: 8,
+                  top: 7,
+                  end: 7,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(color: HC.green, borderRadius: BorderRadius.circular(11)),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: HC.green, borderRadius: BorderRadius.circular(9)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.star_rounded, color: HC.yellow, size: 12),
+                      const Icon(Icons.star_rounded, color: HC.yellow, size: 11),
                       const SizedBox(width: 2),
-                      Text(it.rating.toStringAsFixed(1), style: hT(10, c: Colors.white)),
+                      Text(it.rating.toStringAsFixed(1), style: hT(9.5, c: Colors.white)),
                     ]),
                   ),
                 ),
               PositionedDirectional(
-                bottom: 8,
-                start: 8,
+                bottom: 7,
+                start: 7,
                 child: hasTag
                     ? HPill(icon: tKindIcon(it.kind), text: tag!, color: col, filled: true)
                     : HPill(icon: tKindIcon(it.kind), text: l.t('k_${it.kind.name}'), color: col, filled: true),
               ),
-              PositionedDirectional(bottom: 6, end: 6, child: TAdminFlags(item: it, size: 28)),
+              PositionedDirectional(bottom: 5, end: 5, child: TAdminFlags(item: it, size: 24)),
             ]),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            padding: const EdgeInsets.fromLTRB(9, 7, 9, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
-                Expanded(child: Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(12.5, w: FontWeight.w900))),
-                if (it.verified) const Icon(Icons.verified_rounded, color: HC.cyan, size: 14),
+                Expanded(child: Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(11.5, w: FontWeight.w900))),
+                if (it.verified) const Icon(Icons.verified_rounded, color: HC.cyan, size: 13),
               ]),
-              const SizedBox(height: 1),
-              Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(10, w: FontWeight.w600, c: HC.muted)),
-              const SizedBox(height: 4),
+              Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(9.5, w: FontWeight.w600, c: HC.muted)),
+              const SizedBox(height: 3),
               SizedBox(
-                height: 13,
-                child: it.oldPrice == null ? null : Text(hMoney(it.oldPrice!, 'USD'), style: hT(10, w: FontWeight.w600, c: HC.faint, d: TextDecoration.lineThrough)),
+                height: 12,
+                child: it.oldPrice == null ? null : Text(hMoney(it.oldPrice!, 'USD'), style: hT(9.5, w: FontWeight.w600, c: HC.faint, d: TextDecoration.lineThrough)),
               ),
               it.price > 0
                   ? Text.rich(
                       TextSpan(children: [
-                        TextSpan(text: hMoney(it.price, 'USD'), style: hT(14, c: HC.green, w: FontWeight.w900)),
-                        TextSpan(text: l.t(it.kind == TKind.guide ? 'per_day' : 'per_pers'), style: hT(9, w: FontWeight.w600, c: HC.faint)),
+                        TextSpan(text: hMoney(it.price, 'USD'), style: hT(13, c: HC.green, w: FontWeight.w900)),
+                        TextSpan(text: l.t(it.kind == TKind.guide ? 'per_day' : 'per_pers'), style: hT(8.5, w: FontWeight.w600, c: HC.faint)),
                       ]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     )
-                  : const SizedBox(height: 18),
+                  : const SizedBox(height: 16),
             ]),
           ),
         ]),
@@ -1145,7 +1218,7 @@ class _ItemCard extends StatelessWidget {
 class _SkeletonCard extends StatelessWidget {
   const _SkeletonCard();
   @override
-  Widget build(BuildContext context) => HPulse(fade: true, child: Container(decoration: BoxDecoration(color: HC.green.withOpacity(0.08), borderRadius: BorderRadius.circular(20))));
+  Widget build(BuildContext context) => HPulse(fade: true, child: Container(decoration: BoxDecoration(color: HC.green.withOpacity(0.08), borderRadius: BorderRadius.circular(18))));
 }
 
 class _SectionsSkeleton extends StatelessWidget {
@@ -1156,15 +1229,15 @@ class _SectionsSkeleton extends StatelessWidget {
     return HPulse(
       fade: true,
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 22),
+        padding: const EdgeInsets.only(bottom: 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          bar(160, 18),
-          const SizedBox(height: 12),
-          Row(children: [Expanded(child: bar(double.infinity, 230)), const SizedBox(width: 12), Expanded(child: bar(double.infinity, 230))]),
-          const SizedBox(height: 22),
-          bar(180, 18),
-          const SizedBox(height: 12),
-          Row(children: [for (var i = 0; i < 3; i++) ...[Container(width: 92, height: 92, decoration: BoxDecoration(shape: BoxShape.circle, color: HC.green.withOpacity(0.08))), const SizedBox(width: 12)]]),
+          bar(150, 16),
+          const SizedBox(height: 10),
+          Row(children: [Expanded(child: bar(double.infinity, 190)), const SizedBox(width: 10), Expanded(child: bar(double.infinity, 190))]),
+          const SizedBox(height: 18),
+          bar(170, 16),
+          const SizedBox(height: 10),
+          Row(children: [for (var i = 0; i < 4; i++) ...[Container(width: 70, height: 70, decoration: BoxDecoration(shape: BoxShape.circle, color: HC.green.withOpacity(0.08))), const SizedBox(width: 10)]]),
         ]),
       ),
     );
@@ -1183,16 +1256,16 @@ class _StateBox extends StatelessWidget {
       child: SizedBox(
         width: double.infinity,
         child: Column(children: [
-          RxFloat(child: Icon(icon, color: HC.green, size: 36)),
+          Icon(icon, color: HC.green, size: 30),
           const SizedBox(height: 8),
-          Text(title, textAlign: TextAlign.center, style: hT(13)),
+          Text(title, textAlign: TextAlign.center, style: hT(12.5)),
           const SizedBox(height: 3),
           Text(sub, textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis, style: hT(10.5, w: FontWeight.w500, c: HC.faint)),
           const SizedBox(height: 10),
           OutlinedButton(
             onPressed: onAction,
-            style: OutlinedButton.styleFrom(foregroundColor: HC.green, side: BorderSide(color: HC.green.withOpacity(0.45)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
-            child: Text(actionLabel, style: hT(11.5, c: HC.green)),
+            style: OutlinedButton.styleFrom(foregroundColor: HC.green, side: BorderSide(color: HC.green.withOpacity(0.45)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+            child: Text(actionLabel, style: hT(11, c: HC.green)),
           ),
         ]),
       ),
@@ -1210,25 +1283,23 @@ class _OwnerCta extends StatelessWidget {
     return RxPress(
       onTap: onTap,
       child: HGlass(
-        radius: 24,
+        radius: 20,
         border: HC.cyan.withOpacity(0.40),
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [HC.cyan.withOpacity(0.20), Colors.white.withOpacity(0.85), HC.yellow.withOpacity(0.22)]),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [HC.cyan.withOpacity(0.18), Colors.white.withOpacity(0.85), HC.yellow.withOpacity(0.20)]),
         child: Row(children: [
-          RxFloat(
-            child: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(color: HC.cyan.withOpacity(0.16), shape: BoxShape.circle),
-              child: const Center(child: Text('🧑‍🏫', style: TextStyle(fontSize: 26))),
-            ),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(color: HC.cyan.withOpacity(0.16), shape: BoxShape.circle),
+            child: const Center(child: Text('🧑‍🏫', style: TextStyle(fontSize: 20))),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(l.t('owner_cta_title'), style: hT(14.5, w: FontWeight.w900)),
+              Text(l.t('owner_cta_title'), style: hT(13, w: FontWeight.w900)),
               const SizedBox(height: 2),
-              Text(l.t('owner_cta_sub'), style: hT(10.5, w: FontWeight.w500, c: HC.muted, h: 1.35)),
-              const SizedBox(height: 8),
+              Text(l.t('owner_cta_sub'), style: hT(10, w: FontWeight.w500, c: HC.muted, h: 1.35)),
+              const SizedBox(height: 7),
               HPill(icon: Icons.arrow_forward_rounded, text: l.t('owner_cta_btn'), color: HC.green, filled: true),
             ]),
           ),
