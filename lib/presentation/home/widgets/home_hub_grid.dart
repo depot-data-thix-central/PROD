@@ -4,7 +4,7 @@
 // (flou de l'arrière-plan), icône + libellé dessous, comme « Tous les services ».
 // Halo dans la couleur du voile pour rester lisible sur la photo.
 //
-// ✅ AFCON 2027 : autonome, centré tout en haut, au-dessus de THIX Chat.
+// ✅ AFCON 2027 : autonome, centré tout en haut, avec bouton de visibilité (Admin).
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -17,15 +17,14 @@ import 'home_hub_more_sheet.dart';
 import 'home_hub_settings.dart';
 import 'home_theme.dart';
 
-const double _kTileIconSize = 18.0; // Taille d'icône réduite (18 au lieu de 22)
-const double _kCircleSize = 38.0; // Cercle réduit (38 au lieu de 46)
+const double _kTileIconSize = 18.0;
+const double _kCircleSize = 38.0;
 const double _kTileLabelSize = 10.0;
-const double _kTileHeight = 68.0; // Hauteur réduite en conséquence
-const double _kGap = 12.0; // Espacement légèrement resserré
+const double _kTileHeight = 68.0;
+const double _kGap = 12.0;
 const int _kMaxBadge = 99;
 const int _kColumns = 3;
 
-// Verre dépoli : intensité du flou et opacité de la teinte.
 const double _kGlassBlur = 14.0;
 const double _kGlassTintOpacity = 0.22;
 
@@ -41,9 +40,13 @@ class HomeHubGrid extends StatelessWidget {
   final SectionBadgeCounts counts;
   final HubSettings settings;
 
+  /// ✅ NOUVEAUX PARAMÈTRES POUR LA VISIBILITÉ AFCON
+  final bool isAdmin;
+  final bool isAfconVisible;
+  final VoidCallback onToggleAfcon;
+
   /// Clés : pro, afcon, thidia, sos, chat, market, events, sona, more
   final ValueChanged<String> onTap;
-
   final ValueChanged<String> onMoreAction;
 
   const HomeHubGrid({
@@ -52,6 +55,9 @@ class HomeHubGrid extends StatelessWidget {
     required this.settings,
     required this.onTap,
     required this.onMoreAction,
+    required this.isAdmin,
+    required this.isAfconVisible,
+    required this.onToggleAfcon,
   });
 
   int get _moreBadge =>
@@ -77,12 +83,10 @@ class HomeHubGrid extends StatelessWidget {
       _TileData('pro', Icons.groups_outlined, 'THIX Pro', counts.network),
       _TileData('chat', Icons.chat_bubble_outline, 'THIX Chat', counts.messages),
       _TileData('thidia', Icons.video_library_outlined, 'Thidia', counts.media),
-
       // ─── LIGNE 2 ───
       _TileData('sos', Icons.emergency_outlined, 'THIX SOS', 0),
       _TileData('market', Icons.shopping_cart_outlined, 'THIX Market', counts.market),
       _TileData('events', Icons.calendar_month_outlined, 'THIX Events', counts.events),
-
       // ─── LIGNE 3 ───
       const _TileData('sona', Icons.memory, 'SONA AI', 0),
       _TileData('more', Icons.more_horiz, hubTr(l10n, 'home_more', 'More…'), _moreBadge),
@@ -105,19 +109,52 @@ class HomeHubGrid extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               // ─── BOUTON AFCON 2027 (AUTONOME EN HAUT) ───
-              _Reveal(
-                index: 0,
-                child: _HubTile(
-                  width: w,
-                  data: afconItem,
-                  settings: settings,
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    onTap(afconItem.key);
-                  },
+              // ✅ AFFICHÉ SI VISIBLE POUR TOUS OU SI C'EST L'ADMIN
+              if (isAfconVisible || isAdmin) ...[
+                _Reveal(
+                  index: 0,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      _HubTile(
+                        width: w,
+                        data: afconItem,
+                        settings: settings,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onTap(afconItem.key);
+                        },
+                      ),
+                      // ✅ LE BOUTON TOGGLE POUR L'ADMIN UNIQUEMENT
+                      if (isAdmin)
+                        Positioned(
+                          top: -8,
+                          right: (w - _kCircleSize) / 2 - 8, // Centré au-dessus du cercle
+                          child: GestureDetector(
+                            onTap: onToggleAfcon,
+                            child: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: isAfconVisible ? HomeTheme.alert : Colors.grey.shade600,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 1.5),
+                                boxShadow: const [
+                                  BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))
+                                ],
+                              ),
+                              child: Icon(
+                                isAfconVisible ? Icons.visibility : Icons.visibility_off,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: _kGap),
+                const SizedBox(height: _kGap),
+              ],
 
               // ─── LE RESTE DE LA GRILLE (3+3+2) ───
               for (var r = 0; r < rows.length; r++) ...[
@@ -130,7 +167,8 @@ class HomeHubGrid extends StatelessWidget {
                     for (var k = 0; k < rows[r].length; k++) ...[
                       if (k > 0) const SizedBox(width: _kGap),
                       _Reveal(
-                        index: (r * _kColumns + k) + 1, // +1 pour le décalage dû à AFCON
+                        // +1 pour le décalage dû à AFCON (s'il est affiché)
+                        index: (r * _kColumns + k) + ((isAfconVisible || isAdmin) ? 1 : 0),
                         child: _HubTile(
                           width: w,
                           data: gridItems[r * _kColumns + k],
@@ -170,8 +208,8 @@ class _Reveal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: 1),
+    return TweenAnimationBuilder(
+      tween: Tween(begin: 0, end: 1),
       duration: Duration(milliseconds: 420 + index * 70),
       curve: Curves.easeOutCubic,
       builder: (_, v, c) => Opacity(
@@ -214,9 +252,7 @@ class _HubTileState extends State<_HubTile> {
     final s = widget.settings;
     final badgeText = d.badge > _kMaxBadge ? '$_kMaxBadge+' : '${d.badge}';
 
-    // Icônes monocouleur : couleur principale, ou blanc sur voile sombre.
     final iconColor = s.darkVeil ? Colors.white : s.primary;
-
     final halo = <Shadow>[
       Shadow(color: s.veilColor.withOpacity(0.95), blurRadius: 6),
       Shadow(color: s.veilColor.withOpacity(0.75), blurRadius: 14),
@@ -278,8 +314,8 @@ class _HubTileState extends State<_HubTile> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 4, vertical: 1.5),
-                          constraints:
-                              const BoxConstraints(minWidth: 16, minHeight: 16),
+                          constraints: const BoxConstraints(
+                              minWidth: 16, minHeight: 16),
                           decoration: BoxDecoration(
                             color: HomeTheme.alert,
                             borderRadius: BorderRadius.circular(8),
