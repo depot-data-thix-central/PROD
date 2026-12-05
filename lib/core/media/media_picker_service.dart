@@ -8,8 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:video_compress/video_compress.dart';
 import 'package:video_player/video_player.dart';
+import 'package:thix_id/core/media/thix_media_optimizer.dart';
 
 // ============================================================================
 // MODELES
@@ -250,38 +250,44 @@ class MediaPickerService {
       if (!context.mounted) return null;
 
       final bool trimmed = trim.startMs > 300 || trim.endMs < durMs - 300;
-      int? startSec;
-      int? durSec;
-      if (trimmed) {
-        startSec = (trim.startMs / 1000).floor();
-        durSec = ((trim.endMs - trim.startMs) / 1000).round().clamp(1, maxSeconds);
-      }
 
       final close = _showBlocking(context, 'Préparation de la vidéo…');
-      MediaInfo? info;
+      OptimizedVideo? optimized;
       try {
-        info = await VideoCompress.compressVideo(
+        // ✅ Utilisation de ThixMediaOptimizer (light_compressor_v2) au lieu de video_compress
+        optimized = await ThixMediaOptimizer.processVideo(
           x.path,
-          quality: VideoQuality.MediumQuality,
-          deleteOrigin: false,
-          startTime: startSec,
-          duration: durSec,
-          includeAudio: !trim.mute,
+          maxMB: maxBytes ~/ (1024 * 1024),
+          trim: trimmed
+              ? VideoTrimRange(startMs: trim.startMs, endMs: trim.endMs)
+              : null,
+          onProgress: (percent) {
+            debugPrint('[MediaPicker] compression: ${(percent * 100).toStringAsFixed(0)}%');
+          },
         );
+      } catch (e) {
+        debugPrint('[MediaPicker] processVideo failed: $e');
+        throw MediaException('Compression de la vidéo impossible.');
       } finally {
         close();
       }
 
-      final file = info?.file;
-      if (file == null) throw MediaException('Compression de la vidéo impossible.');
+      if (optimized == null) {
+        throw MediaException('Compression de la vidéo impossible.');
+      }
 
-      final bytes = await file.readAsBytes();
+      final bytes = optimized.bytes;
       if (bytes.isEmpty) throw MediaException('Vidéo vide.');
       if (bytes.length > maxBytes) {
         throw MediaException('Vidéo trop volumineuse (max ${maxBytes ~/ (1024 * 1024)} Mo)');
       }
 
-      return PickedMedia(bytes: bytes, ext: 'mp4', path: file.path, isVideo: true);
+      return PickedMedia(
+        bytes: bytes,
+        ext: optimized.ext,
+        path: optimized.path,
+        isVideo: true,
+      );
     } on MediaException {
       rethrow;
     } catch (e) {
