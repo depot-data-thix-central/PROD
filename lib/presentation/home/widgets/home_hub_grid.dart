@@ -75,7 +75,7 @@ class HomeHubGrid extends StatelessWidget {
       _TileData('sos', Icons.emergency_outlined, 'THIX SOS', 0),
       _TileData('market', Icons.shopping_cart_outlined, 'THIX Market', counts.market),
       _TileData('events', Icons.calendar_month_outlined, 'THIX Events', counts.events),
-      const _TileData('sona', Icons.memory, 'SONA AI', 0),
+      const _TileData('sona', Icons.memory, 'SONA SI', 0),
       _TileData('more', Icons.more_horiz, hubTr(l10n, 'home_more', 'More…'), _moreBadge),
     ];
 
