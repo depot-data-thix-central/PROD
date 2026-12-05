@@ -363,8 +363,8 @@ class _Reveal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder(
-      tween: Tween(begin: 0, end: 1),
+    return TweenAnimationBuilder<double>(  // ✅ type explicite <double>
+      tween: Tween<double>(begin: 0.0, end: 1.0),  // ✅ .0 pour forcer le double
       duration: Duration(milliseconds: 420 + index * 70),
       curve: Curves.easeOutCubic,
       builder: (_, v, c) => Opacity(
