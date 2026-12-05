@@ -49,24 +49,20 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        // ✅ FILTRAGE DES ARCHITECTURES : exclut x86/x86_64 (émulateurs uniquement)
-        // Réduit la taille de ~60% en ne gardant que ARM (99% des appareils)
-        ndk {
-            abiFilters "armeabi-v7a", "arm64-v8a"
+        // ✅ Filtre ABI : seulement quand on NE découpe PAS par architecture.
+        // Avec `flutter build apk --split-per-abi` (build QA), Flutter ajoute
+        // lui-même ses splits : un filtre ndk en plus provoque un conflit Gradle.
+        // Pour la release Shorebird (APK universel + AAB), ARM uniquement.
+        if (!project.hasProperty('split-per-abi')) {
+            ndk {
+                abiFilters "armeabi-v7a", "arm64-v8a"
+            }
         }
     }
 
-    // ✅ SPLITS ABI : génère des APKs séparés par architecture
-    // Permet de publier des APKs légers sur le Play Store ou de distribuer
-    // des APKs ciblés (ex: app-arm64-v8a-release.apk)
-    splits {
-        abi {
-            enable true
-            reset()
-            include "armeabi-v7a", "arm64-v8a"
-            universalApk false  // Mettre true uniquement si vous avez besoin d'un APK universel
-        }
-    }
+    // ❌ Bloc `splits { abi { ... } }` SUPPRIMÉ :
+    //   - Flutter le génère tout seul avec --split-per-abi
+    //   - `universalApk false` empêchait Shorebird de produire app-release.apk
 
     buildTypes {
         release {
