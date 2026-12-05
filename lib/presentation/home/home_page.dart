@@ -5,7 +5,8 @@
 //    • Couleur du voile (le blanc), couleurs principale/accent : réglables admin.
 //    • Bouton de personnalisation visible UNIQUEMENT pour le rôle admin (flottant droite).
 //    • Bouton Profil flottant en bas au centre.
-//    • 🏆 CAN 2027 : tuile publique avec contrôle de visibilité (Admin via Supabase).
+//    • 🏆 CAN 2027 : tuile publique au centre de la ligne 1, au-dessus de THIX Chat.
+//    • 🔒 Toggle AFCON : petit bouton admin pour masquer/afficher aux non-admins.
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
@@ -120,10 +121,6 @@ class _HomePagePremiumState extends State<HomePagePremium> {
   bool _searching = false;
   String? _adminUid;
 
-  // ✅ NOUVEAUX ÉTATS POUR AFCON SUPABASE
-  bool _isAfconVisible = true;
-  bool _loadingAfcon = true;
-
   Stream<SectionBadgeCounts>? _badgeStream;
   String? _badgeStreamUid;
 
@@ -136,7 +133,6 @@ class _HomePagePremiumState extends State<HomePagePremium> {
   void initState() {
     super.initState();
     unawaited(_hub.loadSettings());
-    unawaited(_loadAfconVisibility()); // ✅ Charger l'état AFCON
     _initNetworkQuality();
   }
 
@@ -147,46 +143,6 @@ class _HomePagePremiumState extends State<HomePagePremium> {
     _searchController.dispose();
     _hub.dispose();
     super.dispose();
-  }
-
-  // ✅ LIRE L'ÉTAT DEPUIS SUPABASE
-  Future<void> _loadAfconVisibility() async {
-    try {
-      final res = await Supabase.instance.client
-          .from('app_settings')
-          .select('value')
-          .eq('key', 'afcon_visible')
-          .maybeSingle();
-      if (mounted) {
-        setState(() {
-          _isAfconVisible = res?['value'] as bool? ?? true;
-          _loadingAfcon = false;
-        });
-      }
-    } catch (e) {
-      debugPrint('[HomePage] ❌ Erreur chargement AFCON visibility: $e');
-      if (mounted) setState(() => _loadingAfcon = false);
-    }
-  }
-
-  // ✅ ENREGISTRER L'ÉTAT DANS SUPABASE
-  Future<void> _toggleAfconVisibility() async {
-    HapticFeedback.mediumImpact();
-    final newValue = !_isAfconVisible;
-    
-    // Mise à jour optimiste de l'UI (instantané)
-    setState(() => _isAfconVisible = newValue); 
-
-    try {
-      await Supabase.instance.client.from('app_settings').upsert({
-        'key': 'afcon_visible',
-        'value': newValue,
-      });
-    } catch (e) {
-      debugPrint('[HomePage] ❌ Erreur maj AFCON visibility: $e');
-      // En cas d'erreur, on remet l'ancienne valeur
-      if (mounted) setState(() => _isAfconVisible = !newValue);
-    }
   }
 
   void _initNetworkQuality() {
@@ -255,6 +211,47 @@ class _HomePagePremiumState extends State<HomePagePremium> {
   Future<void> _openCustomize() async {
     if (!_hub.isAdmin) return;
     await HubCustomizeSheet.show(context, _hub);
+  }
+
+  /// 🏆 Toggle AFCON : bascule la visibilité pour les non-admins.
+  Future<void> _toggleAfcon() async {
+    if (!_hub.isAdmin) return;
+    await _hub.toggleAfconVisibility();
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    final visible = _hub.settings.afconVisible;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          backgroundColor: ThixPolicy.primaryDeep,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: Row(
+            children: [
+              Icon(
+                visible ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  visible
+                      ? 'AFCON 2027 visible pour tous'
+                      : 'AFCON 2027 masqué pour les non-admins',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
   }
 
   Future<void> _handleHomeSearchVerify() async {
@@ -558,7 +555,11 @@ class _HomePagePremiumState extends State<HomePagePremium> {
               Expanded(
                 child: Text(
                   hubTr(l10n, 'soon_available', 'Bientôt à disposition'),
-                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -603,10 +604,10 @@ class _HomePagePremiumState extends State<HomePagePremium> {
             onSearchVerify: _handleHomeSearchVerify,
             onTileTap: _onHubTile,
             onMoreAction: _handleMoreAction,
-            isAfconVisible: _isAfconVisible,
-            onToggleAfcon: _toggleAfconVisibility,
+            onToggleAfcon: _toggleAfcon, // ✅ NOUVEAU
           ),
 
+          // ✅ Pastille qualité réseau (laisser juste au-dessus du bouton profil)
           Positioned(
             left: 20,
             right: 20,
@@ -621,6 +622,7 @@ class _HomePagePremiumState extends State<HomePagePremium> {
             ),
           ),
 
+          // 🎨 BOUTON ADMIN (reste flottant à droite)
           AnimatedBuilder(
             animation: _hub,
             builder: (context, _) {
@@ -636,6 +638,7 @@ class _HomePagePremiumState extends State<HomePagePremium> {
             },
           ),
 
+          // 👤 BOUTON PROFIL (Déplacé tout en bas au centre)
           Positioned(
             left: 0,
             right: 0,
@@ -666,9 +669,9 @@ class _HomePagePremiumState extends State<HomePagePremium> {
                       ],
                     ),
                     child: ClipOval(
-                      child: (photoUrl != null && photoUrl.isNotEmpty)
+                      child: (photoUrl != null && photoUrl!.isNotEmpty)
                           ? CachedNetworkImage(
-                              imageUrl: photoUrl,
+                              imageUrl: photoUrl!,
                               fit: BoxFit.cover,
                               errorWidget: (_, __, ___) => Icon(
                                 Icons.person_rounded,
@@ -713,10 +716,7 @@ class _HomeContent extends StatelessWidget {
   final VoidCallback onSearchVerify;
   final ValueChanged<String> onTileTap;
   final ValueChanged<String> onMoreAction;
-
-  // ✅ NOUVEAUX PARAMÈTRES
-  final bool isAfconVisible;
-  final VoidCallback onToggleAfcon;
+  final VoidCallback? onToggleAfcon; // ✅ NOUVEAU
 
   const _HomeContent({
     required this.safeTop,
@@ -732,8 +732,7 @@ class _HomeContent extends StatelessWidget {
     required this.onSearchVerify,
     required this.onTileTap,
     required this.onMoreAction,
-    required this.isAfconVisible, // ✅
-    required this.onToggleAfcon,  // ✅
+    this.onToggleAfcon, // ✅
   });
 
   @override
@@ -786,11 +785,10 @@ class _HomeContent extends StatelessWidget {
                     return HomeHubGrid(
                       counts: counts,
                       settings: s,
+                      isAdmin: hub.isAdmin, // ✅ NOUVEAU
                       onTap: onTileTap,
                       onMoreAction: onMoreAction,
-                      isAdmin: hub.isAdmin,
-                      isAfconVisible: isAfconVisible,
-                      onToggleAfcon: onToggleAfcon,
+                      onToggleAfcon: onToggleAfcon, // ✅ NOUVEAU
                     );
                   },
                 );
