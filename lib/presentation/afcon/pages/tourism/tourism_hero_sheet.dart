@@ -1,11 +1,12 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/pages/tourism/tourism_hero_sheet.dart
-// 🖼️ Admin : photos du hero banner Tourisme
+// 🖼️ ADMIN UNIQUEMENT : photos du hero banner (sélection multiple)
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../hotels/hotel_repository.dart' show isAdminProvider;
 import '../hotels/hotel_ui.dart';
 import 'tourism_repository.dart';
 import 'tourism_ui.dart';
@@ -30,11 +31,11 @@ class _TourismHeroSheetState extends ConsumerState<TourismHeroSheet> {
   Future<void> _add() async {
     setState(() => _busy = true);
     try {
-      final url = await tourismPickUpload(folder: 'hero');
-      if (url != null) {
-        await tourismHeroAdd(url);
-        ref.invalidate(tourismHeroProvider);
+      final urls = await tourismPickUploadMany(folder: 'hero');
+      for (final u in urls) {
+        await tourismHeroAdd(u);
       }
+      if (urls.isNotEmpty) ref.invalidate(tourismHeroProvider);
     } catch (e) {
       if (mounted) hSnack(context, '$e');
     }
@@ -52,6 +53,10 @@ class _TourismHeroSheetState extends ConsumerState<TourismHeroSheet> {
 
   @override
   Widget build(BuildContext context) {
+    // 🔒 Réservé aux admins
+    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    if (!isAdmin) return const SizedBox.shrink();
+
     final l = TL.of(context);
     final heroes = ref.watch(tourismHeroProvider).valueOrNull ?? [];
     return HSheet(
@@ -71,26 +76,26 @@ class _TourismHeroSheetState extends ConsumerState<TourismHeroSheet> {
               GridView.count(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.6,
+                crossAxisCount: 3,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.4,
                 children: [
                   for (final h in heroes)
                     Stack(
                       fit: StackFit.expand,
                       children: [
-                        ClipRRect(borderRadius: BorderRadius.circular(14), child: HImage(h.url)),
+                        ClipRRect(borderRadius: BorderRadius.circular(12), child: HImage(h.url)),
                         PositionedDirectional(
-                          top: 6,
-                          end: 6,
+                          top: 4,
+                          end: 4,
                           child: GestureDetector(
                             onTap: () => _del(h.id),
                             child: Container(
-                              width: 28,
-                              height: 28,
+                              width: 24,
+                              height: 24,
                               decoration: const BoxDecoration(color: HC.red, shape: BoxShape.circle),
-                              child: const Icon(Icons.delete_rounded, color: Colors.white, size: 16),
+                              child: const Icon(Icons.delete_rounded, color: Colors.white, size: 14),
                             ),
                           ),
                         ),
@@ -111,7 +116,7 @@ class _TourismHeroSheetState extends ConsumerState<TourismHeroSheet> {
                 icon: _busy
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : const Icon(Icons.add_photo_alternate_rounded, size: 18),
-                label: Text(l.t('h_add'), style: hT(12.5, c: Colors.white)),
+                label: Text(_busy ? l.t('up_busy') : l.t('h_add'), style: hT(12.5, c: Colors.white)),
               ),
             ),
           ],
