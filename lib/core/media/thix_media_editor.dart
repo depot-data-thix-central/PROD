@@ -9,8 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:video_compress/video_compress.dart';
 import 'package:video_player/video_player.dart';
+import 'package:thix_id/core/media/thix_media_optimizer.dart';
 
 class MediaEditorException implements Exception {
   MediaEditorException(this.message);
@@ -344,7 +344,6 @@ class ThixMediaEditor {
 
     final needsTrim = trim.start > Duration.zero ||
         trim.end < total - const Duration(milliseconds: 500);
-    final lenSec = math.max(1, (trim.end - trim.start).inSeconds);
 
     if (!context.mounted) return null;
     final nav = Navigator.of(context, rootNavigator: true);
@@ -374,39 +373,39 @@ class ThixMediaEditor {
       ),
     );
 
-    final sub = VideoCompress.compressProgress$.subscribe((p) {
-      progress.value = (p / 100).clamp(0.0, 1.0);
-    });
-
     try {
-      final info = await VideoCompress.compressVideo(
+      // ✅ Remplacement de VideoCompress par ThixMediaOptimizer (light_compressor_v2)
+      final optimized = await ThixMediaOptimizer.processVideo(
         picked.path,
-        quality: VideoQuality.MediumQuality,
-        deleteOrigin: false,
-        includeAudio: !trim.mute,
-        startTime: needsTrim ? trim.start.inSeconds : null,
-        duration: needsTrim ? lenSec : null,
+        maxMB: maxMB,
+        trim: needsTrim
+            ? VideoTrimRange(startMs: trim.start.inMilliseconds, endMs: trim.end.inMilliseconds)
+            : null,
+        onProgress: (p) {
+          progress.value = p.clamp(0.0, 1.0);
+        },
       );
-      final f = info?.file;
-      if (f == null) throw MediaEditorException('Compression impossible');
 
-      final ms = (info?.duration ?? 0).round();
-      if (ms > (maxSeconds * 1000) + 1500) {
+      final bytes = optimized.bytes;
+      if (bytes.isEmpty) throw MediaEditorException('Compression impossible');
+
+      final dur = await ThixMediaOptimizer.videoDuration(optimized.path);
+      if (dur.inSeconds > maxSeconds + 1) {
         throw MediaEditorException('Vidéo trop longue (max $maxSeconds s)');
       }
 
-      final bytes = await f.readAsBytes();
       if (bytes.length > maxMB * 1024 * 1024) {
         throw MediaEditorException('Vidéo trop volumineuse (max ${maxMB}MB)');
       }
       return PickedVideo(
         bytes: bytes,
-        ext: 'mp4',
-        path: f.path,
-        duration: Duration(milliseconds: ms),
+        ext: optimized.ext,
+        path: optimized.path,
+        duration: dur,
       );
+    } on MediaOptimizeException catch (e) {
+      throw MediaEditorException(e.message);
     } finally {
-      sub.unsubscribe();
       if (nav.canPop()) nav.pop();
       progress.dispose();
     }
