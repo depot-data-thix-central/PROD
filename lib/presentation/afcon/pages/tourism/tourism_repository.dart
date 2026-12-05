@@ -1,7 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/pages/tourism/tourism_repository.dart
-// 🗄️ Supabase + Providers Tourisme
+// 🗄️ Supabase + Providers Tourisme (uploads photos multiples + vidéos)
 // ═══════════════════════════════════════════════════════════════════════════
+
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,7 +14,6 @@ import 'tourism_models.dart';
 SupabaseClient get _sb => Supabase.instance.client;
 String? get tUid => _sb.auth.currentUser?.id;
 
-// ✅ ALIAS RENOMMÉ : TRow au lieu de Row (évite le conflit avec le widget Flutter Row)
 typedef TRow = Map<String, dynamic>;
 
 final tourismFilterProvider = StateProvider<TFilter>((_) => const TFilter());
@@ -86,20 +87,76 @@ void tourismRefresh(WidgetRef ref) {
   ref.invalidate(tourismRowProvider);
 }
 
-// ─── Upload photo (image_picker → bucket "tourism") ───
-Future<String?> tourismPickUpload({String folder = 'misc'}) async {
-  final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1800, imageQuality: 82);
-  if (x == null) return null;
-  final bytes = await x.readAsBytes();
-  var ext = x.name.contains('.') ? x.name.split('.').last.toLowerCase() : 'jpg';
-  if (ext.length > 4) ext = 'jpg';
-  final mime = ext == 'jpg' ? 'jpeg' : ext;
-  final path = '$folder/${tUid ?? 'anon'}/${DateTime.now().millisecondsSinceEpoch}.$ext';
-  await _sb.storage.from('tourism').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/$mime', upsert: true));
+// ═══════════════════════════════════════════════════════════════════════════
+// 📤 UPLOADS
+// ═══════════════════════════════════════════════════════════════════════════
+
+const int kTMaxVideoMb = 50;
+
+class TUploadTooBig implements Exception {
+  final int maxMb;
+  const TUploadTooBig(this.maxMb);
+  @override
+  String toString() => 'Fichier trop lourd (max $maxMb Mo)';
+}
+
+String _ext(String name, String fallback) {
+  final i = name.lastIndexOf('.');
+  if (i < 0 || i == name.length - 1) return fallback;
+  final e = name.substring(i + 1).toLowerCase();
+  return RegExp(r'^[a-z0-9]{2,4}$').hasMatch(e) ? e : fallback;
+}
+
+Future<String> _uploadBytes(Uint8List bytes, String folder, String ext, String contentType, int tag) async {
+  final path = '$folder/${tUid ?? 'anon'}/${DateTime.now().microsecondsSinceEpoch}_$tag.$ext';
+  await _sb.storage.from('tourism').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: contentType, upsert: true));
   return _sb.storage.from('tourism').getPublicUrl(path);
 }
 
-// ─── Réservations ───
+/// Une seule photo
+Future<String?> tourismPickUpload({String folder = 'misc'}) async {
+  final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1800, imageQuality: 82);
+  if (x == null) return null;
+  final ext = _ext(x.name, 'jpg');
+  return _uploadBytes(await x.readAsBytes(), folder, ext, 'image/${ext == 'jpg' ? 'jpeg' : ext}', 0);
+}
+
+/// Plusieurs photos d'un coup (sélection multiple)
+Future<List<String>> tourismPickUploadMany({String folder = 'misc', int max = 12}) async {
+  final xs = await ImagePicker().pickMultiImage(maxWidth: 1800, imageQuality: 82);
+  if (xs.isEmpty) return [];
+  final take = xs.take(max).toList();
+  final uploads = <Future<String>>[
+    for (var i = 0; i < take.length; i++)
+      () async {
+        final ext = _ext(take[i].name, 'jpg');
+        return _uploadBytes(await take[i].readAsBytes(), folder, ext, 'image/${ext == 'jpg' ? 'jpeg' : ext}', i);
+      }(),
+  ];
+  return Future.wait(uploads);
+}
+
+/// Une vidéo depuis la galerie (50 Mo max)
+Future<String?> tourismPickUploadVideo({String folder = 'video'}) async {
+  final x = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 5));
+  if (x == null) return null;
+  final size = await x.length();
+  if (size > kTMaxVideoMb * 1024 * 1024) throw const TUploadTooBig(kTMaxVideoMb);
+  final ext = _ext(x.name, 'mp4');
+  final mime = switch (ext) {
+    'mov' => 'video/quicktime',
+    'webm' => 'video/webm',
+    'm4v' => 'video/x-m4v',
+    '3gp' => 'video/3gpp',
+    _ => 'video/mp4',
+  };
+  return _uploadBytes(await x.readAsBytes(), folder, ext, mime, 0);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🧾 RÉSERVATIONS
+// ═══════════════════════════════════════════════════════════════════════════
+
 Future<void> tourismBook({
   required TKind kind,
   required TRow row,
