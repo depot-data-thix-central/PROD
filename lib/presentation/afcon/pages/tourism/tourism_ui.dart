@@ -61,7 +61,7 @@ Color tKindColor(TKind k) => switch (k) {
 Future<void> tOpenUrl(BuildContext context, String raw) async {
   var u = raw.trim();
   if (u.isEmpty) return;
-  if (!u.startsWith('http')) u = 'https://$u';
+  if (!u.startsWith('http') && !u.startsWith('mailto:')) u = 'https://$u';
   try {
     final ok = await launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
     if (!ok && context.mounted) hSnack(context, u);
@@ -92,25 +92,25 @@ class TStars extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.star_rounded, color: color, size: 14),
+        Icon(Icons.star_rounded, color: color, size: 13),
         const SizedBox(width: 2),
-        Text(rating.toStringAsFixed(1), style: hT(11, w: FontWeight.w800)),
-        if (reviews > 0) Text(' ($reviews)', style: hT(10, w: FontWeight.w500, c: HC.faint)),
+        Text(rating.toStringAsFixed(1), style: hT(10.5, w: FontWeight.w800)),
+        if (reviews > 0) Text(' ($reviews)', style: hT(9.5, w: FontWeight.w500, c: HC.faint)),
       ],
     );
   }
 }
 
-// ─── Mises en avant (admin) : menu discret sur chaque carte ───
+// ─── Mises en avant : visibles UNIQUEMENT par les admins ───
 class TAdminFlags extends ConsumerWidget {
   final TItem item;
   final double size;
-  const TAdminFlags({super.key, required this.item, this.size = 28});
+  const TAdminFlags({super.key, required this.item, this.size = 26});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
-    if (!isAdmin || item.kind == TKind.video && false) return const SizedBox.shrink();
+    if (!isAdmin) return const SizedBox.shrink();
     final l = TL.of(context);
     final flags = <(String, String)>[
       ('is_spotlight', 'f_spot'),
@@ -181,7 +181,7 @@ const Map<String, Map<String, String>> _kT = {
     'cat_agency': 'Agences partenaires', 'cat_agency_sub': 'Opérateurs de confiance',
     'explore': 'Explorer', 'results': '{n} résultats', 'no_results': 'Aucun résultat', 'no_results_sub': 'Essayez une autre ville ou un autre mot-clé.',
     'reset': 'Réinitialiser', 'err_load': 'Chargement impossible', 'retry': 'Réessayer', 'back_top': 'Haut de page', 'none_yet': 'Bientôt disponible',
-    'admin_hint': 'Admin : aucune merveille ni mise en avant. Ajoutez-en depuis l’espace guide & agence → Admin.',
+    'admin_hint': 'Admin : aucune merveille ni mise en avant. Ajoutez-en depuis l’espace gestion → Sites / Admin.',
     'per_day': '/jour', 'per_pers': '/pers.', 'from': 'À partir de', 'days_short': '{n} j', 'hours_short': '{n} h',
     'my_bookings': 'Mes réservations', 'manager': 'Espace guide & agence',
     'owner_cta_title': 'Vous êtes guide ou agence ?', 'owner_cta_sub': 'Créez votre profil et recevez les réservations des supporters du monde entier.', 'owner_cta_btn': 'Créer mon profil',
@@ -206,16 +206,18 @@ const Map<String, Map<String, String>> _kT = {
     'm_login': 'Connectez-vous pour gérer vos offres', 'm_required': 'Champ obligatoire : {f}', 'm_cancel': 'Annuler',
     'ms_approved': 'Publié', 'ms_pending': 'En validation', 'ms_rejected': 'Rejeté',
     'a_pending': 'À valider', 'a_approved': 'Publiés', 'a_approve': 'Approuver', 'a_reject': 'Rejeter', 'a_hero': 'Bannière hero (photos)', 'a_flags': 'Mises en avant',
-    'h_title': 'Photos du bandeau', 'h_add': 'Ajouter une photo', 'h_empty': 'Aucune photo — le visuel par défaut est utilisé',
+    'h_title': 'Photos du bandeau', 'h_add': 'Ajouter des photos', 'h_empty': 'Aucune photo — le visuel par défaut est utilisé',
     'f_name': 'Nom', 'f_title': 'Titre', 'f_category': 'Catégorie', 'f_city': 'Ville', 'f_country': 'Pays', 'f_desc': 'Description',
-    'f_image': 'Image principale', 'f_gallery': 'Galerie photos', 'f_video': 'Lien vidéo (YouTube / MP4)', 'f_price': 'Prix (USD)',
+    'f_image': 'Image principale', 'f_gallery': 'Galerie photos', 'f_video': 'Vidéo de présentation', 'f_price': 'Prix (USD)',
     'f_price_day': 'Prix par jour (USD)', 'f_discount': 'Remise (%)', 'f_duration': 'Durée (heures)', 'f_tips': 'Conseils pratiques',
     'f_lat': 'Latitude', 'f_lng': 'Longitude', 'f_photo': 'Photo de profil', 'f_bio': 'Présentation', 'f_langs': 'Langues parlées',
     'f_cities': 'Villes couvertes', 'f_specs': 'Spécialités', 'f_phone': 'Téléphone', 'f_whatsapp': 'WhatsApp', 'f_exp': "Années d'expérience",
     'f_logo': 'Logo', 'f_cover': 'Photo de couverture', 'f_email': 'Email', 'f_website': 'Site web', 'f_license': 'N° de licence',
     'f_days': 'Nombre de jours', 'f_stops': 'Étapes (une par ligne)', 'f_includes': 'Inclus (un par ligne)', 'f_maxp': 'Voyageurs max',
-    'f_agency': "Nom de l'agence", 'f_provider': 'Prestataire', 'f_url': 'Lien de la vidéo', 'f_thumb': 'Miniature',
-    'f_wonder': 'Merveille', 'f_spot': "À l'affiche", 'f_popular': 'Populaire', 'f_verified': 'Vérifié',
+    'f_agency': "Nom de l'agence", 'f_provider': 'Prestataire', 'f_url': 'Vidéo', 'f_thumb': 'Miniature',
+    'f_wonder': 'Merveille', 'f_spot': "À l'affiche", 'f_popular': 'Populaire', 'f_verified': 'Vérifié', 'f_rating': 'Note (0-5)',
+    'v_add': 'Ajouter une vidéo', 'v_ready': 'Vidéo ajoutée', 'v_replace': 'Remplacer', 'v_hint': 'MP4, MOV ou WebM · 50 Mo max',
+    'v_too_big': 'Vidéo trop lourde (max {n} Mo)', 'p_add': 'Ajouter des photos', 'p_count': '{n} photo(s)', 'up_busy': 'Envoi en cours…',
     'x_nature': 'Nature', 'x_wildlife': 'Faune', 'x_culture': 'Culture', 'x_beach': 'Plage', 'x_city': 'Ville', 'x_adventure': 'Aventure', 'x_history': 'Histoire',
     'x_safari': 'Safari', 'x_hiking': 'Randonnée', 'x_water': 'Nautique', 'x_food': 'Gastronomie', 'x_nightlife': 'Vie nocturne', 'x_wellness': 'Bien-être',
     'x_sport': 'Sport', 'x_photography': 'Photo', 'x_family': 'Famille',
@@ -237,7 +239,7 @@ const Map<String, Map<String, String>> _kT = {
     'cat_agency': 'Partner agencies', 'cat_agency_sub': 'Trusted operators',
     'explore': 'Explore', 'results': '{n} results', 'no_results': 'No results', 'no_results_sub': 'Try another city or keyword.',
     'reset': 'Reset', 'err_load': 'Could not load', 'retry': 'Retry', 'back_top': 'Back to top', 'none_yet': 'Coming soon',
-    'admin_hint': 'Admin: no wonders or featured items yet. Add some from Guide & agency space → Admin.',
+    'admin_hint': 'Admin: no wonders or featured items yet. Add some from the management space → Sites / Admin.',
     'per_day': '/day', 'per_pers': '/pers.', 'from': 'From', 'days_short': '{n} d', 'hours_short': '{n} h',
     'my_bookings': 'My bookings', 'manager': 'Guide & agency space',
     'owner_cta_title': 'Are you a guide or an agency?', 'owner_cta_sub': 'Create your profile and get bookings from supporters around the world.', 'owner_cta_btn': 'Create my profile',
@@ -262,16 +264,18 @@ const Map<String, Map<String, String>> _kT = {
     'm_login': 'Sign in to manage your listings', 'm_required': 'Required field: {f}', 'm_cancel': 'Cancel',
     'ms_approved': 'Live', 'ms_pending': 'In review', 'ms_rejected': 'Rejected',
     'a_pending': 'To review', 'a_approved': 'Published', 'a_approve': 'Approve', 'a_reject': 'Reject', 'a_hero': 'Hero banner (photos)', 'a_flags': 'Highlights',
-    'h_title': 'Banner photos', 'h_add': 'Add a photo', 'h_empty': 'No photo — default visual is used',
+    'h_title': 'Banner photos', 'h_add': 'Add photos', 'h_empty': 'No photo — default visual is used',
     'f_name': 'Name', 'f_title': 'Title', 'f_category': 'Category', 'f_city': 'City', 'f_country': 'Country', 'f_desc': 'Description',
-    'f_image': 'Main image', 'f_gallery': 'Photo gallery', 'f_video': 'Video link (YouTube / MP4)', 'f_price': 'Price (USD)',
+    'f_image': 'Main image', 'f_gallery': 'Photo gallery', 'f_video': 'Presentation video', 'f_price': 'Price (USD)',
     'f_price_day': 'Price per day (USD)', 'f_discount': 'Discount (%)', 'f_duration': 'Duration (hours)', 'f_tips': 'Practical tips',
     'f_lat': 'Latitude', 'f_lng': 'Longitude', 'f_photo': 'Profile photo', 'f_bio': 'About you', 'f_langs': 'Languages spoken',
     'f_cities': 'Cities covered', 'f_specs': 'Specialties', 'f_phone': 'Phone', 'f_whatsapp': 'WhatsApp', 'f_exp': 'Years of experience',
     'f_logo': 'Logo', 'f_cover': 'Cover photo', 'f_email': 'Email', 'f_website': 'Website', 'f_license': 'License no.',
     'f_days': 'Number of days', 'f_stops': 'Stops (one per line)', 'f_includes': 'Included (one per line)', 'f_maxp': 'Max travelers',
-    'f_agency': 'Agency name', 'f_provider': 'Provider', 'f_url': 'Video link', 'f_thumb': 'Thumbnail',
-    'f_wonder': 'Wonder', 'f_spot': 'Featured', 'f_popular': 'Popular', 'f_verified': 'Verified',
+    'f_agency': 'Agency name', 'f_provider': 'Provider', 'f_url': 'Video', 'f_thumb': 'Thumbnail',
+    'f_wonder': 'Wonder', 'f_spot': 'Featured', 'f_popular': 'Popular', 'f_verified': 'Verified', 'f_rating': 'Rating (0-5)',
+    'v_add': 'Add a video', 'v_ready': 'Video added', 'v_replace': 'Replace', 'v_hint': 'MP4, MOV or WebM · 50 MB max',
+    'v_too_big': 'Video too large (max {n} MB)', 'p_add': 'Add photos', 'p_count': '{n} photo(s)', 'up_busy': 'Uploading…',
     'x_nature': 'Nature', 'x_wildlife': 'Wildlife', 'x_culture': 'Culture', 'x_beach': 'Beach', 'x_city': 'City', 'x_adventure': 'Adventure', 'x_history': 'History',
     'x_safari': 'Safari', 'x_hiking': 'Hiking', 'x_water': 'Water sports', 'x_food': 'Food', 'x_nightlife': 'Nightlife', 'x_wellness': 'Wellness',
     'x_sport': 'Sport', 'x_photography': 'Photography', 'x_family': 'Family',
