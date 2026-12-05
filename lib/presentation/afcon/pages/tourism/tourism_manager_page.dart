@@ -1,7 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/pages/tourism/tourism_manager_page.dart
-// 🧑‍🏫 Espace guide & agence : profils, circuits, sites, activités, vidéos,
-//    réservations reçues · Onglet Admin : validation, mises en avant, hero
+// 🧑‍🏫 Espace gestion
+//    Tous : profil guide, agence, circuits, activités, réservations reçues
+//    ADMIN UNIQUEMENT : Sites (merveilles), Vidéos, onglet Admin (validation,
+//    mises en avant, hero)
 //    + TourismMyBookingsPage
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -15,12 +17,12 @@ import 'tourism_hero_sheet.dart';
 import 'tourism_models.dart';
 import 'tourism_repository.dart';
 import 'tourism_ui.dart';
-import '../hotels/hotel_extra.dart';
+
 // ═══════════════════════════════════════════════════════════════════════════
-// 🧩 MOTEUR DE FORMULAIRE (un seul éditeur pour tous les types)
+// 🧩 MOTEUR DE FORMULAIRE
 // ═══════════════════════════════════════════════════════════════════════════
 
-enum TF { text, long, num, int_, bool_, choice, chips, image, gallery, lines }
+enum TF { text, long, num, int_, bool_, choice, chips, image, gallery, video, lines }
 
 class TField {
   final String key, labelKey;
@@ -67,7 +69,7 @@ final Map<TKind, List<TField>> kTFields = {
     const TField('description', 'f_desc', TF.long),
     const TField('image_url', 'f_image', TF.image),
     const TField('gallery', 'f_gallery', TF.gallery),
-    const TField('video_url', 'f_video', TF.text),
+    const TField('video_url', 'f_video', TF.video),
     const TField('days', 'f_days', TF.int_),
     const TField('price_usd', 'f_price', TF.num),
     const TField('discount', 'f_discount', TF.int_),
@@ -87,7 +89,7 @@ final Map<TKind, List<TField>> kTFields = {
     const TField('description', 'f_desc', TF.long),
     const TField('image_url', 'f_image', TF.image),
     const TField('gallery', 'f_gallery', TF.gallery),
-    const TField('video_url', 'f_video', TF.text),
+    const TField('video_url', 'f_video', TF.video),
     const TField('price_usd', 'f_price', TF.num),
     const TField('discount', 'f_discount', TF.int_),
     const TField('duration_h', 'f_duration', TF.num),
@@ -117,14 +119,13 @@ final Map<TKind, List<TField>> kTFields = {
   ],
   TKind.video: [
     const TField('title', 'f_title', TF.text, required: true),
-    const TField('url', 'f_url', TF.text, required: true),
+    const TField('url', 'f_url', TF.video, required: true),
     const TField('thumbnail', 'f_thumb', TF.image),
     TField('city', 'f_city', TF.choice, options: kTCityNames, raw: true),
     const TField('is_spotlight', 'f_spot', TF.bool_, adminOnly: true),
   ],
 };
 
-// ─── Style des champs ───
 InputDecoration _dec(String label) => InputDecoration(
       labelText: label,
       labelStyle: hT(12, w: FontWeight.w600, c: HC.faint),
@@ -141,7 +142,7 @@ InputDecoration _dec(String label) => InputDecoration(
 
 class _EditorSheet extends ConsumerStatefulWidget {
   final TKind kind;
-  final TRow? row; // ✅ Modifié ici
+  final TRow? row;
   final bool admin;
   const _EditorSheet({required this.kind, required this.row, required this.admin});
   @override
@@ -178,6 +179,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
           _v[f.key] = val == true;
         case TF.choice:
         case TF.image:
+        case TF.video:
           _v[f.key] = val == null || '$val'.isEmpty ? null : '$val';
       }
     }
@@ -191,19 +193,35 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
     super.dispose();
   }
 
-  Future<void> _pick(String key, {bool multi = false}) async {
+  Future<void> _pickOne(String key) async {
     setState(() => _uploading = key);
     try {
       final url = await tourismPickUpload(folder: widget.kind.name);
-      if (url != null) {
-        setState(() {
-          if (multi) {
-            _v[key] = [...(_v[key] as List<String>), url];
-          } else {
-            _v[key] = url;
-          }
-        });
-      }
+      if (url != null) setState(() => _v[key] = url);
+    } catch (e) {
+      if (mounted) hSnack(context, '$e');
+    }
+    if (mounted) setState(() => _uploading = null);
+  }
+
+  Future<void> _pickMany(String key) async {
+    setState(() => _uploading = key);
+    try {
+      final urls = await tourismPickUploadMany(folder: widget.kind.name);
+      if (urls.isNotEmpty) setState(() => _v[key] = [...(_v[key] as List<String>), ...urls]);
+    } catch (e) {
+      if (mounted) hSnack(context, '$e');
+    }
+    if (mounted) setState(() => _uploading = null);
+  }
+
+  Future<void> _pickVideo(String key) async {
+    setState(() => _uploading = key);
+    try {
+      final url = await tourismPickUploadVideo(folder: widget.kind.name);
+      if (url != null) setState(() => _v[key] = url);
+    } on TUploadTooBig catch (e) {
+      if (mounted) hSnack(context, TL.of(context).t('v_too_big', a: {'n': '${e.maxMb}'}));
     } catch (e) {
       if (mounted) hSnack(context, '$e');
     }
@@ -231,6 +249,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
         case TF.bool_:
         case TF.choice:
         case TF.image:
+        case TF.video:
           value = _v[f.key];
       }
       if (f.required && (value == null || '$value'.trim().isEmpty)) {
@@ -261,14 +280,14 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
       GestureDetector(
         onTap: loading ? null : onTap,
         child: Container(
-          width: 92,
-          height: 92,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), color: HC.green.withOpacity(0.07), border: Border.all(color: HC.green.withOpacity(0.25))),
+          width: 84,
+          height: 84,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: HC.green.withOpacity(0.07), border: Border.all(color: HC.green.withOpacity(0.25))),
           child: loading
               ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: HC.green)))
               : url == null
-                  ? const Icon(Icons.add_photo_alternate_rounded, color: HC.green, size: 30)
-                  : ClipRRect(borderRadius: BorderRadius.circular(16), child: HImage(url)),
+                  ? const Icon(Icons.add_photo_alternate_rounded, color: HC.green, size: 26)
+                  : ClipRRect(borderRadius: BorderRadius.circular(14), child: HImage(url)),
         ),
       ),
       if (url != null && onClear != null)
@@ -277,10 +296,47 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
           end: -6,
           child: GestureDetector(
             onTap: onClear,
-            child: Container(width: 24, height: 24, decoration: const BoxDecoration(color: HC.red, shape: BoxShape.circle), child: const Icon(Icons.close_rounded, color: Colors.white, size: 15)),
+            child: Container(width: 22, height: 22, decoration: const BoxDecoration(color: HC.red, shape: BoxShape.circle), child: const Icon(Icons.close_rounded, color: Colors.white, size: 14)),
           ),
         ),
     ]);
+  }
+
+  Widget _videoBox(String? url, TL l, bool loading, VoidCallback onPick, VoidCallback onClear) {
+    final has = url != null && url.isNotEmpty;
+    final c = has ? HC.green : HC.red;
+    return Material(
+      color: c.withOpacity(0.06),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.withOpacity(0.30))),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: loading ? null : onPick,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: c.withOpacity(0.14), borderRadius: BorderRadius.circular(12)),
+              child: loading
+                  ? Padding(padding: const EdgeInsets.all(11), child: CircularProgressIndicator(strokeWidth: 2, color: c))
+                  : Icon(has ? Icons.check_circle_rounded : Icons.video_call_rounded, color: c, size: 22),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(loading ? l.t('up_busy') : (has ? l.t('v_ready') : l.t('v_add')), style: hT(12.5, w: FontWeight.w900)),
+                Text(l.t('v_hint'), style: hT(10, w: FontWeight.w500, c: HC.faint)),
+              ]),
+            ),
+            if (has && !loading) ...[
+              TextButton(onPressed: onPick, child: Text(l.t('v_replace'), style: hT(11, c: HC.green))),
+              IconButton(onPressed: onClear, icon: const Icon(Icons.close_rounded, color: HC.red, size: 18)),
+            ],
+          ]),
+        ),
+      ),
+    );
   }
 
   Widget _field(TField f, TL l) {
@@ -335,18 +391,23 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
       case TF.image:
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _label(label),
-          _imageBox(_v[f.key] as String?, () => _pick(f.key), _uploading == f.key, onClear: () => setState(() => _v[f.key] = null)),
+          _imageBox(_v[f.key] as String?, () => _pickOne(f.key), _uploading == f.key, onClear: () => setState(() => _v[f.key] = null)),
+        ]);
+      case TF.video:
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _label(label),
+          _videoBox(_v[f.key] as String?, l, _uploading == f.key, () => _pickVideo(f.key), () => setState(() => _v[f.key] = null)),
         ]);
       case TF.gallery:
         final list = (_v[f.key] as List<String>);
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _label(label),
+          _label(list.isEmpty ? label : '$label · ${l.t('p_count', a: {'n': '${list.length}'})}'),
           SizedBox(
-            height: 100,
+            height: 96,
             child: ListView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, children: [
               for (var i = 0; i < list.length; i++)
                 Padding(padding: const EdgeInsets.only(right: 10, top: 6), child: _imageBox(list[i], () {}, false, onClear: () => setState(() => _v[f.key] = [...list]..removeAt(i)))),
-              Padding(padding: const EdgeInsets.only(top: 6), child: _imageBox(null, () => _pick(f.key, multi: true), _uploading == f.key)),
+              Padding(padding: const EdgeInsets.only(top: 6), child: _imageBox(null, () => _pickMany(f.key), _uploading == f.key)),
             ]),
           ),
         ]);
@@ -368,13 +429,13 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(color: tKindColor(widget.kind).withOpacity(0.14), borderRadius: BorderRadius.circular(11)),
-                      child: Icon(tKindIcon(widget.kind), color: tKindColor(widget.kind), size: 20),
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(color: tKindColor(widget.kind).withOpacity(0.14), borderRadius: BorderRadius.circular(10)),
+                      child: Icon(tKindIcon(widget.kind), color: tKindColor(widget.kind), size: 18),
                     ),
                     const SizedBox(width: 10),
-                    Text('${widget.row == null ? l.t('m_add') : l.t('m_edit')} · ${l.t('k_${widget.kind.name}')}', style: hT(15.5, w: FontWeight.w900)),
+                    Text('${widget.row == null ? l.t('m_add') : l.t('m_edit')} · ${l.t('k_${widget.kind.name}')}', style: hT(15, w: FontWeight.w900)),
                   ]),
                   if (!widget.admin) Padding(padding: const EdgeInsets.only(top: 8), child: Text(l.t('m_note'), style: hT(10.5, w: FontWeight.w500, c: HC.faint, h: 1.4))),
                   for (final f in _fields) _field(f, l),
@@ -386,7 +447,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _busy ? null : _save,
+                  onPressed: (_busy || _uploading != null) ? null : _save,
                   style: FilledButton.styleFrom(backgroundColor: HC.green, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
                   child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(l.t('m_save'), style: hT(13, c: Colors.white)),
                 ),
@@ -399,7 +460,6 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
   }
 }
 
-// ✅ Modifié ici
 Future<void> _openEditor(BuildContext context, TKind k, TRow? row, bool admin) => showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -408,7 +468,7 @@ Future<void> _openEditor(BuildContext context, TKind k, TRow? row, bool admin) =
     );
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 🧑‍🏫 PAGE ESPACE GUIDE & AGENCE
+// 🧑‍🏫 PAGE ESPACE GESTION
 // ═══════════════════════════════════════════════════════════════════════════
 
 class TourismManagerPage extends ConsumerWidget {
@@ -423,10 +483,11 @@ class TourismManagerPage extends ConsumerWidget {
       (l.t('tab_guide'), const _KindTab(kind: TKind.guide, single: true)),
       (l.t('tab_agency'), const _KindTab(kind: TKind.agency, single: true)),
       (l.t('tab_circuit'), const _KindTab(kind: TKind.circuit)),
-      (l.t('tab_site'), const _KindTab(kind: TKind.site)),
       (l.t('tab_act'), const _KindTab(kind: TKind.activity)),
-      (l.t('tab_video'), const _KindTab(kind: TKind.video)),
       (l.t('tab_book'), const _BookingList(incoming: true)),
+      // 🔒 Réservés aux admins
+      if (isAdmin) (l.t('tab_site'), const _KindTab(kind: TKind.site)),
+      if (isAdmin) (l.t('tab_video'), const _KindTab(kind: TKind.video)),
       if (isAdmin) (l.t('tab_admin'), const _AdminTab()),
     ];
 
@@ -440,7 +501,7 @@ class TourismManagerPage extends ConsumerWidget {
           elevation: 0,
           scrolledUnderElevation: 0,
           iconTheme: const IconThemeData(color: HC.text),
-          title: Text(l.t('m_title'), style: hT(15.5, w: FontWeight.w900)),
+          title: Text(l.t('m_title'), style: hT(15, w: FontWeight.w900)),
           bottom: TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
@@ -470,6 +531,9 @@ class _KindTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = TL.of(context);
     final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    // 🔒 Sites et vidéos : jamais pour un non-admin
+    if ((kind == TKind.site || kind == TKind.video) && !isAdmin) return const SizedBox.shrink();
+
     final async = ref.watch(tourismMineProvider(kind));
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator(color: HC.green)),
@@ -481,8 +545,8 @@ class _KindTab extends ConsumerWidget {
           if (!(single && rows.isNotEmpty))
             FilledButton.icon(
               onPressed: () => _openEditor(context, kind, null, isAdmin),
-              style: FilledButton.styleFrom(backgroundColor: tKindColor(kind), padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-              icon: const Icon(Icons.add_rounded, size: 20),
+              style: FilledButton.styleFrom(backgroundColor: tKindColor(kind), padding: const EdgeInsets.symmetric(vertical: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              icon: const Icon(Icons.add_rounded, size: 18),
               label: Text('${l.t('m_add')} · ${l.t('k_${kind.name}')}', style: hT(12.5, c: Colors.white)),
             ),
           const SizedBox(height: 12),
@@ -513,7 +577,7 @@ class _StatusChip extends StatelessWidget {
 
 class _RowCard extends ConsumerWidget {
   final TKind kind;
-  final TRow row; // ✅ Modifié ici
+  final TRow row;
   final bool admin;
   final Widget? extra;
   const _RowCard({required this.kind, required this.row, required this.admin, this.extra});
@@ -525,24 +589,24 @@ class _RowCard extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: HGlass(
-        radius: 18,
+        radius: 16,
         padding: const EdgeInsets.all(10),
         child: Column(children: [
           Row(children: [
-            ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(width: 62, height: 62, child: HImage(it.image, icon: tKindIcon(kind)))),
+            ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(width: 54, height: 54, child: HImage(it.image, icon: tKindIcon(kind)))),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(13, w: FontWeight.w900)),
-                if (it.subtitle.isNotEmpty) Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(10.5, w: FontWeight.w600, c: HC.muted)),
+                Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(12.5, w: FontWeight.w900)),
+                if (it.subtitle.isNotEmpty) Text(it.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(10, w: FontWeight.w600, c: HC.muted)),
                 const SizedBox(height: 4),
                 _StatusChip(tS(row, 'status')),
               ]),
             ),
-            IconButton(tooltip: l.t('m_edit'), icon: const Icon(Icons.edit_rounded, color: HC.green, size: 20), onPressed: () => _openEditor(context, kind, row, admin)),
+            IconButton(tooltip: l.t('m_edit'), icon: const Icon(Icons.edit_rounded, color: HC.green, size: 19), onPressed: () => _openEditor(context, kind, row, admin)),
             IconButton(
               tooltip: l.t('m_delete'),
-              icon: const Icon(Icons.delete_outline_rounded, color: HC.red, size: 21),
+              icon: const Icon(Icons.delete_outline_rounded, color: HC.red, size: 20),
               onPressed: () async {
                 final ok = await showDialog<bool>(
                   context: context,
@@ -588,18 +652,22 @@ class _AdminTabState extends ConsumerState<_AdminTab> {
 
   @override
   Widget build(BuildContext context) {
+    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    if (!isAdmin) return const SizedBox.shrink(); // 🔒
+
     final l = TL.of(context);
     final async = ref.watch(tourismByStatusProvider((_kind, _status)));
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 40),
       children: [
-        HPress( // ✅ Assure-toi que HPress est bien dans hotel_ui.dart
+        InkWell(
+          borderRadius: BorderRadius.circular(16),
           onTap: () => TourismHeroSheet.show(context),
           child: HGlass(
-            radius: 18,
+            radius: 16,
             padding: const EdgeInsets.all(12),
             child: Row(children: [
-              const Icon(Icons.add_photo_alternate_rounded, color: HC.green),
+              const Icon(Icons.add_photo_alternate_rounded, color: HC.green, size: 20),
               const SizedBox(width: 10),
               Expanded(child: Text(l.t('a_hero'), style: hT(12.5, w: FontWeight.w900))),
               const Icon(Icons.chevron_right_rounded, color: HC.faint),
@@ -608,13 +676,13 @@ class _AdminTabState extends ConsumerState<_AdminTab> {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 38,
+          height: 36,
           child: ListView(scrollDirection: Axis.horizontal, children: [
             for (final k in TKind.values)
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 8),
                 child: ChoiceChip(
-                  avatar: Icon(tKindIcon(k), size: 15, color: _kind == k ? Colors.white : tKindColor(k)),
+                  avatar: Icon(tKindIcon(k), size: 14, color: _kind == k ? Colors.white : tKindColor(k)),
                   label: Text(l.t('k_${k.name}'), style: hT(11, c: _kind == k ? Colors.white : HC.text)),
                   selected: _kind == k,
                   selectedColor: tKindColor(k),
@@ -666,7 +734,6 @@ class _AdminTabState extends ConsumerState<_AdminTab> {
     );
   }
 
-  // ✅ Modifié ici
   Future<void> _set(TRow r, String status) async {
     try {
       await tourismSetField(_kind, tS(r, 'id'), 'status', status);
@@ -676,7 +743,6 @@ class _AdminTabState extends ConsumerState<_AdminTab> {
     }
   }
 
-  // ✅ Modifié ici
   Widget _flags(TRow r, TL l) {
     final flags = <(String, String)>[
       ('is_spotlight', 'f_spot'),
@@ -722,7 +788,7 @@ class TourismMyBookingsPage extends StatelessWidget {
           elevation: 0,
           scrolledUnderElevation: 0,
           iconTheme: const IconThemeData(color: HC.text),
-          title: Text(l.t('mb_title'), style: hT(15.5, w: FontWeight.w900)),
+          title: Text(l.t('mb_title'), style: hT(15, w: FontWeight.w900)),
           bottom: TabBar(
             labelColor: HC.green,
             unselectedLabelColor: HC.muted,
@@ -776,13 +842,13 @@ class _BookingList extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: HGlass(
-                        radius: 18,
+                        radius: 16,
                         padding: const EdgeInsets.all(12),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Row(children: [
-                            Icon(tKindIcon(TKind.values.firstWhere((k) => k.name == tS(b, 'kind'), orElse: () => TKind.site)), color: HC.green, size: 18),
+                            Icon(tKindIcon(TKind.values.firstWhere((k) => k.name == tS(b, 'kind'), orElse: () => TKind.site)), color: HC.green, size: 17),
                             const SizedBox(width: 8),
-                            Expanded(child: Text(tS(b, 'title'), maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(13, w: FontWeight.w900))),
+                            Expanded(child: Text(tS(b, 'title'), maxLines: 1, overflow: TextOverflow.ellipsis, style: hT(12.5, w: FontWeight.w900))),
                             _BStatus(tS(b, 'status')),
                           ]),
                           const SizedBox(height: 6),
@@ -799,8 +865,6 @@ class _BookingList extends ConsumerWidget {
                               const SizedBox(width: 8),
                               Expanded(child: FilledButton(onPressed: () => setStatus(tS(b, 'id'), 'confirmed'), style: FilledButton.styleFrom(backgroundColor: HC.green), child: Text(l.t('act_confirm'), style: hT(11.5, c: Colors.white)))),
                             ])
-                          else if (incoming && tS(b, 'phone').isNotEmpty)
-                            const SizedBox.shrink()
                           else if (!incoming && (tS(b, 'status') == 'pending' || tS(b, 'status') == 'confirmed'))
                             Align(
                               alignment: AlignmentDirectional.centerEnd,
@@ -808,8 +872,8 @@ class _BookingList extends ConsumerWidget {
                             ),
                           if (incoming && tS(b, 'contact_phone').isNotEmpty)
                             Row(children: [
-                              TextButton.icon(onPressed: () => tWhatsApp(context, tS(b, 'contact_phone')), icon: const Icon(Icons.chat_rounded, size: 16, color: Color(0xFF25D366)), label: Text(l.t('d_whatsapp'), style: hT(11, c: HC.text))),
-                              TextButton.icon(onPressed: () => tCall(tS(b, 'contact_phone')), icon: const Icon(Icons.call_rounded, size: 16, color: HC.green), label: Text(l.t('d_call'), style: hT(11, c: HC.text))),
+                              TextButton.icon(onPressed: () => tWhatsApp(context, tS(b, 'contact_phone')), icon: const Icon(Icons.chat_rounded, size: 15, color: Color(0xFF25D366)), label: Text(l.t('d_whatsapp'), style: hT(11, c: HC.text))),
+                              TextButton.icon(onPressed: () => tCall(tS(b, 'contact_phone')), icon: const Icon(Icons.call_rounded, size: 15, color: HC.green), label: Text(l.t('d_call'), style: hT(11, c: HC.text))),
                             ]),
                         ]),
                       ),
