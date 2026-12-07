@@ -2,9 +2,9 @@
 // 📁 lib/presentation/afcon/core/visa_rules.dart
 // 🛂 MOTEUR DE RÈGLES VISA CAN 2027 (Kenya · Tanzanie · Ouganda)
 // ─ 4 modes : sans visa · à l'arrivée · en ligne (eTA / e-visa) · ambassade
-// ─ Coûts officiels approximatifs (USD) · délais · documents · étapes
+// ─ Membres EAC (dont RDC) : sans visa dans les 3 pays hôtes
+// ─ Base locale instantanée + fusion du verdict vérifié (Tavily → Mistral)
 // ─ Les textes sont des CLÉS traduites par la page (5 langues)
-// ─ Données indicatives : à vérifier sur les sites officiels (voir warnings)
 // ═══════════════════════════════════════════════════════════════════════════
 
 import '../models/visa_models.dart';
@@ -93,6 +93,10 @@ class VisaRuling {
     this.delayText,
     this.confidence = 0.85,
     this.fromOverride = false,
+    this.verified = false,
+    this.aiNote,
+    this.sources = const [],
+    this.verifiedAt,
   });
 
   final DestinationCountry destination;
@@ -117,12 +121,20 @@ class VisaRuling {
   final double confidence;
   final bool fromOverride;
 
+  /// Vérifié par Tavily (sources web) puis analysé par Mistral.
+  final bool verified;
+  final String? aiNote;
+  final List<String> sources;
+  final DateTime? verifiedAt;
+
   VisaRuling copyWith({
     VisaMode? mode,
     List<VisaMode>? alternatives,
     bool? eligible,
-    String? costText,
-    String? delayText,
+    double? costMin,
+    double? costMax,
+    int? delayMin,
+    int? delayMax,
     int? stayLimitDays,
     String? officialUrl,
     List<String>? docKeys,
@@ -131,18 +143,24 @@ class VisaRuling {
     List<String>? rawDocs,
     List<String>? rawSteps,
     List<String>? rawWarnings,
+    String? costText,
+    String? delayText,
     double? confidence,
     bool? fromOverride,
+    bool? verified,
+    String? aiNote,
+    List<String>? sources,
+    DateTime? verifiedAt,
   }) {
     return VisaRuling(
       destination: destination,
       mode: mode ?? this.mode,
       alternatives: alternatives ?? this.alternatives,
       eligible: eligible ?? this.eligible,
-      costMin: costMin,
-      costMax: costMax,
-      delayMin: delayMin,
-      delayMax: delayMax,
+      costMin: costMin ?? this.costMin,
+      costMax: costMax ?? this.costMax,
+      delayMin: delayMin ?? this.delayMin,
+      delayMax: delayMax ?? this.delayMax,
       stayLimitDays: stayLimitDays ?? this.stayLimitDays,
       officialUrl: officialUrl ?? this.officialUrl,
       portalHost: portalHost,
@@ -156,6 +174,10 @@ class VisaRuling {
       delayText: delayText ?? this.delayText,
       confidence: confidence ?? this.confidence,
       fromOverride: fromOverride ?? this.fromOverride,
+      verified: verified ?? this.verified,
+      aiNote: aiNote ?? this.aiNote,
+      sources: sources ?? this.sources,
+      verifiedAt: verifiedAt ?? this.verifiedAt,
     );
   }
 }
@@ -173,6 +195,8 @@ class VisaReport {
     required this.totalMin,
     required this.totalMax,
     required this.common,
+    this.aiChecked = false,
+    this.verifiedAt,
   });
 
   final String nationality;
@@ -185,6 +209,8 @@ class VisaReport {
   final double totalMin;
   final double totalMax;
   final CanCommonVisa common;
+  final bool aiChecked;
+  final DateTime? verifiedAt;
 }
 
 class VisaRulesEngine {
@@ -197,6 +223,7 @@ class VisaRulesEngine {
     'NA', 'NE', 'NG', 'RW', 'ST', 'SN', 'SC', 'SL', 'SO', 'ZA', 'SS', 'SD', 'TZ', 'TG', 'TN', 'UG', 'ZM', 'ZW',
   };
 
+  /// Communauté d'Afrique de l'Est (EAC) : Burundi, RDC, Kenya, Rwanda, Soudan du Sud, Somalie, Tanzanie, Ouganda.
   static const Set<String> _eac = {'KE', 'TZ', 'UG', 'RW', 'BI', 'SS', 'CD', 'SO'};
 
   /// Nationalités souvent soumises à un dépôt via ambassade / vérification renforcée.
@@ -207,16 +234,16 @@ class VisaRulesEngine {
     'AG', 'BB', 'BS', 'DM', 'GD', 'JM', 'KN', 'LC', 'VC', 'TT', 'FJ', 'VU', 'WS', 'TO', 'TV', 'KI', 'SB', 'NR', 'MH', 'FM',
   };
 
-  /// Tanzanie : exemptions de visa (EAC + SADC principaux).
-  static const Set<String> _tzFree = {
-    'KE', 'UG', 'RW', 'BI', 'BW', 'LS', 'MW', 'MZ', 'NA', 'ZA', 'SZ', 'ZM', 'ZW', 'MU', 'SC',
-  };
+  /// Tanzanie : exemptions hors EAC (SADC principaux).
+  static const Set<String> _tzFree = {'BW', 'LS', 'MW', 'MZ', 'NA', 'ZA', 'SZ', 'ZM', 'ZW', 'MU', 'SC'};
 
-  /// Ouganda : exemptions (EAC + quelques États).
-  static const Set<String> _ugFree = {'KE', 'TZ', 'RW', 'BI', 'SS', 'CD', 'MU', 'SC'};
+  /// Ouganda : exemptions hors EAC.
+  static const Set<String> _ugFree = {'MU', 'SC'};
 
   /// Résidence en zone à risque fièvre jaune (Afrique + Amérique du Sud tropicale).
   static const Set<String> _yellowRisk = {'BR', 'CO', 'PE', 'VE', 'BO', 'EC', 'PY', 'GY', 'SR', 'GF', 'PA'};
+
+  static bool isAfrican(String iso2) => _africa.contains(iso2.toUpperCase());
 
   static String _url(String iso) {
     switch (iso) {
@@ -229,6 +256,40 @@ class VisaRulesEngine {
     }
   }
 
+  static bool _isFree(String iso, String nat) {
+    if (_restricted.contains(nat)) return false;
+    if (_eac.contains(nat)) return true; // EAC : sans visa dans les 3 pays
+    switch (iso) {
+      case 'KE':
+        return _keOther.contains(nat) || (_africa.contains(nat) && nat != 'LY' && nat != 'SO');
+      case 'TZ':
+        return _tzFree.contains(nat);
+      default:
+        return _ugFree.contains(nat);
+    }
+  }
+
+  static (double, double, int, int) _defaults(String iso, VisaMode mode, String nat, bool business) {
+    switch (mode) {
+      case VisaMode.free:
+        return (0.0, 0.0, 0, 0);
+      case VisaMode.arrival:
+        return (50.0, 50.0, 0, 0);
+      case VisaMode.embassy:
+        return (50.0, 150.0, 14, 30);
+      case VisaMode.online:
+        switch (iso) {
+          case 'KE':
+            return (30.0, 35.0, 1, 3);
+          case 'TZ':
+            final c = nat == 'US' ? 100.0 : (business ? 250.0 : 50.0);
+            return (c, c, 3, 10);
+          default:
+            return (50.0, 50.0, 2, 7);
+        }
+    }
+  }
+
   // ─── ÉVALUATION D'UN PAYS ─────────────────────────────────────────────
   static VisaRuling evaluate({
     required DestinationCountry dest,
@@ -236,6 +297,7 @@ class VisaRulesEngine {
     required String residence,
     required String purpose,
     required int stayDays,
+    VisaMode? forceMode,
   }) {
     final iso = dest.iso2;
     final nat = nationality.toUpperCase();
@@ -246,64 +308,33 @@ class VisaRulesEngine {
     final url = _url(iso);
     final host = url.replaceFirst('https://', '').replaceFirst('www.', '');
 
-    bool free;
-    switch (iso) {
-      case 'KE':
-        free = !restricted && (_keOther.contains(nat) || (_africa.contains(nat) && nat != 'LY' && nat != 'SO'));
-        break;
-      case 'TZ':
-        free = !restricted && _tzFree.contains(nat);
-        break;
-      default:
-        free = !restricted && _ugFree.contains(nat);
+    final VisaMode baseMode = restricted ? VisaMode.embassy : (_isFree(iso, nat) ? VisaMode.free : VisaMode.online);
+    final mode = forceMode ?? baseMode;
+    final d = _defaults(iso, mode, nat, business);
+
+    List<VisaMode> alts = const [];
+    if (mode == VisaMode.online) {
+      alts = iso == 'TZ' ? [VisaMode.arrival, VisaMode.embassy] : [VisaMode.embassy];
     }
 
-    VisaMode mode;
-    var alts = <VisaMode>[];
-    double cMin = 0, cMax = 0;
-    var dMin = 0, dMax = 0;
-    var conf = 0.85;
-    final warn = <String>['w_indicative'];
-
-    if (restricted) {
-      mode = VisaMode.embassy;
-      cMin = 50;
-      cMax = 150;
-      dMin = 14;
-      dMax = 30;
+    final kenyaAfrica = iso == 'KE' && _africa.contains(nat) && !_eac.contains(nat);
+    double conf;
+    if (forceMode != null && forceMode != baseMode) {
+      conf = 0.7;
+    } else if (restricted) {
       conf = 0.6;
-      warn.add('w_restricted');
-    } else if (free) {
-      mode = VisaMode.free;
-      final kenyaAfrica = iso == 'KE' && _africa.contains(nat) && !_eac.contains(nat);
+    } else if (mode == VisaMode.free) {
       conf = kenyaAfrica ? 0.75 : 0.9;
-      if (kenyaAfrica) warn.add('w_africa_kenya');
     } else {
-      mode = VisaMode.online;
-      switch (iso) {
-        case 'KE':
-          cMin = 30;
-          cMax = 35;
-          dMin = 1;
-          dMax = 3;
-          alts = [VisaMode.embassy];
-          warn.add('w_eta_before');
-          break;
-        case 'TZ':
-          cMin = cMax = nat == 'US' ? 100 : (business ? 250 : 50);
-          dMin = 3;
-          dMax = 10;
-          alts = [VisaMode.arrival, VisaMode.embassy];
-          break;
-        default:
-          cMin = cMax = 50;
-          dMin = 2;
-          dMax = 7;
-          alts = [VisaMode.embassy];
-          warn.add('w_ug_no_voa');
-      }
+      conf = 0.85;
     }
 
+    final warn = <String>['w_indicative'];
+    if (mode == VisaMode.embassy && restricted) warn.add('w_restricted');
+    if (mode == VisaMode.free && _eac.contains(nat)) warn.add('w_eac_free');
+    if (mode == VisaMode.free && kenyaAfrica) warn.add('w_africa_kenya');
+    if (mode == VisaMode.online && iso == 'KE') warn.add('w_eta_before');
+    if (mode == VisaMode.online && iso == 'UG') warn.add('w_ug_no_voa');
     warn.add(iso == 'UG' ? 'w_yellow_all' : 'w_yellow_cond');
     if (nat == 'CD') warn.add('w_cd_confirm');
 
@@ -347,10 +378,10 @@ class VisaRulesEngine {
       mode: mode,
       alternatives: alts,
       eligible: eligible,
-      costMin: cMin,
-      costMax: cMax,
-      delayMin: dMin,
-      delayMax: dMax,
+      costMin: d.$1,
+      costMax: d.$2,
+      delayMin: d.$3,
+      delayMax: d.$4,
       stayLimitDays: limit,
       officialUrl: url,
       portalHost: host,
@@ -361,7 +392,7 @@ class VisaRulesEngine {
     );
   }
 
-  // ─── OVERRIDES ADMIN (table visa_overrides) ───────────────────────────
+  // ─── MODES depuis un texte (admin / serveur) ───────────────────────────
   static VisaMode _modeFrom(String t, VisaMode fallback) {
     final s = t.toLowerCase();
     if (s.contains('free')) return VisaMode.free;
@@ -376,6 +407,7 @@ class VisaRulesEngine {
     return v.map((e) => '$e').where((s) => s.trim().isNotEmpty).toList();
   }
 
+  // ─── OVERRIDES ADMIN (table visa_overrides) ───────────────────────────
   static VisaRuling applyOverride(VisaRuling r, Map<String, dynamic> o, int stayDays) {
     final mode = _modeFrom('${o['visa_type'] ?? ''}', r.mode);
     final docs = _list(o['required_docs']);
@@ -400,6 +432,48 @@ class VisaRulesEngine {
       rawWarnings: warns,
       confidence: 1.0,
       fromOverride: true,
+    );
+  }
+
+  // ─── VERDICT VÉRIFIÉ (Tavily → Mistral, via l'Edge Function "visa") ────
+  static VisaRuling applyVerified(
+    VisaRuling r,
+    Map<String, dynamic> v, {
+    required String nationality,
+    required String residence,
+    required String purpose,
+    required int stayDays,
+  }) {
+    if (r.fromOverride || v['verified'] != true) return r;
+
+    final mode = _modeFrom('${v['visa_type'] ?? ''}', r.mode);
+    var out = r;
+    if (mode != r.mode) {
+      out = evaluate(dest: r.destination, nationality: nationality, residence: residence, purpose: purpose, stayDays: stayDays, forceMode: mode);
+    }
+
+    double dbl(dynamic x, double f) => x is num ? x.toDouble() : f;
+    int integer(dynamic x, int f) => x is num ? x.toInt() : f;
+
+    final free = mode == VisaMode.free;
+    final stay = integer(v['stay_limit_days'], out.stayLimitDays);
+    final srcs = _list(v['sources']);
+    final aiWarns = _list(v['ai_warnings']);
+    final note = '${v['ai_note'] ?? ''}'.trim();
+
+    return out.copyWith(
+      costMin: free ? 0.0 : dbl(v['cost_min_usd'], out.costMin),
+      costMax: free ? 0.0 : dbl(v['cost_max_usd'], out.costMax),
+      delayMin: free ? 0 : integer(v['delay_min_days'], out.delayMin),
+      delayMax: free ? 0 : integer(v['delay_max_days'], out.delayMax),
+      stayLimitDays: stay,
+      eligible: stayDays <= stay,
+      rawWarnings: [...out.rawWarnings, ...aiWarns],
+      confidence: dbl(v['confidence'], 0.9).clamp(0.0, 1.0).toDouble(),
+      verified: true,
+      aiNote: note.isEmpty ? null : note,
+      sources: srcs,
+      verifiedAt: DateTime.tryParse('${v['verified_at'] ?? ''}') ?? DateTime.now(),
     );
   }
 
