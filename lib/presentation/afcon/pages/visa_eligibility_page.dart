@@ -3,12 +3,13 @@
 // 🛂 PAGE VISA CAN 2027 — 195 pays · design clair officiel (verre dépoli)
 // ─ Hero banner auto-scroll (photos admin) · 5 langues (EN FR SW PT AR) + RTL
 // ─ Onglets : Formulaire · Résultats · Process · Documents · Vols · Guides
-// ─ Résultats : 4 modes (sans visa / à l'arrivée / en ligne / ambassade),
-//   coûts officiels approximatifs, délais, visa commun CAN, EATV
-// ─ Vols : offres live + prix par date + comparateurs + vérif. réservation
-// ─ Process : suivi en 7 étapes par pays hôte (Supabase, table visa_process)
-// ─ Documents : stockage privé (Supabase Storage, bucket visa_documents)
-// ─ Historique + Assistant IA (Edge Function) conservés
+// ─ Résultats : affichage local immédiat, puis vérification Tavily → Mistral
+//   (badge « Vérifié », sources, analyse) ; 4 modes, coûts, visa commun, EATV
+// ─ Vols : prix affichés directement (estimation instantanée, recherche
+//   automatique, offres live, prix par date, comparateurs)
+// ─ Process : suivi en 7 étapes (table visa_process)
+// ─ Documents : stockage privé (bucket visa_documents)
+// ─ Historique + Assistant IA conservés
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
@@ -291,12 +292,14 @@ const AfcStrings _visaStrings2 = {
   },
 };
 
-/// Nouveau : modes de visa, coûts, documents/étapes/avertissements, visa commun, vols.
+/// Modes de visa, coûts, documents/étapes/avertissements, visa commun, vérification web, vols.
 const AfcStrings _visaStrings3 = {
   'en': {
     'mode_free': 'Visa-free', 'mode_arrival': 'On arrival', 'mode_online': 'Online (e-visa / eTA)', 'mode_embassy': 'Embassy',
     'alt_options': 'Other options', 'free': 'Free', 'instant': 'Instant',
     'total_est': 'Estimated official fees if you visit all 3 hosts: ≈ {a} USD', 'low_conf': 'Indicative — confirm on the official site', 'admin_rule': 'Rule set by admin',
+    'verifying': 'Verifying with official web sources (Tavily + AI)… results may update in a few seconds.',
+    'verified_badge': 'Verified on web sources · {d}', 'unverified_badge': 'Indicative · could not be verified online', 'sources': 'Sources', 'ai_note': 'Analysis',
     'cv_title': 'Common CAN 2027 visa', 'cv_none': 'No official common visa for CAN 2027 announced yet. Watch CAF and the host governments. Meanwhile, see the East Africa Tourist Visa (KE + UG + RW).', 'cv_countries': 'Valid for', 'go_flights': 'Search flights',
     'dc_passport': 'Passport valid 6 months after return (2 blank pages)', 'dc_return': 'Return or onward ticket', 'dc_lodging': 'Accommodation booking', 'dc_match': 'CAN 2027 match ticket',
     'dc_funds': 'Proof of funds', 'dc_photo': 'Digital passport-style photo', 'dc_yellow': 'Yellow fever vaccination certificate', 'dc_form': 'Completed visa application form', 'dc_fee_receipt': 'Fee payment receipt',
@@ -308,17 +311,22 @@ const AfcStrings _visaStrings3 = {
     'w_yellow_cond': 'Yellow fever: required if you arrive from or transit a risk country; recommended anyway.', 'w_eta_before': 'Kenya: the eTA must be obtained BEFORE departure (no visa on arrival). Apply 7 days ahead.',
     'w_ug_no_voa': 'Uganda: visa on arrival is not guaranteed — get the e-visa before leaving.', 'w_restricted': 'Nationality subject to enhanced checks: apply via embassy, long delays. Start early.',
     'w_africa_kenya': 'Kenya: eTA exemption for African nationals announced in 2025 — confirm before departure.', 'w_cd_confirm': 'DRC: regional (EAC) exemptions keep evolving — confirm with the country\'s immigration service.',
+    'w_eac_free': 'EAC citizens enter without a visa with a valid passport.',
     'w_stay': 'Requested stay ({n} d) exceeds the maximum allowed ({max} d).', 'w_official_only': 'Pay only on official government sites. Beware of intermediaries.',
     'tab_flights': 'Flights', 'fl_title': 'Flights to CAN 2027', 'fl_can_dates': 'CAN 2027: 19 June – 17 July 2027 (to be confirmed by CAF). Book early: prices rise close to the tournament.',
     'fl_origin': 'Departure airport (IATA code)', 'fl_origin_hint': 'e.g. FIH, FBM, CDG', 'fl_origin_bad': 'Enter a 3-letter IATA code (e.g. FIH).', 'fl_dest': 'Destination', 'fl_dates': 'Travel dates', 'fl_round': 'Round trip',
-    'fl_search': 'Search flights', 'fl_searching': 'Searching…', 'fl_live': 'Offers found', 'fl_cheapest': 'Lowest prices by date', 'fl_no_result': 'No offers found for these dates.',
-    'fl_not_configured': 'Price search is not enabled on the server: use the comparison links below.', 'fl_compare': 'Compare on', 'fl_direct': 'Direct', 'fl_stops': '{n} stop(s)', 'fl_open': 'View offer',
+    'fl_search': 'Search flights', 'fl_searching': 'Searching…', 'fl_live': 'Offers found', 'fl_cheapest': 'Lowest prices by date', 'fl_no_result': 'No live offers found for these dates.',
+    'fl_not_configured': 'Live prices unavailable (server keys not set): showing an estimate and comparison links.', 'fl_compare': 'Compare on', 'fl_direct': 'Direct', 'fl_stops': '{n} stop(s)', 'fl_open': 'View offer',
+    'fl_estimate': 'Estimated price', 'fl_est_round': 'round trip, economy', 'fl_est_oneway': 'one way, economy',
+    'fl_est_ai': 'Estimated from recent prices found online', 'fl_est_local': 'Rough estimate for your region while live prices load',
     'fl_book_check': 'Check my booking', 'fl_book_sub': 'Open the airline website with your booking reference (PNR) and surname.', 'fl_prices_note': 'Indicative prices, subject to change. Booking is done on the airline or comparison site.', 'fl_error': 'Search error',
   },
   'fr': {
     'mode_free': 'Sans visa', 'mode_arrival': "À l'arrivée", 'mode_online': 'En ligne (e-visa / eTA)', 'mode_embassy': 'Ambassade',
     'alt_options': 'Autres options', 'free': 'Gratuit', 'instant': 'Immédiat',
     'total_est': 'Frais officiels estimés si vous visitez les 3 pays hôtes : ≈ {a} USD', 'low_conf': 'Indicatif — confirmez sur le site officiel', 'admin_rule': 'Règle définie par l\'admin',
+    'verifying': 'Vérification sur les sources web officielles (Tavily + IA)… le résultat peut se mettre à jour dans quelques secondes.',
+    'verified_badge': 'Vérifié sur des sources web · {d}', 'unverified_badge': 'Indicatif · non vérifié en ligne', 'sources': 'Sources', 'ai_note': 'Analyse',
     'cv_title': 'Visa commun CAN 2027', 'cv_none': "Aucun visa commun officiel pour la CAN 2027 n'est annoncé pour l'instant. Suivez la CAF et les gouvernements hôtes. En attendant, voyez le East Africa Tourist Visa (KE + UG + RW).", 'cv_countries': 'Valable pour', 'go_flights': 'Chercher des vols',
     'dc_passport': "Passeport valide 6 mois après le retour (2 pages vierges)", 'dc_return': 'Billet retour ou de continuation', 'dc_lodging': "Réservation d'hébergement", 'dc_match': 'Billet de match CAN 2027',
     'dc_funds': 'Preuve de moyens financiers', 'dc_photo': "Photo d'identité numérique", 'dc_yellow': 'Certificat de vaccination fièvre jaune', 'dc_form': 'Formulaire de demande de visa complété', 'dc_fee_receipt': 'Reçu de paiement des frais',
@@ -330,17 +338,22 @@ const AfcStrings _visaStrings3 = {
     'w_yellow_cond': 'Fièvre jaune : exigée si vous venez ou transitez par un pays à risque ; recommandée dans tous les cas.', 'w_eta_before': "Kenya : l'eTA doit être obtenue AVANT le départ (pas de visa à l'arrivée). Demandez-la 7 jours avant.",
     'w_ug_no_voa': "Ouganda : visa à l'arrivée non garanti — obtenez l'e-visa avant de partir.", 'w_restricted': 'Nationalité soumise à vérification renforcée : demande via ambassade, délais longs. Commencez tôt.',
     'w_africa_kenya': "Kenya : exemption d'eTA des ressortissants africains annoncée en 2025 — confirmez avant le départ.", 'w_cd_confirm': "RDC : les exemptions régionales (EAC) évoluent — confirmez auprès de l'immigration du pays.",
+    'w_eac_free': "Citoyens de l'EAC : entrée sans visa avec un passeport valide.",
     'w_stay': 'Séjour demandé ({n} j) supérieur au maximum autorisé ({max} j).', 'w_official_only': 'Ne payez que sur les sites gouvernementaux officiels. Méfiez-vous des intermédiaires.',
     'tab_flights': 'Vols', 'fl_title': "Billets d'avion pour la CAN 2027", 'fl_can_dates': "CAN 2027 : 19 juin – 17 juillet 2027 (à confirmer par la CAF). Réservez tôt : les prix montent à l'approche du tournoi.",
     'fl_origin': 'Aéroport de départ (code IATA)', 'fl_origin_hint': 'Ex. FIH, FBM, CDG', 'fl_origin_bad': 'Entrez un code IATA à 3 lettres (ex. FIH).', 'fl_dest': 'Destination', 'fl_dates': 'Dates du voyage', 'fl_round': 'Aller-retour',
-    'fl_search': 'Rechercher les vols', 'fl_searching': 'Recherche…', 'fl_live': 'Offres trouvées', 'fl_cheapest': 'Prix les plus bas par date', 'fl_no_result': 'Aucune offre trouvée pour ces dates.',
-    'fl_not_configured': 'Recherche de prix non activée côté serveur : utilisez les comparateurs ci-dessous.', 'fl_compare': 'Comparer sur', 'fl_direct': 'Direct', 'fl_stops': '{n} escale(s)', 'fl_open': "Voir l'offre",
+    'fl_search': 'Rechercher les vols', 'fl_searching': 'Recherche…', 'fl_live': 'Offres trouvées', 'fl_cheapest': 'Prix les plus bas par date', 'fl_no_result': 'Aucune offre en direct pour ces dates.',
+    'fl_not_configured': 'Prix en direct indisponibles (clés serveur non configurées) : estimation et comparateurs ci-dessous.', 'fl_compare': 'Comparer sur', 'fl_direct': 'Direct', 'fl_stops': '{n} escale(s)', 'fl_open': "Voir l'offre",
+    'fl_estimate': 'Prix estimé', 'fl_est_round': 'aller-retour, éco', 'fl_est_oneway': 'aller simple, éco',
+    'fl_est_ai': 'Estimé à partir de prix récents trouvés en ligne', 'fl_est_local': 'Estimation approximative pour votre région pendant le chargement des prix réels',
     'fl_book_check': 'Vérifier ma réservation', 'fl_book_sub': 'Ouvrez le site de la compagnie avec votre code de réservation (PNR) et votre nom.', 'fl_prices_note': 'Prix indicatifs, susceptibles de changer. La réservation se fait sur le site de la compagnie ou du comparateur.', 'fl_error': 'Erreur de recherche',
   },
   'sw': {
     'mode_free': 'Bila visa', 'mode_arrival': 'Uwanjani', 'mode_online': 'Mtandaoni (e-visa / eTA)', 'mode_embassy': 'Ubalozi',
     'alt_options': 'Chaguo nyingine', 'free': 'Bure', 'instant': 'Papo hapo',
     'total_est': 'Ada rasmi zinazokadiriwa ukitembelea nchi zote 3: ≈ {a} USD', 'low_conf': 'Kielelezo — thibitisha kwenye tovuti rasmi', 'admin_rule': 'Kanuni ya msimamizi',
+    'verifying': 'Inakagua kwenye vyanzo rasmi vya mtandaoni (Tavily + AI)…',
+    'verified_badge': 'Imethibitishwa mtandaoni · {d}', 'unverified_badge': 'Kielelezo · haijathibitishwa mtandaoni', 'sources': 'Vyanzo', 'ai_note': 'Uchambuzi',
     'cv_title': 'Visa ya pamoja ya CAN 2027', 'cv_none': 'Bado hakuna visa rasmi ya pamoja ya CAN 2027. Fuata CAF na serikali mwenyeji. Kwa sasa angalia East Africa Tourist Visa (KE + UG + RW).', 'cv_countries': 'Inatumika', 'go_flights': 'Tafuta safari za ndege',
     'dc_passport': 'Pasipoti halali miezi 6 baada ya kurudi (kurasa 2 tupu)', 'dc_return': 'Tiketi ya kurudi', 'dc_lodging': 'Uhifadhi wa malazi', 'dc_match': 'Tiketi ya mechi ya CAN 2027',
     'dc_funds': 'Uthibitisho wa fedha', 'dc_photo': 'Picha ya kidijitali', 'dc_yellow': 'Cheti cha chanjo ya homa ya manjano', 'dc_form': 'Fomu ya maombi ya visa', 'dc_fee_receipt': 'Risiti ya malipo',
@@ -352,17 +365,22 @@ const AfcStrings _visaStrings3 = {
     'w_yellow_cond': 'Homa ya manjano: inahitajika ukitoka nchi hatarishi; inapendekezwa kila wakati.', 'w_eta_before': 'Kenya: eTA lazima ipatikane KABLA ya safari. Omba siku 7 mapema.',
     'w_ug_no_voa': 'Uganda: visa uwanjani haihakikishwi — pata e-visa kabla.', 'w_restricted': 'Uraia unaokaguliwa zaidi: omba kupitia ubalozi, inachukua muda. Anza mapema.',
     'w_africa_kenya': 'Kenya: msamaha wa eTA kwa Waafrika ulitangazwa 2025 — thibitisha.', 'w_cd_confirm': 'DRC: misamaha ya kikanda (EAC) hubadilika — thibitisha na uhamiaji.',
+    'w_eac_free': 'Raia wa EAC huingia bila visa wakiwa na pasipoti halali.',
     'w_stay': 'Muda ulioomba (siku {n}) unazidi upeo (siku {max}).', 'w_official_only': 'Lipa kwenye tovuti rasmi za serikali pekee. Jihadhari na madalali.',
     'tab_flights': 'Ndege', 'fl_title': 'Tiketi za ndege kwa CAN 2027', 'fl_can_dates': 'CAN 2027: 19 Juni – 17 Julai 2027 (CAF itathibitisha). Weka nafasi mapema.',
     'fl_origin': 'Uwanja wa kuondokea (msimbo wa IATA)', 'fl_origin_hint': 'Mf. FIH, CDG', 'fl_origin_bad': 'Weka msimbo wa IATA wa herufi 3.', 'fl_dest': 'Unakoenda', 'fl_dates': 'Tarehe za safari', 'fl_round': 'Kwenda na kurudi',
-    'fl_search': 'Tafuta safari', 'fl_searching': 'Inatafuta…', 'fl_live': 'Ofa zilizopatikana', 'fl_cheapest': 'Bei za chini kwa tarehe', 'fl_no_result': 'Hakuna ofa kwa tarehe hizi.',
-    'fl_not_configured': 'Utafutaji wa bei haujawashwa: tumia viungo vya ulinganisho hapa chini.', 'fl_compare': 'Linganisha kwenye', 'fl_direct': 'Moja kwa moja', 'fl_stops': 'Vituo {n}', 'fl_open': 'Tazama ofa',
+    'fl_search': 'Tafuta safari', 'fl_searching': 'Inatafuta…', 'fl_live': 'Ofa zilizopatikana', 'fl_cheapest': 'Bei za chini kwa tarehe', 'fl_no_result': 'Hakuna ofa za moja kwa moja kwa tarehe hizi.',
+    'fl_not_configured': 'Bei za moja kwa moja hazipatikani (funguo za seva hazijawekwa): makadirio na viungo vya ulinganisho vinaonyeshwa.', 'fl_compare': 'Linganisha kwenye', 'fl_direct': 'Moja kwa moja', 'fl_stops': 'Vituo {n}', 'fl_open': 'Tazama ofa',
+    'fl_estimate': 'Bei inayokadiriwa', 'fl_est_round': 'kwenda na kurudi, uchumi', 'fl_est_oneway': 'kwenda tu, uchumi',
+    'fl_est_ai': 'Imekadiriwa kutoka bei za hivi karibuni mtandaoni', 'fl_est_local': 'Makadirio ya jumla kwa eneo lako wakati bei halisi zinapakia',
     'fl_book_check': 'Kagua uhifadhi wangu', 'fl_book_sub': 'Fungua tovuti ya shirika kwa msimbo wa uhifadhi (PNR) na jina lako.', 'fl_prices_note': 'Bei ni za kielelezo na zinaweza kubadilika.', 'fl_error': 'Hitilafu ya utafutaji',
   },
   'pt': {
     'mode_free': 'Sem visto', 'mode_arrival': 'À chegada', 'mode_online': 'Online (e-visto / eTA)', 'mode_embassy': 'Embaixada',
     'alt_options': 'Outras opções', 'free': 'Grátis', 'instant': 'Imediato',
     'total_est': 'Taxas oficiais estimadas se visitar os 3 países: ≈ {a} USD', 'low_conf': 'Indicativo — confirme no site oficial', 'admin_rule': 'Regra definida pelo admin',
+    'verifying': 'A verificar em fontes web oficiais (Tavily + IA)…',
+    'verified_badge': 'Verificado em fontes web · {d}', 'unverified_badge': 'Indicativo · não verificado online', 'sources': 'Fontes', 'ai_note': 'Análise',
     'cv_title': 'Visto comum CAN 2027', 'cv_none': 'Ainda não há visto comum oficial para a CAN 2027. Acompanhe a CAF e os governos anfitriões. Entretanto, veja o East Africa Tourist Visa (KE + UG + RW).', 'cv_countries': 'Válido para', 'go_flights': 'Procurar voos',
     'dc_passport': 'Passaporte válido 6 meses após o regresso (2 páginas em branco)', 'dc_return': 'Bilhete de regresso ou continuação', 'dc_lodging': 'Reserva de alojamento', 'dc_match': 'Bilhete de jogo CAN 2027',
     'dc_funds': 'Prova de meios financeiros', 'dc_photo': 'Foto digital tipo passe', 'dc_yellow': 'Certificado de vacinação febre amarela', 'dc_form': 'Formulário de pedido de visto', 'dc_fee_receipt': 'Recibo de pagamento',
@@ -374,17 +392,22 @@ const AfcStrings _visaStrings3 = {
     'w_yellow_cond': 'Febre amarela: exigida se vier de país de risco; recomendada sempre.', 'w_eta_before': 'Quénia: o eTA deve ser obtido ANTES da partida. Peça 7 dias antes.',
     'w_ug_no_voa': 'Uganda: visto à chegada não garantido — obtenha o e-visto antes.', 'w_restricted': 'Nacionalidade com verificação reforçada: pedido via embaixada, prazos longos.',
     'w_africa_kenya': 'Quénia: isenção de eTA para africanos anunciada em 2025 — confirme.', 'w_cd_confirm': 'RDC: as isenções regionais (EAC) evoluem — confirme com a imigração.',
+    'w_eac_free': 'Cidadãos da EAC entram sem visto com passaporte válido.',
     'w_stay': 'Estadia pedida ({n} d) superior ao máximo ({max} d).', 'w_official_only': 'Pague apenas em sites oficiais do governo. Cuidado com intermediários.',
     'tab_flights': 'Voos', 'fl_title': 'Voos para a CAN 2027', 'fl_can_dates': 'CAN 2027: 19 junho – 17 julho 2027 (a confirmar pela CAF). Reserve cedo.',
     'fl_origin': 'Aeroporto de partida (código IATA)', 'fl_origin_hint': 'Ex. FIH, LIS', 'fl_origin_bad': 'Indique um código IATA de 3 letras.', 'fl_dest': 'Destino', 'fl_dates': 'Datas da viagem', 'fl_round': 'Ida e volta',
-    'fl_search': 'Procurar voos', 'fl_searching': 'A procurar…', 'fl_live': 'Ofertas encontradas', 'fl_cheapest': 'Preços mais baixos por data', 'fl_no_result': 'Sem ofertas para estas datas.',
-    'fl_not_configured': 'Pesquisa de preços não ativada: use os comparadores abaixo.', 'fl_compare': 'Comparar em', 'fl_direct': 'Direto', 'fl_stops': '{n} escala(s)', 'fl_open': 'Ver oferta',
+    'fl_search': 'Procurar voos', 'fl_searching': 'A procurar…', 'fl_live': 'Ofertas encontradas', 'fl_cheapest': 'Preços mais baixos por data', 'fl_no_result': 'Sem ofertas em direto para estas datas.',
+    'fl_not_configured': 'Preços em direto indisponíveis (chaves do servidor não definidas): estimativa e comparadores abaixo.', 'fl_compare': 'Comparar em', 'fl_direct': 'Direto', 'fl_stops': '{n} escala(s)', 'fl_open': 'Ver oferta',
+    'fl_estimate': 'Preço estimado', 'fl_est_round': 'ida e volta, económica', 'fl_est_oneway': 'só ida, económica',
+    'fl_est_ai': 'Estimado a partir de preços recentes online', 'fl_est_local': 'Estimativa aproximada para a sua região enquanto carregam os preços reais',
     'fl_book_check': 'Verificar a minha reserva', 'fl_book_sub': 'Abra o site da companhia com o código de reserva (PNR) e apelido.', 'fl_prices_note': 'Preços indicativos, sujeitos a alteração.', 'fl_error': 'Erro de pesquisa',
   },
   'ar': {
     'mode_free': 'بدون تأشيرة', 'mode_arrival': 'عند الوصول', 'mode_online': 'عبر الإنترنت (e-visa / eTA)', 'mode_embassy': 'السفارة',
     'alt_options': 'خيارات أخرى', 'free': 'مجاني', 'instant': 'فوري',
     'total_est': 'الرسوم الرسمية التقديرية لزيارة الدول الثلاث: ≈ {a} دولار', 'low_conf': 'إرشادي — تأكد من الموقع الرسمي', 'admin_rule': 'قاعدة من المسؤول',
+    'verifying': 'جاري التحقق من مصادر الويب الرسمية (Tavily + الذكاء الاصطناعي)…',
+    'verified_badge': 'تم التحقق من مصادر الويب · {d}', 'unverified_badge': 'إرشادي · لم يُتحقق منه عبر الإنترنت', 'sources': 'المصادر', 'ai_note': 'التحليل',
     'cv_title': 'التأشيرة المشتركة لكأس إفريقيا 2027', 'cv_none': 'لم تُعلن بعد تأشيرة مشتركة رسمية. تابع الكاف والحكومات المضيفة. حاليًا انظر تأشيرة شرق أفريقيا السياحية (KE + UG + RW).', 'cv_countries': 'صالحة لـ', 'go_flights': 'ابحث عن رحلات',
     'dc_passport': 'جواز صالح 6 أشهر بعد العودة (صفحتان فارغتان)', 'dc_return': 'تذكرة العودة', 'dc_lodging': 'حجز الإقامة', 'dc_match': 'تذكرة مباراة CAN 2027',
     'dc_funds': 'إثبات الموارد المالية', 'dc_photo': 'صورة رقمية', 'dc_yellow': 'شهادة لقاح الحمى الصفراء', 'dc_form': 'استمارة طلب التأشيرة', 'dc_fee_receipt': 'إيصال دفع الرسوم',
@@ -396,11 +419,14 @@ const AfcStrings _visaStrings3 = {
     'w_yellow_cond': 'الحمى الصفراء: مطلوبة إذا كنت قادمًا من بلد معرّض للخطر؛ موصى بها دائمًا.', 'w_eta_before': 'كينيا: يجب الحصول على eTA قبل المغادرة. قدّم قبل 7 أيام.',
     'w_ug_no_voa': 'أوغندا: التأشيرة عند الوصول غير مضمونة — احصل على e-visa قبل السفر.', 'w_restricted': 'جنسية خاضعة لتدقيق إضافي: التقديم عبر السفارة ومدة طويلة.',
     'w_africa_kenya': 'كينيا: أُعلن إعفاء الأفارقة من eTA عام 2025 — تأكد.', 'w_cd_confirm': 'الكونغو الديمقراطية: إعفاءات EAC تتغير — تأكد من إدارة الهجرة.',
+    'w_eac_free': 'مواطنو مجموعة شرق أفريقيا (EAC) يدخلون بدون تأشيرة بجواز سفر ساري.',
     'w_stay': 'مدة الإقامة المطلوبة ({n} يوم) تتجاوز الحد ({max} يوم).', 'w_official_only': 'ادفع فقط على المواقع الحكومية الرسمية. احذر الوسطاء.',
     'tab_flights': 'الرحلات', 'fl_title': 'رحلات إلى كأس إفريقيا 2027', 'fl_can_dates': 'كأس إفريقيا 2027: 19 يونيو – 17 يوليو 2027 (بانتظار تأكيد الكاف). احجز مبكرًا.',
     'fl_origin': 'مطار المغادرة (رمز IATA)', 'fl_origin_hint': 'مثال: FIH, CDG', 'fl_origin_bad': 'أدخل رمز IATA من 3 أحرف.', 'fl_dest': 'الوجهة', 'fl_dates': 'تواريخ السفر', 'fl_round': 'ذهاب وعودة',
-    'fl_search': 'ابحث عن رحلات', 'fl_searching': 'جاري البحث…', 'fl_live': 'العروض المتاحة', 'fl_cheapest': 'أقل الأسعار حسب التاريخ', 'fl_no_result': 'لا توجد عروض لهذه التواريخ.',
-    'fl_not_configured': 'بحث الأسعار غير مفعّل: استخدم روابط المقارنة أدناه.', 'fl_compare': 'قارن على', 'fl_direct': 'مباشر', 'fl_stops': '{n} توقف', 'fl_open': 'عرض العرض',
+    'fl_search': 'ابحث عن رحلات', 'fl_searching': 'جاري البحث…', 'fl_live': 'العروض المتاحة', 'fl_cheapest': 'أقل الأسعار حسب التاريخ', 'fl_no_result': 'لا توجد عروض مباشرة لهذه التواريخ.',
+    'fl_not_configured': 'الأسعار المباشرة غير متاحة (مفاتيح الخادم غير مضبوطة): تقدير وروابط مقارنة أدناه.', 'fl_compare': 'قارن على', 'fl_direct': 'مباشر', 'fl_stops': '{n} توقف', 'fl_open': 'عرض العرض',
+    'fl_estimate': 'السعر التقديري', 'fl_est_round': 'ذهاب وعودة، اقتصادية', 'fl_est_oneway': 'ذهاب فقط، اقتصادية',
+    'fl_est_ai': 'تقدير من أسعار حديثة على الإنترنت', 'fl_est_local': 'تقدير تقريبي لمنطقتك أثناء تحميل الأسعار الفعلية',
     'fl_book_check': 'تحقق من حجزي', 'fl_book_sub': 'افتح موقع شركة الطيران برمز الحجز (PNR) واسمك.', 'fl_prices_note': 'أسعار إرشادية قابلة للتغيير.', 'fl_error': 'خطأ في البحث',
   },
 };
@@ -411,6 +437,20 @@ final AfcStrings _visa = {
 
 extension _VisaStr on AfcLang {
   String v(String key, {Map<String, String> a = const {}}) => tr(_visa, key, args: a);
+}
+
+/// Code de langue courant (en/fr/sw/pt/ar), déduit des traductions chargées.
+String _langCode(AfcLang l) {
+  final probe = l.v('tab_form');
+  for (final e in _visa.entries) {
+    if (e.value['tab_form'] == probe) return e.key;
+  }
+  return 'en';
+}
+
+String _hostOf(String url) {
+  final h = Uri.tryParse(url)?.host ?? url;
+  return h.replaceFirst('www.', '');
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -440,6 +480,7 @@ class VisaEligibilityPage extends ConsumerStatefulWidget {
 
 class _VisaEligibilityPageState extends ConsumerState<VisaEligibilityPage> with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
+  final _flightsKey = GlobalKey<_FlightsTabState>();
   late final TabController _tabCtrl = TabController(length: 6, vsync: this)..addListener(_onTab);
   final AfconHeroController _hero = AfconHeroController();
 
@@ -449,6 +490,7 @@ class _VisaEligibilityPageState extends ConsumerState<VisaEligibilityPage> with 
   int _stayDays = 21;
   bool _hasPassport = true;
   bool _loading = false;
+  bool _verifying = false;
   String? _error;
   VisaReport? _result;
   CanCommonVisa _common = const CanCommonVisa();
@@ -489,20 +531,39 @@ class _VisaEligibilityPageState extends ConsumerState<VisaEligibilityPage> with 
       _loading = true;
       _error = null;
       _result = null;
+      _verifying = false;
     });
     HapticFeedback.mediumImpact();
+    final svc = ref.read(visaServiceProvider);
+
+    // 1) Résultat local immédiat
+    final VisaReport local;
     try {
-      final res = await ref.read(visaServiceProvider).check(nationality: _nationality!.iso2, residence: _residence!.iso2, purpose: _purpose, stayDays: _stayDays, hasPassport: _hasPassport);
+      local = await svc.check(nationality: _nationality!.iso2, residence: _residence!.iso2, purpose: _purpose, stayDays: _stayDays, hasPassport: _hasPassport);
       if (!mounted) return;
-      setState(() => _result = res);
-      await Future.delayed(const Duration(milliseconds: 150));
-      if (_result != null && mounted) _tabCtrl.animateTo(1);
+      setState(() {
+        _result = local;
+        _loading = false;
+        _verifying = true;
+      });
+      _tabCtrl.animateTo(1);
+      _flightsKey.currentState?.refresh(); // prix des vols prêts quand l'utilisateur ouvre l'onglet
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+      return;
     }
+
+    // 2) Vérification Tavily → Mistral (le résultat se met à jour tout seul)
+    final verified = await svc.verify(local, lang: _langCode(l));
+    if (!mounted) return;
+    setState(() {
+      _result = verified;
+      _verifying = false;
+    });
   }
 
   void _openHistory() => showModalBottomSheet<void>(context: context, isScrollControlled: true, backgroundColor: Colors.transparent, builder: (_) => _HistorySheet(svc: ref.read(visaServiceProvider)));
@@ -608,10 +669,10 @@ class _VisaEligibilityPageState extends ConsumerState<VisaEligibilityPage> with 
                         onHasPassport: (val) => setState(() => _hasPassport = val),
                         onSubmit: _submit,
                       ),
-                      _ResultsTab(result: _result, error: _error, common: _common, onGoFlights: () => _tabCtrl.animateTo(4)),
+                      _ResultsTab(result: _result, error: _error, common: _common, verifying: _verifying, onGoFlights: () => _tabCtrl.animateTo(4)),
                       _ProcessTab(onGoDocs: () => _tabCtrl.animateTo(3)),
                       const _DocsTab(),
-                      _FlightsTab(nationality: _nationality, residence: _residence),
+                      _FlightsTab(key: _flightsKey, nationality: _nationality, residence: _residence),
                       _GuidesTab(common: _common),
                     ],
                   ),
@@ -930,8 +991,9 @@ class _ResultsTab extends StatelessWidget {
   final VisaReport? result;
   final String? error;
   final CanCommonVisa common;
+  final bool verifying;
   final VoidCallback onGoFlights;
-  const _ResultsTab({this.result, this.error, required this.common, required this.onGoFlights});
+  const _ResultsTab({this.result, this.error, required this.common, required this.onGoFlights, this.verifying = false});
 
   @override
   Widget build(BuildContext context) {
@@ -947,12 +1009,30 @@ class _ResultsTab extends StatelessWidget {
     for (final x in r.results) {
       counts[x.mode] = (counts[x.mode] ?? 0) + 1;
     }
-    final lowConf = r.results.any((x) => x.confidence < 0.8 && !x.fromOverride);
+    final lowConf = r.results.any((x) => x.confidence < 0.8 && !x.fromOverride && !x.verified);
     final total = r.totalMin == r.totalMax ? r.totalMax.toStringAsFixed(0) : '${r.totalMin.toStringAsFixed(0)}–${r.totalMax.toStringAsFixed(0)}';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
       children: [
+        if (verifying)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: AfcGlass(
+              blur: 0,
+              radius: 14,
+              padding: const EdgeInsets.all(12),
+              tint: _blue.withOpacity(0.08),
+              border: _blue.withOpacity(0.35),
+              child: Row(
+                children: [
+                  const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: _blue)),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(l.v('verifying'), style: const TextStyle(color: _text, fontSize: 11.5, height: 1.35, fontWeight: FontWeight.w600))),
+                ],
+              ),
+            ),
+          ),
         AfcGlass(
           gradient: LinearGradient(colors: [_green.withOpacity(0.12), _lime.withOpacity(0.10)], begin: Alignment.topLeft, end: Alignment.bottomRight),
           child: Column(
@@ -968,7 +1048,7 @@ class _ResultsTab extends StatelessWidget {
                 Row(children: [const Icon(Icons.info_outline_rounded, color: _orange, size: 14), const SizedBox(width: 6), Expanded(child: Text(l.v('low_conf'), style: const TextStyle(color: _orange, fontSize: 11, fontWeight: FontWeight.w700)))]),
               ],
               const SizedBox(height: 6),
-              Text('${l.v('verified_at')} ${_formatDate(r.checkedAt)}', style: const TextStyle(color: _faint, fontSize: 10)),
+              Text('${l.v('verified_at')} ${_formatDate(r.verifiedAt ?? r.checkedAt)}', style: const TextStyle(color: _faint, fontSize: 10)),
             ],
           ),
         ),
@@ -1004,7 +1084,7 @@ class _ResultsTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-        for (final country in r.results) _ResultCard(result: country, stayDays: r.stayDays),
+        for (final country in r.results) _ResultCard(result: country, stayDays: r.stayDays, verifying: verifying),
       ],
     );
   }
@@ -1097,7 +1177,8 @@ class _CenterNote extends StatelessWidget {
 class _ResultCard extends StatelessWidget {
   final VisaRuling result;
   final int stayDays;
-  const _ResultCard({required this.result, required this.stayDays});
+  final bool verifying;
+  const _ResultCard({required this.result, required this.stayDays, required this.verifying});
 
   String _cost(AfcLang l) {
     final r = result;
@@ -1112,6 +1193,55 @@ class _ResultCard extends StatelessWidget {
     if (r.delayText != null && r.delayText!.isNotEmpty) return r.delayText!;
     if (r.delayMax == 0) return l.v('instant');
     return '${r.delayMin}–${r.delayMax} ${l.v('days')}';
+  }
+
+  List<Widget> _verifyBlock(AfcLang l) {
+    final r = result;
+    if (r.fromOverride) return const [];
+    return [
+      const SizedBox(height: 8),
+      if (r.verified)
+        Row(children: [
+          const Icon(Icons.verified_rounded, color: _green, size: 14),
+          const SizedBox(width: 5),
+          Expanded(child: Text(l.v('verified_badge', a: {'d': _formatDate(r.verifiedAt ?? DateTime.now())}), style: const TextStyle(color: _green, fontSize: 10.5, fontWeight: FontWeight.w800))),
+        ])
+      else if (!verifying)
+        Row(children: [
+          const Icon(Icons.info_outline_rounded, color: _orange, size: 14),
+          const SizedBox(width: 5),
+          Expanded(child: Text(l.v('unverified_badge'), style: const TextStyle(color: _orange, fontSize: 10.5, fontWeight: FontWeight.w800))),
+        ]),
+      if (r.verified && (r.aiNote ?? '').isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: _green.withOpacity(0.06), borderRadius: BorderRadius.circular(12), border: Border.all(color: _green.withOpacity(0.25))),
+            child: Text('${l.v('ai_note')} : ${r.aiNote}', style: const TextStyle(color: _text, fontSize: 11, height: 1.35)),
+          ),
+        ),
+      if (r.sources.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        Text(l.v('sources'), style: const TextStyle(color: _muted, fontSize: 10.5, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final s in r.sources)
+              ActionChip(
+                avatar: const Icon(Icons.link_rounded, size: 13, color: _green),
+                label: Text(_hostOf(s), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _text)),
+                backgroundColor: _green.withOpacity(0.06),
+                side: BorderSide.none,
+                visualDensity: VisualDensity.compact,
+                onPressed: () => launchUrl(Uri.parse(s), mode: LaunchMode.externalApplication),
+              ),
+          ],
+        ),
+      ],
+    ];
   }
 
   @override
@@ -1175,6 +1305,7 @@ class _ResultCard extends StatelessWidget {
                     const SizedBox(height: 8),
                     Row(children: [const Icon(Icons.verified_user_rounded, color: _green, size: 13), const SizedBox(width: 5), Text(l.v('admin_rule'), style: const TextStyle(color: _green, fontSize: 10.5, fontWeight: FontWeight.w800))]),
                   ],
+                  ..._verifyBlock(l),
                   if (r.alternatives.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Text(l.v('alt_options'), style: const TextStyle(color: _muted, fontSize: 11, fontWeight: FontWeight.w800)),
@@ -1724,13 +1855,14 @@ class _DocsTabState extends State<_DocsTab> with AutomaticKeepAliveClientMixin {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ✈️ ONGLET VOLS — offres live · prix par date · comparateurs · vérif. réservation
+// ✈️ ONGLET VOLS — prix affichés directement (estimation instantanée +
+//    recherche automatique + offres live + prix par date + comparateurs)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _FlightsTab extends ConsumerStatefulWidget {
   final CountryInfo? nationality;
   final CountryInfo? residence;
-  const _FlightsTab({required this.nationality, required this.residence});
+  const _FlightsTab({super.key, required this.nationality, required this.residence});
 
   @override
   ConsumerState<_FlightsTab> createState() => _FlightsTabState();
@@ -1744,35 +1876,52 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
   DateTime _return = FlightSearchService.canReturn;
   bool _round = true;
   bool _loading = false;
-  bool _searched = false;
   String? _error;
-  bool _configured = true;
-  List<FlightOffer> _offers = [];
-  List<FlightOffer> _cheap = [];
+  int _seq = 0;
+  Timer? _debounce;
+  late FlightBundle _bundle;
 
   @override
   bool get wantKeepAlive => true;
 
-  String get _defaultOrigin => FlightSearchService.originFor(widget.residence?.iso2 ?? widget.nationality?.iso2);
+  String? get _resIso => widget.residence?.iso2 ?? widget.nationality?.iso2;
+  String get _defaultOrigin => FlightSearchService.originFor(_resIso);
 
   @override
   void initState() {
     super.initState();
     _originCtrl.text = _defaultOrigin;
+    // Prix visible IMMÉDIATEMENT (estimation locale), puis remplacé par les vrais prix.
+    _bundle = FlightBundle(configured: false, live: const [], cheapest: const [], estimate: FlightSearchService.localEstimate(_resIso, round: _round));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _search(auto: true);
+    });
   }
 
   @override
   void didUpdateWidget(covariant _FlightsTab old) {
     super.didUpdateWidget(old);
-    if (!_originEdited && _originCtrl.text != _defaultOrigin) {
-      _originCtrl.text = _defaultOrigin;
-    }
+    final changed = old.residence?.iso2 != widget.residence?.iso2 || old.nationality?.iso2 != widget.nationality?.iso2;
+    if (!changed) return;
+    if (!_originEdited && _originCtrl.text != _defaultOrigin) _originCtrl.text = _defaultOrigin;
+    _scheduleSearch();
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _originCtrl.dispose();
     super.dispose();
+  }
+
+  /// Appelée par la page après un résultat visa : relance la recherche de prix.
+  Future<void> refresh() => _search(auto: true);
+
+  void _scheduleSearch() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) _search(auto: true);
+    });
   }
 
   bool get _originValid => RegExp(r'^[A-Za-z]{3}$').hasMatch(_originCtrl.text.trim());
@@ -1793,10 +1942,13 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
         initialDateRange: DateTimeRange(start: start, end: end.isAfter(last) ? last : end),
         builder: (ctx, child) => Theme(data: Theme.of(ctx).copyWith(colorScheme: Theme.of(ctx).colorScheme.copyWith(primary: _green)), child: child!),
       );
-      if (picked != null) setState(() {
-        _depart = picked.start;
-        _return = picked.end;
-      });
+      if (picked != null) {
+        setState(() {
+          _depart = picked.start;
+          _return = picked.end;
+        });
+        _search(auto: true);
+      }
     } else {
       final picked = await showDatePicker(
         context: context,
@@ -1805,37 +1957,47 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
         initialDate: _depart.isBefore(today) ? today : _depart,
         builder: (ctx, child) => Theme(data: Theme.of(ctx).copyWith(colorScheme: Theme.of(ctx).colorScheme.copyWith(primary: _green)), child: child!),
       );
-      if (picked != null) setState(() => _depart = picked);
+      if (picked != null) {
+        setState(() => _depart = picked);
+        _search(auto: true);
+      }
     }
   }
 
-  Future<void> _search() async {
+  Future<void> _search({bool auto = false}) async {
+    if (!mounted) return;
     final l = AfcLang.of(context);
+    final seq = ++_seq;
+    final local = FlightSearchService.localEstimate(_resIso, round: _round);
+
     if (!_originValid) {
-      setState(() => _error = l.v('fl_origin_bad'));
+      setState(() {
+        _bundle = FlightBundle(configured: false, live: const [], cheapest: const [], estimate: local);
+        _loading = false;
+        _error = auto ? null : l.v('fl_origin_bad');
+      });
       return;
     }
-    FocusScope.of(context).unfocus();
-    HapticFeedback.mediumImpact();
+
+    if (!auto) {
+      FocusScope.of(context).unfocus();
+      HapticFeedback.mediumImpact();
+    }
     setState(() {
       _loading = true;
       _error = null;
-      _searched = true;
     });
-    final svc = ref.read(flightServiceProvider);
-    final origin = _originCtrl.text.trim().toUpperCase();
-    final ret = _round ? _return : null;
-    final res = await Future.wait([
-      svc.searchLive(origin: origin, destination: _dest, depart: _depart, ret: ret),
-      svc.cheapestByDates(origin: origin, destination: _dest, depart: _depart, ret: ret),
-    ]);
-    if (!mounted) return;
+
+    final b = await ref.read(flightServiceProvider).searchAll(
+          origin: _originCtrl.text.trim(),
+          destination: _dest,
+          depart: _depart,
+          ret: _round ? _return : null,
+          lang: _langCode(l),
+        );
+    if (!mounted || seq != _seq) return;
     setState(() {
-      _offers = res[0].offers;
-      _cheap = res[1].offers;
-      _configured = res[0].configured || res[1].configured;
-      final bothErr = res[0].error != null && res[1].error != null && res[0].offers.isEmpty && res[1].offers.isEmpty;
-      _error = bothErr && !_configured ? null : null;
+      _bundle = FlightBundle(configured: b.configured, live: b.live, cheapest: b.cheapest, estimate: b.estimate ?? local, error: b.error);
       _loading = false;
     });
   }
@@ -1847,7 +2009,9 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
     super.build(context);
     final l = AfcLang.of(context);
     final svc = ref.read(flightServiceProvider);
+    final b = _bundle;
     final links = _originValid ? svc.deepLinks(origin: _originCtrl.text.trim(), destination: _dest, depart: _depart, ret: _round ? _return : null) : <String, String>{};
+    final noLive = b.live.isEmpty && b.cheapest.isEmpty;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
@@ -1867,7 +2031,10 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
                 textCapitalization: TextCapitalization.characters,
                 maxLength: 3,
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[A-Za-z]'))],
-                onChanged: (_) => setState(() => _originEdited = true),
+                onChanged: (_) {
+                  setState(() => _originEdited = true);
+                  if (_originValid) _scheduleSearch();
+                },
                 decoration: _fieldDeco().copyWith(hintText: l.v('fl_origin_hint'), counterText: '', prefixIcon: const Icon(Icons.flight_land_rounded, color: _green)),
               ),
               const SizedBox(height: 12),
@@ -1885,7 +2052,10 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
                       backgroundColor: _green.withOpacity(0.06),
                       side: BorderSide.none,
                       showCheckmark: false,
-                      onSelected: (_) => setState(() => _dest = e.key),
+                      onSelected: (_) {
+                        setState(() => _dest = e.key);
+                        _search(auto: true);
+                      },
                     ),
                 ],
               ),
@@ -1895,7 +2065,10 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
                 title: Text(l.v('fl_round'), style: const TextStyle(color: _text, fontSize: 13, fontWeight: FontWeight.w700)),
                 value: _round,
                 activeColor: _green,
-                onChanged: (v) => setState(() => _round = v),
+                onChanged: (v) {
+                  setState(() => _round = v);
+                  _search(auto: true);
+                },
               ),
               Text(l.v('fl_dates'), style: const TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
@@ -1923,7 +2096,7 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
               SizedBox(
                 height: 50,
                 child: FilledButton.icon(
-                  onPressed: _loading ? null : _search,
+                  onPressed: _loading ? null : () => _search(),
                   icon: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.search_rounded),
                   label: Text(_loading ? l.v('fl_searching') : l.v('fl_search')),
                   style: FilledButton.styleFrom(backgroundColor: _green, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
@@ -1932,6 +2105,33 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
             ],
           ),
         ),
+        if (b.estimate != null) ...[
+          const SizedBox(height: 12),
+          _estimateCard(l, b.estimate!),
+        ],
+        if (b.live.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Text(l.v('fl_live'), style: const TextStyle(color: _text, fontSize: 13, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          for (final o in b.live) _offerTile(l, o),
+        ],
+        if (b.cheapest.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(l.v('fl_cheapest'), style: const TextStyle(color: _text, fontSize: 13, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          for (final o in b.cheapest) _offerTile(l, o),
+        ],
+        if (!_loading && noLive) ...[
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.info_outline_rounded, color: _orange, size: 14),
+              const SizedBox(width: 6),
+              Expanded(child: Text(b.configured ? l.v('fl_no_result') : l.v('fl_not_configured'), style: const TextStyle(color: _muted, fontSize: 11, height: 1.35))),
+            ],
+          ),
+        ],
         if (links.isNotEmpty) ...[
           const SizedBox(height: 12),
           AfcGlass(
@@ -1957,32 +2157,6 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
               ],
             ),
           ),
-        ],
-        if (_searched && !_loading) ...[
-          const SizedBox(height: 12),
-          if (!_configured)
-            AfcGlass(
-              blur: 0,
-              radius: 14,
-              padding: const EdgeInsets.all(12),
-              tint: _yellow.withOpacity(0.16),
-              border: _yellow,
-              child: Row(children: [const Icon(Icons.info_outline_rounded, color: _orange, size: 16), const SizedBox(width: 8), Expanded(child: Text(l.v('fl_not_configured'), style: const TextStyle(color: _text, fontSize: 11.5, height: 1.35)))]),
-            )
-          else if (_offers.isEmpty && _cheap.isEmpty)
-            Padding(padding: const EdgeInsets.all(20), child: Text(l.v('fl_no_result'), textAlign: TextAlign.center, style: const TextStyle(color: _faint, fontSize: 12.5))),
-          if (_offers.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(l.v('fl_live'), style: const TextStyle(color: _text, fontSize: 13, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 8),
-            for (final o in _offers) _offerTile(l, o),
-          ],
-          if (_cheap.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(l.v('fl_cheapest'), style: const TextStyle(color: _text, fontSize: 13, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 8),
-            for (final o in _cheap) _offerTile(l, o),
-          ],
         ],
         const SizedBox(height: 14),
         AfcGlass(
@@ -2014,6 +2188,51 @@ class _FlightsTabState extends ConsumerState<_FlightsTab> with AutomaticKeepAliv
         const SizedBox(height: 10),
         Text(l.v('fl_prices_note'), textAlign: TextAlign.center, style: const TextStyle(color: _faint, fontSize: 10.5, height: 1.4)),
       ],
+    );
+  }
+
+  Widget _estimateCard(AfcLang l, FlightEstimate e) {
+    String n(double v) => v.toStringAsFixed(0);
+    return AfcGlass(
+      gradient: LinearGradient(colors: [_cyan.withOpacity(0.14), _green.withOpacity(0.10)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.sell_rounded, color: _green, size: 18),
+            const SizedBox(width: 8),
+            Expanded(child: Text(l.v('fl_estimate'), style: const TextStyle(color: _green, fontSize: 12, fontWeight: FontWeight.w900))),
+            if (_loading) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: _green)),
+          ]),
+          const SizedBox(height: 6),
+          Text('≈ ${n(e.min)}–${n(e.max)} ${e.currency}', style: const TextStyle(color: _text, fontSize: 22, fontWeight: FontWeight.w900)),
+          Text(_round ? l.v('fl_est_round') : l.v('fl_est_oneway'), style: const TextStyle(color: _muted, fontSize: 11)),
+          const SizedBox(height: 6),
+          Text(e.fromAi ? l.v('fl_est_ai') : l.v('fl_est_local'), style: TextStyle(color: e.fromAi ? _green : _orange, fontSize: 10.5, fontWeight: FontWeight.w800)),
+          if (e.note.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(e.note, style: const TextStyle(color: _text, fontSize: 11, height: 1.35)),
+          ],
+          if (e.sources.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final s in e.sources)
+                  ActionChip(
+                    avatar: const Icon(Icons.link_rounded, size: 13, color: _green),
+                    label: Text(_hostOf(s), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _text)),
+                    backgroundColor: _green.withOpacity(0.06),
+                    side: BorderSide.none,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => launchUrl(Uri.parse(s), mode: LaunchMode.externalApplication),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 
