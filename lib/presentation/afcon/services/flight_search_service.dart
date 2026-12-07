@@ -1,15 +1,20 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/services/flight_search_service.dart
 // ✈️ RECHERCHE DE VOLS — CAN 2027
-// ─ Offres live (Amadeus) + prix les plus bas par date (Travelpayouts/Aviasales)
-// ─ Via Edge Function Supabase "flights" (clés API côté serveur uniquement)
-// ─ Fallback sans clé : liens Google Flights / Skyscanner / Kayak
+// ─ Un seul appel "auto" à l'Edge Function "flights" :
+//   Amadeus (offres live) + Travelpayouts (prix par date)
+//   + estimation Tavily→Mistral si aucune offre
+// ─ Estimation locale instantanée (affichée avant même la réponse serveur)
+// ─ Liens comparateurs sans clé (Google Flights, Skyscanner, Kayak)
 // ═══════════════════════════════════════════════════════════════════════════
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/visa_rules.dart';
 
 class FlightOffer {
   const FlightOffer({
@@ -58,10 +63,46 @@ class FlightOffer {
   }
 }
 
-class FlightSearchResult {
-  const FlightSearchResult({required this.configured, required this.offers, this.error});
+/// Fourchette de prix estimée (IA sur sources web, ou estimation locale).
+class FlightEstimate {
+  const FlightEstimate({
+    required this.min,
+    required this.max,
+    this.currency = 'USD',
+    this.note = '',
+    this.sources = const [],
+    required this.fromAi,
+  });
+
+  final double min;
+  final double max;
+  final String currency;
+  final String note;
+  final List<String> sources;
+  final bool fromAi;
+
+  static FlightEstimate? fromJson(dynamic j) {
+    if (j is! Map) return null;
+    final a = j['min'];
+    final b = j['max'];
+    if (a is! num || b is! num) return null;
+    return FlightEstimate(
+      min: a.toDouble(),
+      max: b.toDouble(),
+      currency: '${j['currency'] ?? 'USD'}',
+      note: '${j['note'] ?? ''}',
+      sources: j['sources'] is List ? (j['sources'] as List).map((e) => '$e').toList() : const [],
+      fromAi: true,
+    );
+  }
+}
+
+class FlightBundle {
+  const FlightBundle({required this.configured, required this.live, required this.cheapest, this.estimate, this.error});
   final bool configured;
-  final List<FlightOffer> offers;
+  final List<FlightOffer> live;
+  final List<FlightOffer> cheapest;
+  final FlightEstimate? estimate;
   final String? error;
 }
 
@@ -108,6 +149,46 @@ class FlightSearchService {
     ('Air France', 'https://www.airfrance.com'),
   ];
 
+  // ─── Estimation locale (très approximative, instantanée) ───────────────
+  static const Set<String> _centralEastAfrica = {'CD', 'CG', 'CM', 'GA', 'RW', 'BI', 'ET', 'ZM', 'AO', 'KE', 'TZ', 'UG', 'SS', 'MW', 'MZ', 'ZW', 'TD', 'CF'};
+  static const Set<String> _europe = {
+    'FR', 'BE', 'CH', 'DE', 'GB', 'ES', 'PT', 'IT', 'NL', 'LU', 'AT', 'SE', 'NO', 'DK', 'FI', 'IE', 'PL', 'CZ', 'GR', 'RO', 'HU', 'BG', 'HR',
+  };
+  static const Set<String> _northAmerica = {'US', 'CA', 'MX'};
+  static const Set<String> _middleEast = {'AE', 'SA', 'QA', 'KW', 'BH', 'OM', 'TR', 'IL', 'JO', 'LB'};
+
+  /// Fourchette aller-retour économique (USD) selon la région de départ.
+  /// Indicatif : les prix montent à l'approche du tournoi.
+  static FlightEstimate localEstimate(String? iso2, {bool round = true}) {
+    final c = (iso2 ?? '').toUpperCase();
+    double a;
+    double b;
+    if (_centralEastAfrica.contains(c)) {
+      a = 300;
+      b = 850;
+    } else if (VisaRulesEngine.isAfrican(c)) {
+      a = 450;
+      b = 1100;
+    } else if (_europe.contains(c)) {
+      a = 600;
+      b = 1300;
+    } else if (_northAmerica.contains(c)) {
+      a = 950;
+      b = 1900;
+    } else if (_middleEast.contains(c)) {
+      a = 500;
+      b = 1200;
+    } else {
+      a = 750;
+      b = 1800;
+    }
+    if (!round) {
+      a = (a * 0.55 / 10).round() * 10.0;
+      b = (b * 0.6 / 10).round() * 10.0;
+    }
+    return FlightEstimate(min: a, max: b, fromAi: false);
+  }
+
   // ─── Helpers dates ─────────────────────────────────────────────────────
   static String ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   static String _yymmdd(DateTime d) => '${(d.year % 100).toString().padLeft(2, '0')}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
@@ -124,44 +205,42 @@ class FlightSearchService {
     };
   }
 
-  // ─── Edge Function ─────────────────────────────────────────────────────
-  Future<FlightSearchResult> _call(Map<String, dynamic> body) async {
+  // ─── Recherche automatique (Edge Function "flights", action "auto") ────
+  Future<FlightBundle> searchAll({
+    required String origin,
+    required String destination,
+    required DateTime depart,
+    DateTime? ret,
+    String currency = 'USD',
+    String lang = 'fr',
+  }) async {
     try {
-      final res = await supabase.functions.invoke('flights', body: body);
+      final res = await supabase.functions.invoke('flights', body: {
+        'action': 'auto',
+        'origin': origin.toUpperCase(),
+        'destination': destination.toUpperCase(),
+        'depart': ymd(depart),
+        if (ret != null) 'return': ymd(ret),
+        'currency': currency,
+        'lang': lang,
+      }).timeout(const Duration(seconds: 40));
+
       dynamic d = res.data;
       if (d is String) d = jsonDecode(d);
-      if (d is! Map) return const FlightSearchResult(configured: false, offers: []);
-      final offers = d['offers'] is List
-          ? (d['offers'] as List).map((e) => FlightOffer.fromJson(Map<String, dynamic>.from(e as Map))).toList()
-          : <FlightOffer>[];
-      return FlightSearchResult(configured: d['configured'] != false, offers: offers, error: d['error'] == null ? null : '${d['error']}');
+      if (d is! Map) return const FlightBundle(configured: false, live: [], cheapest: []);
+
+      List<FlightOffer> offers(dynamic v) => v is List ? v.map((e) => FlightOffer.fromJson(Map<String, dynamic>.from(e as Map))).toList() : <FlightOffer>[];
+
+      return FlightBundle(
+        configured: d['configured'] != false,
+        live: offers(d['offers']),
+        cheapest: offers(d['cheapest']),
+        estimate: FlightEstimate.fromJson(d['estimate']),
+        error: d['error'] == null ? null : '${d['error']}',
+      );
     } catch (e) {
       dev.log('flights error: $e', name: 'afcon.flights');
-      return FlightSearchResult(configured: false, offers: const [], error: e.toString());
+      return FlightBundle(configured: false, live: const [], cheapest: const [], error: e.toString());
     }
-  }
-
-  /// Offres live (Amadeus) pour des dates précises.
-  Future<FlightSearchResult> searchLive({required String origin, required String destination, required DateTime depart, DateTime? ret, String currency = 'USD'}) {
-    return _call({
-      'action': 'search',
-      'origin': origin.toUpperCase(),
-      'destination': destination.toUpperCase(),
-      'depart': ymd(depart),
-      if (ret != null) 'return': ymd(ret),
-      'currency': currency,
-    });
-  }
-
-  /// Prix les plus bas autour de la période (Travelpayouts / Aviasales, données en cache).
-  Future<FlightSearchResult> cheapestByDates({required String origin, required String destination, required DateTime depart, DateTime? ret, String currency = 'USD'}) {
-    return _call({
-      'action': 'cheapest',
-      'origin': origin.toUpperCase(),
-      'destination': destination.toUpperCase(),
-      'depart': ymd(depart),
-      if (ret != null) 'return': ymd(ret),
-      'currency': currency,
-    });
   }
 }
