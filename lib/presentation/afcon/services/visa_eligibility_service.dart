@@ -1,13 +1,14 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // 📁 lib/presentation/afcon/services/visa_eligibility_service.dart
-// 🛂 SERVICE VISA — moteur de règles local + overrides admin + historique
-// ─ Éligibilité calculée par VisaRulesEngine (visa_rules.dart)
-// ─ Overrides admin (table visa_overrides) appliqués par-dessus
-// ─ Visa commun CAN 2027 (table visa_config)
-// ─ Historique / assistance / IA via l'Edge Function "visa" (inchangée)
+// 🛂 SERVICE VISA
+// ─ check()  : moteur local + overrides admin (instantané, hors-ligne)
+// ─ verify() : Edge Function "visa" → Tavily (sources web) puis Mistral
+//             (analyse JSON validée) → fusion dans le rapport local
+// ─ checkLegacy() : compatibilité avec visa_eligibility_sheet.dart
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as dev;
 
 import 'package:hive_flutter/hive_flutter.dart';
@@ -18,8 +19,7 @@ import '../models/visa_models.dart';
 import 'supabase_edge_service.dart';
 
 class VisaEligibilityService {
-  VisaEligibilityService({required this.supabase})
-      : _edgeService = SupabaseEdgeService(supabase: supabase);
+  VisaEligibilityService({required this.supabase}) : _edgeService = SupabaseEdgeService(supabase: supabase);
 
   final SupabaseClient supabase;
   final SupabaseEdgeService _edgeService;
@@ -27,7 +27,7 @@ class VisaEligibilityService {
   static const String _hiveBoxName = 'afcon_visa';
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 🧠 VÉRIFICATION D'ÉLIGIBILITÉ
+  // 🧠 ÉTAPE 1 — RÉSULTAT LOCAL IMMÉDIAT
   // ═══════════════════════════════════════════════════════════════════════
 
   Future<VisaReport> check({
@@ -37,12 +37,8 @@ class VisaEligibilityService {
     required int stayDays,
     required bool hasPassport,
   }) async {
-    if (!hasPassport) {
-      throw Exception('Passeport valide requis.');
-    }
-    if (stayDays < 1 || stayDays > 365) {
-      throw Exception('Durée invalide (1–365 jours).');
-    }
+    if (!hasPassport) throw Exception('Passeport valide requis.');
+    if (stayDays < 1 || stayDays > 365) throw Exception('Durée invalide (1–365 jours).');
 
     final nat = nationality.toUpperCase();
     final res = residence.toUpperCase();
@@ -50,52 +46,109 @@ class VisaEligibilityService {
     final overrides = await _overridesFor(nat);
     final results = <VisaRuling>[];
     for (final dest in DestinationCountry.values) {
-      var r = VisaRulesEngine.evaluate(
-        dest: dest,
-        nationality: nat,
-        residence: res,
-        purpose: purpose,
-        stayDays: stayDays,
-      );
+      var r = VisaRulesEngine.evaluate(dest: dest, nationality: nat, residence: res, purpose: purpose, stayDays: stayDays);
       final o = overrides['${dest.iso2}:$nat'];
       if (o != null) r = VisaRulesEngine.applyOverride(r, o, stayDays);
       results.add(r);
     }
 
+    final common = await loadCommonVisa();
+    return _assemble(nat: nat, res: res, purpose: purpose, stayDays: stayDays, results: results, common: common);
+  }
+
+  VisaReport _assemble({
+    required String nat,
+    required String res,
+    required String purpose,
+    required int stayDays,
+    required List<VisaRuling> results,
+    required CanCommonVisa common,
+    DateTime? checkedAt,
+    bool aiChecked = false,
+  }) {
     var totalMin = 0.0;
     var totalMax = 0.0;
+    DateTime? latest;
     for (final r in results) {
       totalMin += r.costMin;
       totalMax += r.costMax;
+      if (r.verifiedAt != null && (latest == null || r.verifiedAt!.isAfter(latest))) latest = r.verifiedAt;
     }
-
-    final common = await loadCommonVisa();
-
-    final report = VisaReport(
+    return VisaReport(
       nationality: nat,
       residence: res,
       purpose: purpose,
       stayDays: stayDays,
-      checkedAt: DateTime.now(),
+      checkedAt: checkedAt ?? DateTime.now(),
       results: results,
       eatvHint: VisaRulesEngine.eatvHint(results),
       totalMin: totalMin,
       totalMax: totalMax,
       common: common,
+      aiChecked: aiChecked,
+      verifiedAt: latest,
     );
-
-    // Historique serveur (best effort, n'impacte jamais le résultat)
-    unawaited(_logHistory(nat, res, purpose, stayDays, hasPassport));
-    return report;
   }
 
-  Future<Map<String, Map<String, dynamic>>> _overridesFor(
-      String nationality) async {
+  // ═══════════════════════════════════════════════════════════════════════
+  // 🌐 ÉTAPE 2 — VÉRIFICATION (Tavily → Mistral) PAR L'EDGE FUNCTION
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /// Renvoie le rapport enrichi ; en cas d'échec réseau/serveur, renvoie le rapport local inchangé.
+  Future<VisaReport> verify(VisaReport base, {String lang = 'fr'}) async {
     try {
-      final rows = await supabase
-          .from('visa_overrides')
-          .select('*')
-          .eq('nationality_iso2', nationality);
+      final res = await supabase.functions.invoke('visa', body: {
+        'action': 'check',
+        'nationality': base.nationality,
+        'residence': base.residence,
+        'purpose': base.purpose,
+        'stay_days': base.stayDays,
+        'has_passport': true,
+        'lang': lang,
+      }).timeout(const Duration(seconds: 45));
+
+      dynamic d = res.data;
+      if (d is String) d = jsonDecode(d);
+      if (d is! Map || d['results'] is! List) return base;
+
+      final remote = <String, Map<String, dynamic>>{};
+      for (final e in (d['results'] as List)) {
+        final m = Map<String, dynamic>.from(e as Map);
+        remote['${m['destination']}'] = m;
+      }
+
+      var any = false;
+      final results = <VisaRuling>[];
+      for (final r in base.results) {
+        final v = remote[r.destination.iso2];
+        if (v == null) {
+          results.add(r);
+          continue;
+        }
+        final out = VisaRulesEngine.applyVerified(r, v, nationality: base.nationality, residence: base.residence, purpose: base.purpose, stayDays: base.stayDays);
+        if (out.verified) any = true;
+        results.add(out);
+      }
+
+      return _assemble(
+        nat: base.nationality,
+        res: base.residence,
+        purpose: base.purpose,
+        stayDays: base.stayDays,
+        results: results,
+        common: base.common,
+        checkedAt: base.checkedAt,
+        aiChecked: any,
+      );
+    } catch (e) {
+      dev.log('verify failed (local result kept): $e', name: 'afcon.visa');
+      return base;
+    }
+  }
+
+  Future<Map<String, Map<String, dynamic>>> _overridesFor(String nationality) async {
+    try {
+      final rows = await supabase.from('visa_overrides').select('*').eq('nationality_iso2', nationality);
       final map = <String, Map<String, dynamic>>{};
       for (final r in (rows as List)) {
         final m = Map<String, dynamic>.from(r as Map);
@@ -108,32 +161,12 @@ class VisaEligibilityService {
     }
   }
 
-  Future<void> _logHistory(String nat, String res, String purpose,
-      int stayDays, bool hasPassport) async {
-    try {
-      await _edgeService.checkVisa(
-        nationality: nat,
-        residence: res,
-        purpose: purpose,
-        stayDays: stayDays,
-        hasPassport: hasPassport,
-      );
-    } catch (e) {
-      dev.log('history log failed: $e', name: 'afcon.visa');
-    }
-  }
-
   /// Visa commun CAN 2027 : inactif par défaut, activable par l'admin (table visa_config).
   Future<CanCommonVisa> loadCommonVisa() async {
     try {
-      final row = await supabase
-          .from('visa_config')
-          .select('value')
-          .eq('key', 'can_common_visa')
-          .maybeSingle();
+      final row = await supabase.from('visa_config').select('value').eq('key', 'can_common_visa').maybeSingle();
       if (row != null && row['value'] is Map) {
-        return CanCommonVisa.fromJson(
-            Map<String, dynamic>.from(row['value'] as Map));
+        return CanCommonVisa.fromJson(Map<String, dynamic>.from(row['value'] as Map));
       }
     } catch (e) {
       dev.log('common visa read: $e', name: 'afcon.visa');
@@ -142,8 +175,7 @@ class VisaEligibilityService {
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 🔁 COMPATIBILITÉ : ancien format (VisaEligibilityResponse)
-  //    → utilisé par visa_eligibility_sheet.dart
+  // 🔁 COMPATIBILITÉ : ancien format pour visa_eligibility_sheet.dart
   // ═══════════════════════════════════════════════════════════════════════
 
   Future<VisaEligibilityResponse> checkLegacy({
@@ -153,17 +185,11 @@ class VisaEligibilityService {
     required int stayDays,
     required bool hasPassport,
   }) async {
-    final report = await check(
-      nationality: nationality,
-      residence: residence,
-      purpose: purpose,
-      stayDays: stayDays,
-      hasPassport: hasPassport,
-    );
+    var report = await check(nationality: nationality, residence: residence, purpose: purpose, stayDays: stayDays, hasPassport: hasPassport);
+    report = await verify(report, lang: 'fr');
 
     const fr = <String, String>{
-      'dc_passport':
-          'Passeport valide 6 mois après le retour (2 pages vierges)',
+      'dc_passport': 'Passeport valide 6 mois après le retour (2 pages vierges)',
       'dc_return': 'Billet retour ou de continuation',
       'dc_lodging': "Réservation d'hébergement",
       'dc_match': 'Billet de match CAN 2027',
@@ -173,8 +199,7 @@ class VisaEligibilityService {
       'dc_form': 'Formulaire de demande de visa complété',
       'dc_fee_receipt': 'Reçu de paiement des frais',
       'st_free_1': 'Présentez votre passeport valide à la frontière.',
-      'st_free_2':
-          'Gardez billet retour, hébergement et billet de match à portée.',
+      'st_free_2': 'Gardez billet retour, hébergement et billet de match à portée.',
       'st_arr_1': 'Préparez les frais en USD ou par carte.',
       'st_arr_2': "Remplissez le formulaire d'arrivée à l'aéroport.",
       'st_arr_3': 'Présentez passeport, billet retour et hébergement.',
@@ -182,32 +207,23 @@ class VisaEligibilityService {
       'st_on_2': 'Téléversez passeport, photo et itinéraire.',
       'st_on_3': 'Payez les frais officiels en ligne.',
       'st_on_4': "Imprimez l'autorisation et gardez-la avec vous.",
-      'st_emb_1':
-          "Contactez l'ambassade ou le consulat dans votre pays de résidence.",
+      'st_emb_1': "Contactez l'ambassade ou le consulat dans votre pays de résidence.",
       'st_emb_2': 'Prenez rendez-vous et déposez le dossier complet.',
       'st_emb_3': 'Payez les frais consulaires et attendez le traitement.',
-      'st_emb_4':
-          'Récupérez le visa et vérifiez les dates avant de réserver vos vols.',
-      'w_indicative':
-          'Informations indicatives : confirmez sur le site officiel avant de voyager.',
-      'w_yellow_all':
-          "Ouganda : certificat de fièvre jaune exigé à l'entrée.",
-      'w_yellow_cond':
-          'Fièvre jaune : exigée si vous venez ou transitez par un pays à risque.',
+      'st_emb_4': 'Récupérez le visa et vérifiez les dates avant de réserver vos vols.',
+      'w_indicative': 'Informations indicatives : confirmez sur le site officiel avant de voyager.',
+      'w_yellow_all': "Ouganda : certificat de fièvre jaune exigé à l'entrée.",
+      'w_yellow_cond': 'Fièvre jaune : exigée si vous venez ou transitez par un pays à risque.',
       'w_eta_before': "Kenya : l'eTA doit être obtenue AVANT le départ.",
-      'w_ug_no_voa':
-          "Ouganda : visa à l'arrivée non garanti, obtenez l'e-visa avant de partir.",
-      'w_restricted':
-          'Nationalité soumise à vérification renforcée : demande via ambassade.',
-      'w_africa_kenya':
-          "Kenya : exemption d'eTA des Africains annoncée en 2025, à confirmer.",
-      'w_cd_confirm':
-          "RDC : les exemptions régionales (EAC) évoluent, confirmez auprès de l'immigration.",
+      'w_ug_no_voa': "Ouganda : visa à l'arrivée non garanti, obtenez l'e-visa avant de partir.",
+      'w_restricted': 'Nationalité soumise à vérification renforcée : demande via ambassade.',
+      'w_africa_kenya': "Kenya : exemption d'eTA des Africains annoncée en 2025, à confirmer.",
+      'w_cd_confirm': "RDC : les exemptions régionales (EAC) évoluent, confirmez auprès de l'immigration.",
+      'w_eac_free': "Citoyens de l'EAC : entrée sans visa avec un passeport valide.",
       'w_stay': 'Durée de séjour demandée supérieure au maximum autorisé.',
       'w_official_only': 'Ne payez que sur les sites gouvernementaux officiels.',
     };
-    List<String> tr(List<String> keys) =>
-        [for (final k in keys) fr[k] ?? k];
+    List<String> tr(List<String> keys) => [for (final k in keys) fr[k] ?? k];
 
     VisaType typeOf(VisaMode m) {
       switch (m) {
@@ -224,9 +240,7 @@ class VisaEligibilityService {
     String costOf(VisaRuling r) {
       if (r.costText != null && r.costText!.isNotEmpty) return r.costText!;
       if (r.costMax == 0) return 'Gratuit';
-      if (r.costMin == r.costMax) {
-        return '≈ ${r.costMax.toStringAsFixed(0)} USD';
-      }
+      if (r.costMin == r.costMax) return '≈ ${r.costMax.toStringAsFixed(0)} USD';
       return '≈ ${r.costMin.toStringAsFixed(0)}–${r.costMax.toStringAsFixed(0)} USD';
     }
 
@@ -254,15 +268,11 @@ class VisaEligibilityService {
           warnings: [...tr(r.warnKeys), ...r.rawWarnings],
           confidence: r.confidence,
           isEastAfricaVisa: report.eatvHint,
-          groupVisaInfo: report.eatvHint
-              ? '💡 East Africa Tourist Visa (EATV) : ~100 USD → KE + UG + RW (Tanzanie non incluse)'
-              : null,
+          groupVisaInfo: report.eatvHint ? '💡 East Africa Tourist Visa (EATV) : ~100 USD → KE + UG + RW (Tanzanie non incluse)' : null,
         ),
     ];
 
-    final fees = report.totalMax == 0
-        ? 'aucun frais'
-        : '≈ ${report.totalMax.toStringAsFixed(0)} USD';
+    final fees = report.totalMax == 0 ? 'aucun frais' : '≈ ${report.totalMax.toStringAsFixed(0)} USD';
     return VisaEligibilityResponse(
       summary: report.eatvHint
           ? 'Autorisations en ligne requises. Le East Africa Tourist Visa (KE + UG + RW) peut être étudié.'
@@ -279,12 +289,8 @@ class VisaEligibilityService {
 
   Future<List<Map<String, dynamic>>> listOverrides() async {
     try {
-      final res = await supabase
-          .from('visa_overrides')
-          .select('*')
-          .order('updated_at', ascending: false);
-      return List<Map<String, dynamic>>.from(
-          (res as List).map((e) => Map<String, dynamic>.from(e as Map)));
+      final res = await supabase.from('visa_overrides').select('*').order('updated_at', ascending: false);
+      return List<Map<String, dynamic>>.from((res as List).map((e) => Map<String, dynamic>.from(e as Map)));
     } catch (e) {
       dev.log('list overrides: $e', name: 'afcon.visa');
       return [];
@@ -320,13 +326,8 @@ class VisaEligibilityService {
     }, onConflict: 'destination_iso2,nationality_iso2');
   }
 
-  Future<void> deleteOverride(
-      DestinationCountry destination, String nationality) async {
-    await supabase
-        .from('visa_overrides')
-        .delete()
-        .eq('destination_iso2', destination.iso2)
-        .eq('nationality_iso2', nationality);
+  Future<void> deleteOverride(DestinationCountry destination, String nationality) async {
+    await supabase.from('visa_overrides').delete().eq('destination_iso2', destination.iso2).eq('nationality_iso2', nationality);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -340,20 +341,11 @@ class VisaEligibilityService {
     required String phone,
   }) async {
     if (message.trim().length < 10) throw Exception('Message trop court.');
-    if (!RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(email)) {
-      throw Exception('Email invalide.');
-    }
-    if (phone.replaceAll(RegExp(r'[^0-9]'), '').length < 8) {
-      throw Exception('Numéro invalide.');
-    }
+    if (!RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(email)) throw Exception('Email invalide.');
+    if (phone.replaceAll(RegExp(r'[^0-9]'), '').length < 8) throw Exception('Numéro invalide.');
 
     try {
-      final data = await _edgeService.submitAssistance(
-        nationality: nationality,
-        email: email,
-        phone: phone,
-        message: message,
-      );
+      final data = await _edgeService.submitAssistance(nationality: nationality, email: email, phone: phone, message: message);
 
       try {
         await _edgeService.getAiAnswer(
@@ -371,13 +363,9 @@ class VisaEligibilityService {
     }
   }
 
-  Future<List<Map<String, dynamic>>> getAssistanceRequests(
-      {String? status}) async {
+  Future<List<Map<String, dynamic>>> getAssistanceRequests({String? status}) async {
     try {
-      final res = await supabase
-          .from('assistance_requests')
-          .select('*')
-          .order('created_at', ascending: false);
+      final res = await supabase.from('assistance_requests').select('*').order('created_at', ascending: false);
       return List<Map<String, dynamic>>.from(res);
     } catch (e) {
       dev.log('get requests error: $e', name: 'afcon.visa');
@@ -386,17 +374,11 @@ class VisaEligibilityService {
   }
 
   Future<void> answerAssistance(String id, String response) async {
-    await supabase.from('assistance_requests').update({
-      'status': 'answered',
-      'response': response,
-      'answered_at': DateTime.now().toIso8601String(),
-    }).eq('id', id);
+    await supabase.from('assistance_requests').update({'status': 'answered', 'response': response, 'answered_at': DateTime.now().toIso8601String()}).eq('id', id);
   }
 
   Future<void> closeAssistance(String id) async {
-    await supabase
-        .from('assistance_requests')
-        .update({'status': 'closed'}).eq('id', id);
+    await supabase.from('assistance_requests').update({'status': 'closed'}).eq('id', id);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
