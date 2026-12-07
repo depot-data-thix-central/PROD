@@ -1,9 +1,12 @@
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+
 import '../models/visa_models.dart';
 import '../services/visa_eligibility_service.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+
 const _kGreen = Color(0xFF006B3F);
 const _kYellow = Color(0xFFFFD500);
 const _kRed = Color(0xFFE5322D);
@@ -53,7 +56,8 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
       _result = null;
     });
     try {
-      final res = await _svc.check(
+      // ✅ Utilise l'adaptateur "legacy" (retourne VisaEligibilityResponse)
+      final res = await _svc.checkLegacy(
         nationality: _nationality,
         residence: _residence,
         purpose: _purpose,
@@ -104,7 +108,8 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
   Widget _handle() => Center(
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 10),
-          width: 38, height: 4,
+          width: 38,
+          height: 4,
           decoration: BoxDecoration(
             color: _kGreen.withOpacity(0.25),
             borderRadius: BorderRadius.circular(2),
@@ -117,7 +122,8 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
         child: Row(
           children: [
             Container(
-              width: 38, height: 38,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 color: _kGreen.withOpacity(0.12),
                 borderRadius: BorderRadius.circular(11),
@@ -130,11 +136,18 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Vérification d\'éligibilité visa',
-                      style: TextStyle(color: _kText, fontSize: 14,
-                          fontWeight: FontWeight.w900)),
-                  Text('IA + sources officielles en temps réel',
-                      style: TextStyle(color: _kFaint, fontSize: 10.5)),
+                  Text(
+                    'Vérification d\'éligibilité visa',
+                    style: TextStyle(
+                      color: _kText,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(
+                    'IA + sources officielles en temps réel',
+                    style: TextStyle(color: _kFaint, fontSize: 10.5),
+                  ),
                 ],
               ),
             ),
@@ -152,25 +165,45 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
           _dropdown('Pays de résidence', _residence, _countries,
               (v) => setState(() => _residence = v!)),
           const SizedBox(height: 10),
-          _dropdown('Motif du voyage',
-              _purpose, const ['Tourism', 'Business', 'Family', 'Transit', 'Match attendance'],
+          _dropdown(
+              'Motif du voyage',
+              _purpose,
+              const [
+                'Tourism',
+                'Business',
+                'Family',
+                'Transit',
+                'Match attendance'
+              ],
               (v) => setState(() => _purpose = v!)),
           const SizedBox(height: 10),
-          Text('Durée du séjour : $_stayDays jours',
-              style: const TextStyle(color: _kText,
-                  fontWeight: FontWeight.w800, fontSize: 12)),
+          Text(
+            'Durée du séjour : $_stayDays jours',
+            style: const TextStyle(
+              color: _kText,
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+            ),
+          ),
           Slider(
             value: _stayDays.toDouble(),
-            min: 1, max: 90, divisions: 89,
+            min: 1,
+            max: 90,
+            divisions: 89,
             activeColor: _kGreen,
             label: '$_stayDays jours',
             onChanged: (v) => setState(() => _stayDays = v.round()),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Passeport valide 6+ mois',
-                style: TextStyle(color: _kText, fontSize: 12.5,
-                    fontWeight: FontWeight.w700)),
+            title: const Text(
+              'Passeport valide 6+ mois',
+              style: TextStyle(
+                color: _kText,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             value: _hasPassport,
             activeColor: _kGreen,
             onChanged: (v) => setState(() => _hasPassport = v),
@@ -181,16 +214,27 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
               backgroundColor: _kGreen,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
+                borderRadius: BorderRadius.circular(14),
+              ),
             ),
             onPressed: _loading ? null : _submit,
             icon: _loading
-                ? const SizedBox(width: 18, height: 18,
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
                 : const Icon(Icons.search_rounded, size: 18),
-            label: Text(_loading ? 'Analyse en cours…' : 'Vérifier mon éligibilité',
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            label: Text(
+              _loading ? 'Analyse en cours…' : 'Vérifier mon éligibilité',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+              ),
+            ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
@@ -201,8 +245,10 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: _kRed.withOpacity(0.3)),
               ),
-              child: Text(_error!,
-                  style: const TextStyle(color: _kRed, fontSize: 11.5)),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: _kRed, fontSize: 11.5),
+              ),
             ),
           ],
           const SizedBox(height: 12),
@@ -214,14 +260,23 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
         ],
       );
 
-  Widget _dropdown(String label, String value, List<String> items,
-          ValueChanged<String?> onChanged) {
+  Widget _dropdown(
+    String label,
+    String value,
+    List<String> items,
+    ValueChanged<String?> onChanged,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: const TextStyle(color: _kMuted, fontSize: 10.5,
-                fontWeight: FontWeight.w800)),
+        Text(
+          label,
+          style: const TextStyle(
+            color: _kMuted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
         const SizedBox(height: 4),
         DropdownButtonFormField<String>(
           value: value,
@@ -229,14 +284,16 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
           decoration: InputDecoration(
             filled: true,
             fillColor: Colors.white,
-            contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12, vertical: 10),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: _kLine)),
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: _kLine),
+            ),
             enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: _kLine)),
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: _kLine),
+            ),
           ),
           style: const TextStyle(color: _kText, fontSize: 12.5),
           items: items
@@ -259,15 +316,23 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: _kYellow.withOpacity(0.6)),
             ),
-            child: Row(children: [
-              const Icon(Icons.auto_awesome_rounded, color: _kGreen, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(r.summary,
-                    style: const TextStyle(color: _kText, fontSize: 11.5,
-                        fontWeight: FontWeight.w700)),
-              ),
-            ]),
+            child: Row(
+              children: [
+                const Icon(Icons.auto_awesome_rounded,
+                    color: _kGreen, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    r.summary,
+                    style: const TextStyle(
+                      color: _kText,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           for (final v in r.results) ...[
@@ -275,17 +340,26 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
             const SizedBox(height: 12),
           ],
           OutlinedButton.icon(
-            onPressed: () => setState(() { _result = null; _error = null; }),
+            onPressed: () => setState(() {
+              _result = null;
+              _error = null;
+            }),
             style: OutlinedButton.styleFrom(
               foregroundColor: _kGreen,
               side: BorderSide(color: _kGreen.withOpacity(0.4)),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                borderRadius: BorderRadius.circular(12),
+              ),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
             icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: const Text('Nouvelle vérification',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+            label: const Text(
+              'Nouvelle vérification',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+              ),
+            ),
           ),
         ],
       );
@@ -304,74 +378,101 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: color.withOpacity(0.4), width: 1.5),
         boxShadow: [
-          BoxShadow(color: _kGreen.withOpacity(0.06),
-              blurRadius: 16, offset: const Offset(0, 6)),
+          BoxShadow(
+            color: _kGreen.withOpacity(0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
               color: color.withOpacity(0.10),
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(15)),
             ),
-            child: Row(children: [
-              Icon(icon, color: color, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(v.countryName,
-                    style: const TextStyle(color: _kText, fontSize: 13.5,
-                        fontWeight: FontWeight.w900)),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(8),
+            child: Row(
+              children: [
+                Icon(icon, color: color, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    v.countryName,
+                    style: const TextStyle(
+                      color: _kText,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                 ),
-                child: Text(
-                  ok ? 'ÉLIGIBLE' : (maybe ? 'À VÉRIFIER' : 'NON ÉLIGIBLE'),
-                  style: TextStyle(color: color, fontSize: 9,
-                      fontWeight: FontWeight.w900, letterSpacing: 0.6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    ok
+                        ? 'ÉLIGIBLE'
+                        : (maybe ? 'À VÉRIFIER' : 'NON ÉLIGIBLE'),
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
                 ),
-              ),
-            ]),
+              ],
+            ),
           ),
           Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  _kv('Type', '${v.visaType.emoji} ${v.visaType.label}'),
-                  _kv('Délai', v.processingTime),
-                  _kv('Coût', v.cost),
-                ]),
+                Row(
+                  children: [
+                    _kv('Type', '${v.visaType.emoji} ${v.visaType.label}'),
+                    _kv('Délai', v.processingTime),
+                    _kv('Coût', v.cost),
+                  ],
+                ),
                 if (v.stayLimitDays != null) ...[
                   const SizedBox(height: 8),
                   _kv('Séjour max', '${v.stayLimitDays} jours'),
                 ],
                 if (v.requiredDocuments.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text('📄 Documents requis',
-                      style: TextStyle(color: _kGreen, fontSize: 11.5,
-                          fontWeight: FontWeight.w900)),
+                  const Text(
+                    '📄 Documents requis',
+                    style: TextStyle(
+                      color: _kGreen,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                   const SizedBox(height: 6),
-                  for (final d in v.requiredDocuments)
-                    _bullet(d),
+                  for (final d in v.requiredDocuments) _bullet(d),
                 ],
                 if (v.steps.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text('🚀 Étapes',
-                      style: TextStyle(color: _kGreen, fontSize: 11.5,
-                          fontWeight: FontWeight.w900)),
+                  const Text(
+                    '🚀 Étapes',
+                    style: TextStyle(
+                      color: _kGreen,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                   const SizedBox(height: 6),
-                  for (final s in v.steps)
-                    _bullet(s),
+                  for (final s in v.steps) _bullet(s),
                 ],
                 if (v.warnings.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -381,13 +482,21 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.warning_amber_rounded,
-                              color: _kRed, size: 14),
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            color: _kRed,
+                            size: 14,
+                          ),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: Text(w,
-                                style: const TextStyle(color: _kRed,
-                                    fontSize: 10.5, height: 1.35)),
+                            child: Text(
+                              w,
+                              style: const TextStyle(
+                                color: _kRed,
+                                fontSize: 10.5,
+                                height: 1.35,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -402,31 +511,43 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                     onPressed: () async {
                       final uri = Uri.tryParse(v.officialUrl);
                       if (uri != null) {
-                        await launchUrl(uri,
-                            mode: LaunchMode.externalApplication);
+                        await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        );
                       }
                     },
                     icon: const Icon(Icons.open_in_new_rounded, size: 14),
-                    label: const Text('Site officiel',
-                        style: TextStyle(fontWeight: FontWeight.w800,
-                            fontSize: 11.5)),
+                    label: const Text(
+                      'Site officiel',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 11.5,
+                      ),
+                    ),
                   ),
                 ],
                 const SizedBox(height: 8),
-                Row(children: [
-                  const Icon(Icons.verified_rounded,
-                      color: _kFaint, size: 12),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Confiance IA : ${(v.confidence * 100).toStringAsFixed(0)}%',
-                    style: const TextStyle(color: _kFaint, fontSize: 9.5),
-                  ),
-                ]),
+                Row(
+                  children: [
+                    const Icon(Icons.verified_rounded,
+                        color: _kFaint, size: 12),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Confiance IA : ${(v.confidence * 100).toStringAsFixed(0)}%',
+                      style: const TextStyle(
+                        color: _kFaint,
+                        fontSize: 9.5,
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -436,15 +557,28 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
   }
 
   Widget _kv(String k, String v) => Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(k,
-              style: const TextStyle(color: _kFaint, fontSize: 9,
-                  fontWeight: FontWeight.w700)),
-          const SizedBox(height: 2),
-          Text(v,
-              style: const TextStyle(color: _kText, fontSize: 11.5,
-                  fontWeight: FontWeight.w800)),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              k,
+              style: const TextStyle(
+                color: _kFaint,
+                fontSize: 9,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              v,
+              style: const TextStyle(
+                color: _kText,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
       );
 
   Widget _bullet(String t) => Padding(
@@ -454,15 +588,23 @@ class _VisaEligibilitySheetState extends State<VisaEligibilitySheet> {
           children: [
             Container(
               margin: const EdgeInsets.only(top: 5),
-              width: 5, height: 5,
+              width: 5,
+              height: 5,
               decoration: const BoxDecoration(
-                  color: _kYellow, shape: BoxShape.circle),
+                color: _kYellow,
+                shape: BoxShape.circle,
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(t,
-                  style: const TextStyle(color: _kMuted, fontSize: 11,
-                      height: 1.45)),
+              child: Text(
+                t,
+                style: const TextStyle(
+                  color: _kMuted,
+                  fontSize: 11,
+                  height: 1.45,
+                ),
+              ),
             ),
           ],
         ),
