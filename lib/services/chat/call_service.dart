@@ -1,26 +1,28 @@
 // lib/services/chat/call_service.dart
 //
 // ============================================================================
-// CALL MEDIA SERVICE — v3.0 (réseau faible, style WhatsApp)
+// CALL MEDIA SERVICE — v4.0 (mode privé, audio↔vidéo, partage d'écran, groupe)
 // ============================================================================
-// Nouveau v3.0 :
-//  ✅ Profil audio basse bande passante + repli « audio seul » en vidéo
-//  ✅ Vidéo adaptative (640x360 @15fps, double flux)
-//  ✅ Les erreurs Agora ne coupent plus l'appel (seul l'état « failed » le fait)
-//  ✅ Délai de grâce 25 s avant de retirer un participant dont le réseau a sauté
-//  ✅ Reconnexion automatique visible (reconnecting / remoteWeak / networkQuality)
-//  ✅ Renouvellement automatique du token (renewToken)
-//  ✅ Cache du token + 4 tentatives, permission micro 60 s, token en parallèle
-//  ✅ Service de premier plan : un échec ne casse plus l'appel
-// Hérite v2.2 : moteur sérialisé, join idempotent, foreground service Android
+// NEW v4.0 :
+//  ✅ Mode PRIVÉ / NORMAL (haut-parleur coupé + anti-capture, imposé aussi
+//     à l'interlocuteur via message de données Agora)
+//  ✅ Bascule audio ↔ vidéo pendant l'appel (setLocalVideo)
+//  ✅ Mode « Audio seul » (ne reçoit plus la vidéo)
+//  ✅ Partage d'écran (startScreenShare / stopScreenShare)
+//  ✅ Vidéos distantes détectées (remoteVideoUids), qui parle (speakingUids)
+//  ✅ Qui partage son écran (remoteSharers)
+// Hérite v3.0 : réseau faible, token auto, moteur sérialisé, join idempotent
 // ============================================================================
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:screen_protector/screen_protector.dart';
 
 import 'package:thix_id/models/chat/call_status.dart';
 import 'package:thix_id/services/chat/call_foreground_service.dart';
@@ -35,7 +37,7 @@ const Duration _kTokenTimeout = Duration(seconds: 10);
 const Duration _kJoinTimeout = Duration(seconds: 30);
 const Duration _kPermissionTimeout = Duration(seconds: 60);
 const Duration _kRetryDelay = Duration(milliseconds: 400);
-const int _kMaxRetries = 3; // 4 tentatives au total
+const int _kMaxRetries = 3;
 const Duration _kTokenCacheTtl = Duration(minutes: 30);
 const Duration _kRemoteDropGrace = Duration(seconds: 25);
 
@@ -92,37 +94,82 @@ class CallMediaService {
   // ── STATE ────────────────────────────────────────────────────────────
   RtcEngine? _engine;
   String? _initializedAppId;
-  Future<void>? _engineInit; // verrou : une seule création de moteur à la fois
+  Future<void>? _engineInit;
   bool _joined = false;
   bool _joining = false;
-  bool _joinIssued = false; // joinChannel déjà envoyé pour _channel
+  bool _joinIssued = false;
   String? _channel;
   int? _uid;
   bool _isDisposed = false;
+  int? _dataStreamId;
+  final Set<int> _privPeers = <int>{};
 
   void Function(int)? _onUserJoined;
   void Function(int)? _onUserLeft;
   void Function(String)? _onError;
 
-  // Cache de token + délais de grâce des participants déconnectés
   final Map<String, _CachedToken> _tokenCache = {};
   final Map<int, Timer> _dropTimers = {};
 
-  // ── ÉTAT RÉSEAU (écoutable par l'UI) ─────────────────────────────────
-  /// Ma qualité réseau : 0 inconnue · 1 excellente · 2 bonne · 3 moyenne ·
-  /// 4 mauvaise · 5 très mauvaise · 6 coupée
+  // ── ÉTAT RÉSEAU ──────────────────────────────────────────────────────
   final ValueNotifier<int> networkQuality = ValueNotifier<int>(0);
-
-  /// Agora tente de se reconnecter (mon réseau a sauté)
   final ValueNotifier<bool> reconnecting = ValueNotifier<bool>(false);
-
-  /// Le réseau de l'autre participant est instable
   final ValueNotifier<bool> remoteWeak = ValueNotifier<bool>(false);
+
+  // ── ÉTAT v4.0 (écoutable par l'UI) ───────────────────────────────────
+  /// MON choix : mode privé (persiste entre les appels).
+  final ValueNotifier<bool> privateMode = ValueNotifier<bool>(false);
+
+  /// Un interlocuteur a demandé le mode privé.
+  final ValueNotifier<bool> privateByPeer = ValueNotifier<bool>(false);
+
+  final ValueNotifier<bool> speakerOn = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> localVideoOn = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> audioOnly = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> screenSharing = ValueNotifier<bool>(false);
+  final ValueNotifier<Set<int>> remoteVideoUids = ValueNotifier<Set<int>>(<int>{});
+  final ValueNotifier<Set<int>> speakingUids = ValueNotifier<Set<int>>(<int>{});
+  final ValueNotifier<Set<int>> remoteSharers = ValueNotifier<Set<int>>(<int>{});
+
+  bool get isPrivate => privateMode.value || privateByPeer.value;
 
   void _resetNetworkState() {
     networkQuality.value = 0;
     reconnecting.value = false;
     remoteWeak.value = false;
+  }
+
+  void _resetCallState() {
+    privateByPeer.value = false;
+    _privPeers.clear();
+    localVideoOn.value = false;
+    audioOnly.value = false;
+    screenSharing.value = false;
+    remoteVideoUids.value = <int>{};
+    speakingUids.value = <int>{};
+    remoteSharers.value = <int>{};
+    _dataStreamId = null;
+  }
+
+  void _setAdd(ValueNotifier<Set<int>> n, int uid) {
+    if (n.value.contains(uid)) return;
+    n.value = {...n.value, uid};
+  }
+
+  void _setRemove(ValueNotifier<Set<int>> n, int uid) {
+    if (!n.value.contains(uid)) return;
+    n.value = n.value.where((e) => e != uid).toSet();
+  }
+
+  void _forgetRemote(int uid) {
+    _setRemove(remoteVideoUids, uid);
+    _setRemove(remoteSharers, uid);
+    _setRemove(speakingUids, uid);
+    if (_privPeers.remove(uid)) {
+      final was = privateByPeer.value;
+      privateByPeer.value = _privPeers.isNotEmpty;
+      if (was != privateByPeer.value) unawaited(_applyPrivacy());
+    }
   }
 
   // ── PUBLIC GETTERS ───────────────────────────────────────────────────
@@ -164,9 +211,6 @@ class CallMediaService {
   }
 
   // ── ENGINE MANAGEMENT ────────────────────────────────────────────────
-
-  /// Retourne le moteur, en le créant UNE SEULE FOIS même si plusieurs
-  /// appels arrivent en même temps (aperçu caméra + join).
   Future<RtcEngine> _ensureEngine(String appId) async {
     if (_isDisposed) throw StateError('CallMediaService disposed');
 
@@ -219,7 +263,9 @@ class CallMediaService {
           if (_isDisposed) return;
           debugPrint('[CallMediaService] ✓ Joined ${conn.channelId} (elapsed: ${elapsed}ms)');
           _joined = true;
+          _dataStreamId = null;
           reconnecting.value = false;
+          unawaited(_afterJoin());
         },
         onRejoinChannelSuccess: (conn, elapsed) {
           if (_isDisposed) return;
@@ -230,29 +276,33 @@ class CallMediaService {
         onUserJoined: (conn, remoteUid, elapsed) {
           if (_isDisposed) return;
           debugPrint('[CallMediaService] 👤 Remote joined: $remoteUid');
-          _dropTimers.remove(remoteUid)?.cancel(); // il est revenu : on annule
+          _dropTimers.remove(remoteUid)?.cancel();
           remoteWeak.value = false;
           _onUserJoined?.call(remoteUid);
+          // Le nouvel arrivant doit connaître mon état (privé / partage)
+          Timer(const Duration(milliseconds: 1200), () {
+            if (!_isDisposed) unawaited(_broadcastState());
+          });
         },
         onUserOffline: (conn, remoteUid, reason) {
           if (_isDisposed) return;
           debugPrint('[CallMediaService] 👋 Remote offline: $remoteUid (reason: $reason)');
 
-          // Départ volontaire → immédiat.
           if (reason == UserOfflineReasonType.userOfflineQuit) {
             _dropTimers.remove(remoteUid)?.cancel();
             remoteWeak.value = false;
+            _forgetRemote(remoteUid);
             _onUserLeft?.call(remoteUid);
             return;
           }
 
-          // Coupure réseau → délai de grâce (comme WhatsApp : « Reconnexion… »)
           remoteWeak.value = true;
           _dropTimers.remove(remoteUid)?.cancel();
           _dropTimers[remoteUid] = Timer(_kRemoteDropGrace, () {
             _dropTimers.remove(remoteUid);
             if (_isDisposed) return;
             remoteWeak.value = false;
+            _forgetRemote(remoteUid);
             _onUserLeft?.call(remoteUid);
           });
         },
@@ -295,10 +345,41 @@ class CallMediaService {
         onRequestToken: (conn) {
           unawaited(_renewToken());
         },
+        // Vidéo distante reçue / arrêtée (caméra OU partage d'écran)
+        onRemoteVideoStateChanged: (conn, remoteUid, state, reason, elapsed) {
+          if (_isDisposed) return;
+          if (state == RemoteVideoState.remoteVideoStateDecoding) {
+            _setAdd(remoteVideoUids, remoteUid);
+          } else if (state == RemoteVideoState.remoteVideoStateStopped ||
+              state == RemoteVideoState.remoteVideoStateFailed) {
+            _setRemove(remoteVideoUids, remoteUid);
+          }
+        },
+        // Qui parle (anneau vert en appel de groupe)
+        onAudioVolumeIndication: (conn, speakers, speakerNumber, totalVolume) {
+          if (_isDisposed) return;
+          final s = <int>{};
+          for (final sp in speakers) {
+            if ((sp.volume ?? 0) > 20) s.add(sp.uid ?? 0);
+          }
+          if (!setEquals(s, speakingUids.value)) speakingUids.value = s;
+        },
+        // Messages d'état de l'interlocuteur (privé / partage)
+        onStreamMessage: (conn, remoteUid, streamId, data, length, sentTs) {
+          if (_isDisposed) return;
+          _handleSignal(remoteUid, data);
+        },
+        // Le partage d'écran a été arrêté depuis le système
+        onLocalVideoStateChanged: (source, state, reason) {
+          if (_isDisposed) return;
+          if (source == VideoSourceType.videoSourceScreenPrimary &&
+              state == LocalVideoStreamState.localVideoStreamStateStopped &&
+              screenSharing.value) {
+            unawaited(stopScreenShare());
+          }
+        },
         onError: (err, msg) {
           if (_isDisposed) return;
-          // Log seulement : Agora gère lui-même la reconnexion.
-          // Les vraies pannes arrivent via onConnectionStateChanged(failed).
           debugPrint('[CallMediaService] ⚠️ Agora error: code=$err msg=$msg');
         },
       ),
@@ -306,7 +387,6 @@ class CallMediaService {
 
     await engine.enableAudio();
 
-    // Audio optimisé pour réseau faible (≈ 18 kbps, voix)
     try {
       await engine.setAudioProfile(
         profile: AudioProfileType.audioProfileSpeechStandard,
@@ -316,7 +396,6 @@ class CallMediaService {
       debugPrint('[CallMediaService] ⚠️ setAudioProfile: $e');
     }
 
-    // Si le réseau se dégrade fortement : on coupe la vidéo, on garde la voix
     try {
       await engine.setLocalPublishFallbackOption(
           StreamFallbackOptions.streamFallbackOptionAudioOnly);
@@ -327,7 +406,16 @@ class CallMediaService {
     }
 
     try {
-      await engine.setEnableSpeakerphone(true);
+      await engine.enableAudioVolumeIndication(
+          interval: 400, smooth: 3, reportVad: true);
+    } catch (e) {
+      debugPrint('[CallMediaService] ⚠️ volume indication: $e');
+    }
+
+    try {
+      final loud = !isPrivate;
+      await engine.setEnableSpeakerphone(loud);
+      speakerOn.value = loud;
     } catch (e) {
       debugPrint('[CallMediaService] ⚠️ setEnableSpeakerphone: $e');
     }
@@ -339,14 +427,13 @@ class CallMediaService {
     return engine;
   }
 
-  /// Vidéo légère et adaptative (réseau faible).
   Future<void> _applyVideoProfile(RtcEngine engine) async {
     try {
       await engine.setVideoEncoderConfiguration(
         const VideoEncoderConfiguration(
           dimensions: VideoDimensions(width: 640, height: 360),
           frameRate: 15,
-          bitrate: 0, // débit standard Agora, adapté automatiquement
+          bitrate: 0,
           degradationPreference: DegradationPreference.maintainFramerate,
         ),
       );
@@ -354,6 +441,101 @@ class CallMediaService {
     } catch (e) {
       debugPrint('[CallMediaService] ⚠️ applyVideoProfile: $e');
     }
+  }
+
+  // ── SIGNALISATION (messages de données Agora) ────────────────────────
+  Future<void> _ensureDataStream() async {
+    if (_dataStreamId != null || _engine == null) return;
+    try {
+      _dataStreamId = await _engine!
+          .createDataStream(DataStreamConfig(syncWithAudio: false, ordered: true));
+    } catch (e) {
+      debugPrint('[CallMediaService] ⚠️ createDataStream: $e');
+    }
+  }
+
+  Future<void> _sendSignal(Map<String, dynamic> msg) async {
+    final engine = _engine;
+    if (engine == null || !_joined || _isDisposed) return;
+    await _ensureDataStream();
+    final id = _dataStreamId;
+    if (id == null) return;
+    try {
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(msg)));
+      await engine.sendStreamMessage(streamId: id, data: bytes, length: bytes.length);
+    } catch (e) {
+      debugPrint('[CallMediaService] ⚠️ sendStreamMessage: $e');
+    }
+  }
+
+  Future<void> _broadcastState() => _sendSignal({
+        't': 'state',
+        'priv': privateMode.value,
+        'share': screenSharing.value,
+      });
+
+  void _handleSignal(int uid, Uint8List data) {
+    try {
+      final m = jsonDecode(utf8.decode(data));
+      if (m is! Map || m['t'] != 'state') return;
+
+      if (m['priv'] == true) {
+        _privPeers.add(uid);
+      } else {
+        _privPeers.remove(uid);
+      }
+      final peerPrivate = _privPeers.isNotEmpty;
+      final changed = privateByPeer.value != peerPrivate;
+      privateByPeer.value = peerPrivate;
+
+      if (m['share'] == true) {
+        _setAdd(remoteSharers, uid);
+      } else {
+        _setRemove(remoteSharers, uid);
+      }
+
+      if (changed) unawaited(_applyPrivacy());
+    } catch (_) {}
+  }
+
+  Future<void> _afterJoin() async {
+    await _applyPrivacy();
+    await Future.delayed(const Duration(milliseconds: 800));
+    await _broadcastState();
+  }
+
+  // ── MODE PRIVÉ ───────────────────────────────────────────────────────
+  Future<void> _applyPrivacy() async {
+    final priv = isPrivate;
+
+    if (!kIsWeb) {
+      try {
+        if (priv) {
+          await ScreenProtector.preventScreenshotOn();
+        } else {
+          await ScreenProtector.preventScreenshotOff();
+        }
+      } catch (e) {
+        debugPrint('[CallMediaService] ⚠️ ScreenProtector: $e');
+      }
+    }
+
+    final e = _engine;
+    if (e == null || !priv) return;
+    try {
+      await e.setDefaultAudioRouteToSpeakerphone(false);
+      await e.setEnableSpeakerphone(false);
+    } catch (err) {
+      debugPrint('[CallMediaService] ⚠️ private route: $err');
+    }
+    speakerOn.value = false;
+  }
+
+  /// Active / désactive MON mode privé et prévient l'interlocuteur.
+  Future<void> setPrivateMode(bool value) async {
+    privateMode.value = value;
+    await _applyPrivacy();
+    await _broadcastState();
   }
 
   // ── TOKEN RETRIEVAL ──────────────────────────────────────────────────
@@ -395,13 +577,12 @@ class CallMediaService {
       }
       attempt++;
       if (attempt <= _kMaxRetries) {
-        await Future.delayed(_kRetryDelay * attempt); // 400, 800, 1200 ms
+        await Future.delayed(_kRetryDelay * attempt);
       }
     }
     throw lastError ?? Exception('Token retrieval failed after retries');
   }
 
-  /// Renouvelle le token en cours d'appel (l'appel ne coupe plus à l'expiration).
   Future<void> _renewToken() async {
     final channel = _channel;
     final uid = _uid;
@@ -428,7 +609,6 @@ class CallMediaService {
 
     debugPrint('[CallMediaService] 📹 Preparing local preview (uid=$uid)');
 
-    // Token demandé en parallèle de la permission ; il sera réutilisé par join()
     final tokenFuture = _getTokenWithRetry(channel: channel, uid: uid);
     unawaited(tokenFuture.then((_) {}, onError: (_) {}));
 
@@ -441,6 +621,7 @@ class CallMediaService {
       await _applyVideoProfile(engine);
       await engine.enableLocalVideo(true);
       await engine.startPreview();
+      localVideoOn.value = true;
       debugPrint('[CallMediaService] ✓ Local preview started');
     } catch (e) {
       debugPrint('[CallMediaService] ❌ prepareLocalPreview failed: '
@@ -469,8 +650,6 @@ class CallMediaService {
       throw ArgumentError('Invalid uid');
     }
 
-    // Idempotence : déjà connecté (ou en cours) à CE canal → on garde
-    // l'appel tel quel, on met seulement les callbacks à jour.
     if (_channel == channel && (_joined || _joinIssued || _joining)) {
       _onUserJoined = onUserJoined;
       _onUserLeft = onUserLeft;
@@ -488,7 +667,6 @@ class CallMediaService {
     _onUserLeft = onUserLeft;
     _onError = onError;
 
-    // ⚡ Token et permissions EN PARALLÈLE (gain de temps sur réseau lent)
     final tokenFuture = _getTokenWithRetry(channel: channel, uid: uid);
     unawaited(tokenFuture.then((_) {}, onError: (_) {}));
 
@@ -515,7 +693,6 @@ class CallMediaService {
     try {
       final engine = await _ensureEngine(cred.appId.trim());
 
-      // Reste d'un ancien canal différent : on le quitte proprement
       if (_joined && _channel != null && _channel != channel) {
         try {
           await engine.leaveChannel();
@@ -524,16 +701,28 @@ class CallMediaService {
         _joinIssued = false;
       }
 
+      // Module vidéo toujours actif : on peut RECEVOIR une vidéo même
+      // si l'appel a démarré en audio (bascule audio → vidéo).
+      await engine.enableVideo();
       if (type == CallType.video) {
-        await engine.enableVideo();
         await _applyVideoProfile(engine);
         await engine.enableLocalVideo(true);
         await engine.startPreview();
       } else {
         await engine.enableLocalVideo(false);
       }
+      localVideoOn.value = type == CallType.video;
 
       await engine.setClientRole(role: ClientRoleType.clientRoleBroadcaster);
+
+      // Mode privé : haut-parleur coupé AVANT que le son arrive
+      if (isPrivate) {
+        try {
+          await engine.setDefaultAudioRouteToSpeakerphone(false);
+          await engine.setEnableSpeakerphone(false);
+        } catch (_) {}
+        speakerOn.value = false;
+      }
 
       _channel = channel;
       _uid = uid;
@@ -575,7 +764,6 @@ class CallMediaService {
 
     _joining = false;
 
-    // Service de premier plan : un échec ne doit JAMAIS casser l'appel
     try {
       await CallForegroundService.start(video: type == CallType.video);
     } catch (e) {
@@ -615,17 +803,142 @@ class CallMediaService {
     }
   }
 
+  /// Haut-parleur. Refusé en mode privé.
   Future<void> setSpeaker(bool on) async {
     if (_isDisposed || _engine == null) return;
+    if (on && isPrivate) return;
     try {
       await _engine!.setEnableSpeakerphone(on);
+      speakerOn.value = on;
     } catch (e) {
-      debugPrint('[CallMediaService] ⚠️ setSpeaker (web): $e');
+      debugPrint('[CallMediaService] ⚠️ setSpeaker: $e');
     }
   }
 
-  // ── LEAVE / DISPOSE ──────────────────────────────────────────────────
+  // ── BASCULE AUDIO ↔ VIDÉO ────────────────────────────────────────────
+  /// Active / coupe MA caméra pendant l'appel. Renvoie false si refusé.
+  Future<bool> setLocalVideo(bool on) async {
+    final e = _engine;
+    if (e == null || _isDisposed) return false;
 
+    if (on) {
+      if (!kIsWeb) {
+        final cam = await Permission.camera.request();
+        if (!cam.isGranted) return false;
+      }
+      try {
+        if (audioOnly.value) await setAudioOnly(false);
+        await e.enableVideo();
+        await _applyVideoProfile(e);
+        await e.enableLocalVideo(true);
+        await e.startPreview();
+        await e.muteLocalVideoStream(false);
+        if (!screenSharing.value) {
+          await e.updateChannelMediaOptions(
+              ChannelMediaOptions(publishCameraTrack: true));
+        }
+        localVideoOn.value = true;
+        return true;
+      } catch (err) {
+        debugPrint('[CallMediaService] ❌ setLocalVideo(on): $err');
+        return false;
+      }
+    }
+
+    try {
+      if (!screenSharing.value) {
+        await e.updateChannelMediaOptions(
+            ChannelMediaOptions(publishCameraTrack: false));
+      }
+      await e.enableLocalVideo(false);
+      localVideoOn.value = false;
+      return true;
+    } catch (err) {
+      debugPrint('[CallMediaService] ❌ setLocalVideo(off): $err');
+      return false;
+    }
+  }
+
+  /// « Audio seul » : plus de caméra, et on ne reçoit plus la vidéo.
+  Future<void> setAudioOnly(bool value) async {
+    final e = _engine;
+    if (e == null || _isDisposed) return;
+    audioOnly.value = value;
+    try {
+      await e.muteAllRemoteVideoStreams(value);
+    } catch (err) {
+      debugPrint('[CallMediaService] ⚠️ muteAllRemoteVideoStreams: $err');
+    }
+    if (value && localVideoOn.value) {
+      await setLocalVideo(false);
+    }
+  }
+
+  // ── PARTAGE D'ÉCRAN ──────────────────────────────────────────────────
+  Future<bool> startScreenShare() async {
+    final e = _engine;
+    if (e == null || _isDisposed) return false;
+    if (screenSharing.value) return true;
+
+    try {
+      await e.enableVideo();
+      await e.startScreenCapture(
+        ScreenCaptureParameters2(
+          captureAudio: false,
+          captureVideo: true,
+          videoParams: ScreenVideoParameters(
+            dimensions: VideoDimensions(width: 1280, height: 720),
+            frameRate: 15,
+            bitrate: 0,
+          ),
+        ),
+      );
+      await e.updateChannelMediaOptions(
+        ChannelMediaOptions(
+          publishScreenCaptureVideo: true,
+          publishScreenCaptureAudio: false,
+          publishCameraTrack: false,
+        ),
+      );
+      screenSharing.value = true;
+      await _broadcastState();
+      return true;
+    } catch (err) {
+      debugPrint('[CallMediaService] ❌ startScreenShare: $err');
+      try {
+        await e.stopScreenCapture();
+      } catch (_) {}
+      return false;
+    }
+  }
+
+  Future<void> stopScreenShare() async {
+    final e = _engine;
+    if (e == null) {
+      screenSharing.value = false;
+      return;
+    }
+    try {
+      await e.stopScreenCapture();
+    } catch (err) {
+      debugPrint('[CallMediaService] ⚠️ stopScreenCapture: $err');
+    }
+    try {
+      await e.updateChannelMediaOptions(
+        ChannelMediaOptions(
+          publishScreenCaptureVideo: false,
+          publishScreenCaptureAudio: false,
+          publishCameraTrack: localVideoOn.value,
+        ),
+      );
+    } catch (err) {
+      debugPrint('[CallMediaService] ⚠️ stop share options: $err');
+    }
+    screenSharing.value = false;
+    await _broadcastState();
+  }
+
+  // ── LEAVE / DISPOSE ──────────────────────────────────────────────────
   void _cancelDropTimers() {
     for (final t in _dropTimers.values) {
       t.cancel();
@@ -633,13 +946,17 @@ class CallMediaService {
     _dropTimers.clear();
   }
 
-  /// Quitte le canal SANS détruire le moteur (à utiliser entre les appels).
   Future<void> leave() async {
     if (_isDisposed) return;
 
     debugPrint('[CallMediaService] 🚪 Leaving channel');
     _cancelDropTimers();
 
+    if (screenSharing.value) {
+      try {
+        await _engine?.stopScreenCapture();
+      } catch (_) {}
+    }
     try {
       await _engine?.stopPreview();
     } catch (e) {
@@ -657,6 +974,14 @@ class CallMediaService {
     _uid = null;
     _joining = false;
     _resetNetworkState();
+    _resetCallState();
+
+    // Fin de l'appel : on rend la capture d'écran
+    if (!kIsWeb) {
+      try {
+        await ScreenProtector.preventScreenshotOff();
+      } catch (_) {}
+    }
 
     try {
       await CallForegroundService.stop();
@@ -665,15 +990,16 @@ class CallMediaService {
     }
   }
 
-  /// Libère le moteur RTC (fermeture de l'app uniquement).
-  /// Le singleton reste réutilisable ensuite (si le provider est recréé).
   Future<void> disposeEngine() async {
     if (_isDisposed) return;
 
     debugPrint('[CallMediaService] 🧹 Disposing engine');
-    _isDisposed = true; // bloque les callbacks pendant la libération
+    _isDisposed = true;
     _cancelDropTimers();
 
+    try {
+      await _engine?.stopScreenCapture();
+    } catch (_) {}
     try {
       await _engine?.stopPreview();
     } catch (_) {}
@@ -699,12 +1025,18 @@ class CallMediaService {
     _onError = null;
     _tokenCache.clear();
     _resetNetworkState();
+    _resetCallState();
 
+    if (!kIsWeb) {
+      try {
+        await ScreenProtector.preventScreenshotOff();
+      } catch (_) {}
+    }
     try {
       await CallForegroundService.stop();
     } catch (_) {}
 
-    _isDisposed = false; // le singleton redevient utilisable
+    _isDisposed = false;
     debugPrint('[CallMediaService] 👋 Engine disposed');
   }
 }
