@@ -2,7 +2,19 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        maven { url 'https://jitpack.io' }   // <-- AJOUT ICI
+        maven { url 'https://jitpack.io' }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// FIX screen_protector 1.5.2+ : le plugin n'applique KGP que sur AGP<9
+// en supposant AGP 9+ = Kotlin intégré. Or Flutter 3.44+ met
+// android.builtInKotlin=false → aucune compilation Kotlin → cannot find symbol.
+// On force KGP nous-mêmes AVANT l'évaluation du sous-projet.
+// ─────────────────────────────────────────────────────────────────
+subprojects { p ->
+    if (p.name == "screen_protector") {
+        p.pluginManager.apply("kotlin-android")
     }
 }
 
