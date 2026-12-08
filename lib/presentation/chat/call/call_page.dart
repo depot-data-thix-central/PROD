@@ -13,7 +13,7 @@
 
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
-
+import 'dart:math' as math;
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
