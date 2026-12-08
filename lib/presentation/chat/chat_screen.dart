@@ -1,6 +1,6 @@
 // lib/presentation/chat/chat_screen.dart
 // ============================================================================
-// THIX CHAT — ÉCRAN DE CONVERSATION (PRODUCTION ENTREPRISE) — v3.2
+// THIX CHAT — ÉCRAN DE CONVERSATION (PRODUCTION ENTREPRISE) — v3.3
 // ----------------------------------------------------------------------------
 //  ✅ Fichier principal allégé : widgets dans /chat/widgets
 //     - chat_input_bar.dart      (saisie, audio, fichiers, stickers)
@@ -11,13 +11,16 @@
 //     grises/blanches, séparateurs de date, bouton « descendre » + compteur,
 //     liens cliquables, gros emojis, vitesse audio, performances.
 //  ✅ v3.1 : DÉSACTIVATION DES APPELS PAR CONVERSATION (table chat_call_blocks)
-//     - le bouton d'appel disparaît chez les DEUX participants
-//     - seul celui qui a désactivé en premier peut réactiver
-//  ✅ v3.2 : SYNCHRO TEMPS RÉEL FIABLE
-//     - écoute de chatListProvider : si le dernier message de la conversation
-//       est inconnu ici → resynchronisation immédiate
-//     - filet de sécurité toutes les 5 s + à la reprise de l'app
-//     - pastille « Escaladé » dans l'en-tête
+//  ✅ v3.2 : SYNCHRO TEMPS RÉEL FIABLE + pastille « Escaladé »
+//  ✅ v3.3 : MODE SÉCURISÉ (table chat_secure_mode)
+//     - imposé aux DEUX participants, seul l'activateur peut le désactiver
+//     - captures d'écran bloquées + contenu masqué dans le sélecteur d'apps
+//     - appels lancés depuis ce chat : mode PRIVÉ forcé (pas de haut-parleur)
+//     - déverrouillage biométrique (ouverture + retour après 30 s)
+//     - écran opaque quand l'app quitte le premier plan
+//     - messages éphémères obligatoires (24 h) · photos à usage unique
+//     - copie / transfert / export désactivés
+//     - aucune copie locale (cache hors ligne + brouillons)
 // ============================================================================
 import 'dart:async';
 import 'dart:io';
@@ -33,9 +36,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:screen_protector/screen_protector.dart';
 import 'package:screenshot_callback/screenshot_callback.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thix_id/core/theme/thix_design_policy.dart';
@@ -57,6 +62,8 @@ import 'package:thix_id/presentation/chat/widgets/chat_common.dart';
 import 'package:thix_id/presentation/chat/widgets/chat_input_bar.dart';
 import 'package:thix_id/presentation/chat/widgets/chat_message_bubble.dart';
 import 'package:thix_id/services/chat/call_block_service.dart';
+import 'package:thix_id/services/chat/call_service.dart' show CallMediaService;
+import 'package:thix_id/services/chat/chat_security_service.dart';
 import 'package:thix_id/services/chat/chat_service.dart';
 import 'package:thix_id/services/chat/connection_service.dart';
 import 'package:thix_id/data/offline/chat_offline_cache.dart';
@@ -84,11 +91,15 @@ const int _kDraftSaveDebounceMs = 500;
 const int _kScreenshotThrottleSeconds = 8;
 const int _kCallBlockPollSeconds = 15;
 const int _kSyncPollSeconds = 5;
+const int _kSecurePollSeconds = 15;
+const int _kSecureRelockSeconds = 30;
+const int _kSecureEphemeralSeconds = 86400;
 const double _kSwipeTrigger = 60;
 const double _kSwipeMax = 84;
 const String _kDraftPrefix = 'thix_chat_draft_v1_';
 const String _kWallpaperPrefix = 'thix_chat_wallpaper_v1_';
 const String _kWallpaperPhotoPrefix = 'thix_chat_wallpaper_photo_v1_';
+const String _kSecurePrefix = 'thix_chat_secure_v1_';
 
 String _tr(AppLocalizations l10n, String key, String fallback) => chatTr(l10n, key, fallback);
 
@@ -123,6 +134,27 @@ Future<void> _fireAndForget(Future<dynamic> Function() fn) async {
     chatLog('[Chat] ⚠️ background op: $e');
   }
 }
+
+// ============================================================================
+// MODE SÉCURISÉ — liste des protections (affichage)
+// ============================================================================
+class _SecureFeature {
+  final IconData icon;
+  final String text;
+  const _SecureFeature(this.icon, this.text);
+}
+
+const List<_SecureFeature> _kSecureFeatures = [
+  _SecureFeature(Icons.no_photography_rounded, 'Captures et enregistrements d’écran bloqués chez vous deux'),
+  _SecureFeature(Icons.phone_locked_rounded, 'Appels lancés d’ici : mode privé forcé, sans haut-parleur'),
+  _SecureFeature(Icons.lock_rounded, 'Imposé aux deux participants : seul celui qui l’active peut le désactiver'),
+  _SecureFeature(Icons.visibility_off_rounded, 'Contenu masqué dans le sélecteur d’applications et en arrière-plan'),
+  _SecureFeature(Icons.fingerprint_rounded, 'Déverrouillage biométrique à l’ouverture et après 30 s en arrière-plan'),
+  _SecureFeature(Icons.timer_outlined, 'Messages éphémères obligatoires (24 h par défaut)'),
+  _SecureFeature(Icons.content_copy_rounded, 'Copie, transfert et export des messages désactivés'),
+  _SecureFeature(Icons.looks_one_rounded, 'Photos à usage unique'),
+  _SecureFeature(Icons.delete_sweep_rounded, 'Aucune copie locale : cache hors ligne et brouillons désactivés'),
+];
 
 // ============================================================================
 // FONDS D'ÉCRAN
@@ -164,6 +196,9 @@ class ChatMsgNotifier extends StateNotifier<List<ChatMessage>> {
   bool loadingMore = false;
   bool _syncing = false;
 
+  /// false en mode sécurisé : aucune copie locale des messages.
+  bool persist = true;
+
   ChatMsgNotifier(this.svc, this.convId) : super([]) {
     loadInitial();
   }
@@ -172,6 +207,7 @@ class ChatMsgNotifier extends StateNotifier<List<ChatMessage>> {
       msgs.where((m) => !m.isViewOnce && !m.isExpired).map((m) => m.toJson()).toList();
 
   Future<void> _persist() async {
+    if (!persist) return;
     final uid = svc.currentUserId;
     if (uid.isEmpty) return;
     unawaited(ChatOfflineCache.instance.saveMessages(uid, convId, _cacheable(state)));
@@ -186,11 +222,11 @@ class ChatMsgNotifier extends StateNotifier<List<ChatMessage>> {
       hasMore = msgs.length >= pageSize;
       final live = msgs.where((m) => !m.isExpired).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       state = live;
-      if (uid.isNotEmpty) unawaited(ChatOfflineCache.instance.saveMessages(uid, convId, _cacheable(live)));
+      if (uid.isNotEmpty && persist) unawaited(ChatOfflineCache.instance.saveMessages(uid, convId, _cacheable(live)));
     } catch (e) {
       chatLog('[ChatMsg] ❌ Load initial error: $e');
       if (!mounted) return;
-      if (uid.isNotEmpty) {
+      if (uid.isNotEmpty && persist) {
         final cached = ChatOfflineCache.instance.readMessages(uid, convId);
         if (cached.isNotEmpty) {
           state = cached.map(ChatMessage.fromJson).where((m) => m.id.isNotEmpty && !m.isViewOnce && !m.isExpired).toList()
@@ -494,6 +530,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
   late final ChatService _chatService;
   late final ConnectionService _connectionService;
+  late final ChatSecurityService _secSvc;
   final _scrollController = ScrollController();
   final _inputController = TextEditingController();
   final _inputFocus = FocusNode();
@@ -572,6 +609,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   // ── Capture d'écran ──
   ScreenshotCallback? _screenshotCb;
   DateTime? _lastShotAt;
+  // ── 🔐 Mode sécurisé ──
+  final LocalAuthentication _localAuth = LocalAuthentication();
+  String? _secureBy; // id de celui qui l'a activé (null = désactivé)
+  bool _secureLocked = false; // verrou biométrique
+  bool _secureCovered = false; // écran opaque (arrière-plan)
+  bool _authInProgress = false;
+  DateTime? _pausedAt;
+  StreamSubscription<String?>? _secureSub;
+  Timer? _securePoll;
 
   bool _marketByContent = false;
   bool get _isMarketConversation => widget.isMarketChat || _marketByContent;
@@ -579,6 +625,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   bool get _callsBlocked => _callBlockedBy != null;
   bool get _iBlockedCalls => _callBlockedBy != null && _callBlockedBy == _chatService.currentUserId;
+
+  bool get _secureOn => _secureBy != null;
+  bool get _iEnabledSecure => _secureBy != null && _secureBy == _chatService.currentUserId;
+  bool get _effEphemeral => _isEphemeral || _secureOn;
+  int? get _effEphemeralDuration => _secureOn ? (_ephemeralDuration ?? _kSecureEphemeralSeconds) : _ephemeralDuration;
 
   String get _otherId =>
       widget.conversation.participantIds.firstWhere((id) => id != _chatService.currentUserId, orElse: () => '');
@@ -589,6 +640,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     WidgetsBinding.instance.addObserver(this);
     _chatService = ref.read(chatServiceProvider);
     _connectionService = ConnectionService();
+    _secSvc = ChatSecurityService(ref.read(supabaseClientProvider));
     _chatService.startPresenceHeartbeat();
 
     try {
@@ -614,6 +666,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     });
 
     _searchCtrl.addListener(_onSearchChanged);
+    _initSecure();
     _checkConnectionSecurity();
     _loadUserRole();
     _getParticipantInfo();
@@ -657,6 +710,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     try {
       _screenshotCb?.dispose();
     } catch (_) {}
+    if (_secureOn) unawaited(_setProtection(false));
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
     _inputController.dispose();
@@ -672,11 +726,408 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _presenceSub?.cancel();
     _callBlockSub?.cancel();
     _callBlockPoll?.cancel();
+    _secureSub?.cancel();
+    _securePoll?.cancel();
     for (final t in _reminderTimers.values) {
       t.cancel();
     }
     _reminderTimers.clear();
     super.dispose();
+  }
+
+  // ==========================================================================
+  // 🔐 MODE SÉCURISÉ
+  // ==========================================================================
+  String get _securePrefKey => '$_kSecurePrefix${widget.conversationId}';
+
+  Future<void> _initSecure() async {
+    // 1) Indice local (rapide) : masque le contenu avant la réponse du serveur
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cached = prefs.getString(_securePrefKey);
+      if (mounted && cached != null && cached.isNotEmpty) {
+        _applySecureState(cached);
+        unawaited(_lockAndAuth());
+      }
+    } catch (e) {
+      chatLog('[Chat] ⚠️ secure cache: $e');
+    }
+
+    // 2) Vérité serveur
+    try {
+      final by = await _secSvc.fetch(widget.conversationId).timeout(_kRequestTimeout);
+      if (!mounted) return;
+      if (by != _secureBy) {
+        final becameSecure = by != null && _secureBy == null;
+        _applySecureState(by);
+        if (becameSecure) unawaited(_lockAndAuth());
+      }
+    } catch (e) {
+      chatLog('[Chat] ⚠️ secure fetch: $e');
+    }
+
+    // 3) Temps réel (un « null » est vérifié côté serveur avant d'être appliqué)
+    try {
+      _secureSub = _secSvc.watch(widget.conversationId).listen(
+        (by) {
+          if (!mounted) return;
+          if (by == null) {
+            if (_secureBy != null) unawaited(_refreshSecure());
+          } else if (by != _secureBy) {
+            _applySecureState(by);
+          }
+        },
+        onError: (e) => chatLog('[Chat] ⚠️ secure stream: $e'),
+      );
+    } catch (e) {
+      chatLog('[Chat] ⚠️ secure watch: $e');
+    }
+
+    // 4) Filet de sécurité
+    _securePoll = Timer.periodic(const Duration(seconds: _kSecurePollSeconds), (_) => _refreshSecure());
+  }
+
+  Future<void> _refreshSecure() async {
+    try {
+      final by = await _secSvc.fetch(widget.conversationId);
+      if (!mounted || by == _secureBy) return;
+      _applySecureState(by);
+    } catch (e) {
+      chatLog('[Chat] ⚠️ refreshSecure: $e');
+    }
+  }
+
+  void _applySecureState(String? by) {
+    if (!mounted) return;
+    final was = _secureOn;
+    setState(() {
+      _secureBy = by;
+      if (by == null) {
+        _secureLocked = false;
+        _secureCovered = false;
+      }
+    });
+    unawaited(_persistSecureFlag(by));
+    unawaited(_setProtection(by != null));
+    ref.read(chatMessagesProvider(widget.conversationId).notifier).persist = by == null;
+    if (by != null && !was) unawaited(_wipeLocalCopies());
+  }
+
+  Future<void> _persistSecureFlag(String? by) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (by == null) {
+        await prefs.remove(_securePrefKey);
+      } else {
+        await prefs.setString(_securePrefKey, by);
+      }
+    } catch (e) {
+      chatLog('[Chat] ⚠️ persistSecureFlag: $e');
+    }
+  }
+
+  /// Anti-capture d'écran + masquage dans le sélecteur d'applications.
+  Future<void> _setProtection(bool on) async {
+    if (kIsWeb) return;
+    try {
+      if (on) {
+        await ScreenProtector.preventScreenshotOn();
+      } else if (!CallMediaService().isPrivate) {
+        // un appel privé en cours garde sa propre protection
+        await ScreenProtector.preventScreenshotOff();
+      }
+    } catch (e) {
+      chatLog('[Chat] ⚠️ screenshot protection: $e');
+    }
+    try {
+      if (on) {
+        await ScreenProtector.protectDataLeakageWithBlur();
+      } else {
+        await ScreenProtector.protectDataLeakageOff();
+      }
+    } catch (e) {
+      chatLog('[Chat] ⚠️ leak protection: $e');
+    }
+  }
+
+  /// Aucune copie locale : cache hors ligne + brouillon.
+  Future<void> _wipeLocalCopies() async {
+    final uid = _chatService.currentUserId;
+    try {
+      if (uid.isNotEmpty) {
+        await ChatOfflineCache.instance.saveMessages(uid, widget.conversationId, const <Map<String, dynamic>>[]);
+      }
+    } catch (e) {
+      chatLog('[Chat] ⚠️ wipe cache: $e');
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_draftKey);
+    } catch (_) {}
+  }
+
+  Future<bool> _authenticate() async {
+    if (kIsWeb) return true;
+    try {
+      final supported = await _localAuth.isDeviceSupported();
+      if (!supported) return true; // aucun verrou sur l'appareil
+      return await _localAuth.authenticate(localizedReason: 'Déverrouillez la conversation sécurisée');
+    } catch (e) {
+      chatLog('[Chat] ⚠️ biometric: $e');
+      return false;
+    }
+  }
+
+  Future<void> _lockAndAuth() async {
+    if (!mounted || _authInProgress || !_secureOn) return;
+    setState(() => _secureLocked = true);
+    _authInProgress = true;
+    final ok = await _authenticate();
+    _authInProgress = false;
+    if (!mounted) return;
+    setState(() {
+      _secureLocked = !ok;
+      _secureCovered = false;
+    });
+    if (ok) unawaited(_setProtection(true));
+  }
+
+  void _onSecureLeft(AppLifecycleState state) {
+    if (!_secureOn || _authInProgress || !mounted) return;
+    if (state != AppLifecycleState.inactive) _pausedAt ??= DateTime.now();
+    if (!_secureCovered) setState(() => _secureCovered = true);
+  }
+
+  void _onSecureResumed() {
+    final since = _pausedAt;
+    _pausedAt = null;
+    if (!_secureOn || !mounted || _authInProgress) return;
+    if (since != null && DateTime.now().difference(since).inSeconds > _kSecureRelockSeconds) {
+      unawaited(_lockAndAuth());
+      return;
+    }
+    if (_secureCovered) setState(() => _secureCovered = false);
+    unawaited(_setProtection(true));
+  }
+
+  Future<void> _toggleSecure() async {
+    final l10n = AppLocalizations.of(context);
+    final me = _chatService.currentUserId;
+    if (me.isEmpty) return;
+    HapticFeedback.selectionClick();
+
+    if (_secureOn && !_iEnabledSecure) {
+      _showWarning(_tr(l10n, 'chat_secure_locked_other', 'Seul celui qui a activé le mode sécurisé peut le désactiver.'));
+      return;
+    }
+
+    if (_secureOn) {
+      final ok = await _confirmSecureDialog(
+        title: _tr(l10n, 'chat_secure_disable_title', 'Désactiver le mode sécurisé ?'),
+        body: _tr(l10n, 'chat_secure_disable_body', 'Les protections seront levées pour vous deux.'),
+        action: _tr(l10n, 'chat_secure_disable', 'Désactiver'),
+        showFeatures: false,
+      );
+      if (ok != true) return;
+      try {
+        await _chatRetry(() => _secSvc.disable(widget.conversationId, me), label: 'disableSecure');
+        _applySecureState(null);
+        _showSuccess(_tr(l10n, 'chat_secure_off', 'Mode sécurisé désactivé'));
+      } catch (e) {
+        _showError(ChatValidators.friendlyError(e));
+      }
+      return;
+    }
+
+    final ok = await _confirmSecureDialog(
+      title: _tr(l10n, 'chat_secure_enable_title', 'Activer le mode sécurisé ?'),
+      body: _tr(l10n, 'chat_secure_enable_body', 'Ces protections s’appliqueront à vous deux :'),
+      action: _tr(l10n, 'chat_secure_enable', 'Activer'),
+      showFeatures: true,
+    );
+    if (ok != true) return;
+    try {
+      final created = await _chatRetry(() => _secSvc.enable(widget.conversationId, me), label: 'enableSecure');
+      if (!created) {
+        await _refreshSecure();
+        _showWarning(_tr(l10n, 'chat_secure_locked_other', 'Seul celui qui a activé le mode sécurisé peut le désactiver.'));
+        return;
+      }
+      _applySecureState(me);
+      _showSuccess(_tr(l10n, 'chat_secure_on', 'Mode sécurisé activé pour vous deux'));
+    } catch (e) {
+      _showError(ChatValidators.friendlyError(e));
+    }
+  }
+
+  Widget _secureFeaturesList() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: _kSecureFeatures
+          .map((f) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(f.icon, size: 18, color: ThixPolicy.success),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(f.text, style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textMain, fontSize: 13))),
+                ]),
+              ))
+          .toList(),
+    );
+  }
+
+  Future<bool?> _confirmSecureDialog({
+    required String title,
+    required String body,
+    required String action,
+    required bool showFeatures,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ThixPolicy.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(children: [
+          const Icon(Icons.shield_rounded, color: ThixPolicy.success),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title, style: ThixPolicy.h3Style.copyWith(fontWeight: ThixPolicy.bold, fontSize: 16))),
+        ]),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(body, style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textSecondary)),
+            if (showFeatures) ...[const SizedBox(height: 10), _secureFeaturesList()],
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_tr(l10n, 'common_cancel', 'Annuler'))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: showFeatures ? ThixPolicy.success : ThixPolicy.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action, style: const TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSecureInfo() {
+    final l10n = AppLocalizations.of(context);
+    HapticFeedback.selectionClick();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ThixPolicy.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(children: [
+          const Icon(Icons.lock_rounded, color: ThixPolicy.success),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(_tr(l10n, 'chat_secure_title', 'Mode sécurisé actif'),
+                style: ThixPolicy.h3Style.copyWith(fontWeight: ThixPolicy.bold, fontSize: 16)),
+          ),
+        ]),
+        content: SingleChildScrollView(child: _secureFeaturesList()),
+        actions: [
+          if (_iEnabledSecure)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _toggleSecure();
+              },
+              child: Text(_tr(l10n, 'chat_secure_disable', 'Désactiver'), style: const TextStyle(color: ThixPolicy.danger)),
+            ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(_tr(l10n, 'common_close', 'Fermer'))),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSecureBanner(AppLocalizations l10n) {
+    String who;
+    if (_iEnabledSecure) {
+      who = _tr(l10n, 'chat_secure_by_you', 'vous');
+    } else if (widget.conversation.isGroup) {
+      who = _groupById[_secureBy]?.displayName ?? _tr(l10n, 'chat_secure_by_member', 'un membre');
+    } else {
+      who = ChatValidators.sanitize(widget.conversation.displayName, maxLength: 40);
+    }
+    return GestureDetector(
+      onTap: _showSecureInfo,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: ThixPolicy.success.withOpacity(0.12),
+          border: Border(bottom: BorderSide(color: ThixPolicy.success.withOpacity(0.3))),
+        ),
+        child: Row(children: [
+          const Icon(Icons.lock_rounded, size: 15, color: ThixPolicy.success),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${_tr(l10n, 'chat_secure_banner', 'Mode sécurisé')} · ${_tr(l10n, 'chat_secure_by', 'activé par')} $who',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: ThixPolicy.success),
+            ),
+          ),
+          const Icon(Icons.info_outline_rounded, size: 16, color: ThixPolicy.success),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildSecureCover(AppLocalizations l10n) {
+    final canRetry = _secureLocked && !_authInProgress;
+    return Positioned.fill(
+      child: Material(
+        color: ThixPolicy.inkDeep,
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.1), shape: BoxShape.circle),
+                  child: const Icon(Icons.lock_rounded, color: Colors.white, size: 44),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  _tr(l10n, 'chat_secure_cover', 'Conversation sécurisée'),
+                  style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                if (_secureLocked) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _tr(l10n, 'chat_secure_cover_hint', 'Déverrouillez pour afficher les messages.'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white.withOpacity(0.75), fontSize: 14),
+                  ),
+                ],
+                if (canRetry) ...[
+                  const SizedBox(height: 22),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: ThixPolicy.inkDeep),
+                    onPressed: _lockAndAuth,
+                    icon: const Icon(Icons.fingerprint_rounded),
+                    label: Text(_tr(l10n, 'chat_secure_unlock', 'Déverrouiller')),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () {
+                      if (context.canPop()) context.pop();
+                    },
+                    child: Text(_tr(l10n, 'chat_secure_leave', 'Quitter'), style: const TextStyle(color: Colors.white70)),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   // ==========================================================================
@@ -957,7 +1408,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     try {
       final prefs = await SharedPreferences.getInstance();
       final d = ChatValidators.sanitize(prefs.getString(_draftKey));
-      if (!mounted || d.isEmpty || _inputController.text.isNotEmpty || _editingMessageId.isNotEmpty) return;
+      if (!mounted || _secureOn || d.isEmpty || _inputController.text.isNotEmpty || _editingMessageId.isNotEmpty) return;
       _restoringDraft = true;
       _inputController.text = d;
       _inputController.selection = TextSelection.fromPosition(TextPosition(offset: d.length));
@@ -985,7 +1436,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final key = _draftKey;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final clean = ChatValidators.sanitize(raw);
+      // 🔐 mode sécurisé : jamais de brouillon sur l'appareil
+      final clean = _secureOn ? '' : ChatValidators.sanitize(raw);
       if (clean.isEmpty) {
         await prefs.remove(key);
       } else {
@@ -1026,10 +1478,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         _chatService.startPresenceHeartbeat();
         _checkConnectionSecurity();
         _refreshCallBlock();
+        _refreshSecure();
         ref.read(chatMessagesProvider(widget.conversationId).notifier).purgeExpired();
         unawaited(_syncLatest());
         final o = _otherId;
         if (o.isNotEmpty) ref.invalidate(userProfileProvider(o));
+        _onSecureResumed();
         break;
       case AppLifecycleState.inactive:
       case AppLifecycleState.paused:
@@ -1037,6 +1491,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       case AppLifecycleState.hidden:
         _flushDraft();
         _chatService.stopPresenceHeartbeat();
+        _onSecureLeft(state);
         break;
     }
   }
@@ -1533,6 +1988,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   void _copySelected() {
     final l10n = AppLocalizations.of(context);
+    if (_secureOn) {
+      _showWarning(_tr(l10n, 'chat_secure_no_copy', 'Copie désactivée en mode sécurisé.'));
+      return;
+    }
     final msgs = _selectedMessages()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     final text = msgs.map((m) => chatPlainTextOf(m).trim()).where((t) => t.isNotEmpty).join('\n');
     if (text.isNotEmpty) {
@@ -1619,6 +2078,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   // ==========================================================================
   void _showForwardSheet(ChatMessage msg) {
     final l10n = AppLocalizations.of(context);
+    if (_secureOn) {
+      _showWarning(_tr(l10n, 'chat_secure_no_forward', 'Transfert désactivé en mode sécurisé.'));
+      return;
+    }
     HapticFeedback.selectionClick();
     final conversations = ref.read(chatListProvider).all.where((c) => c.id != widget.conversationId).toList();
     final selected = <String>{};
@@ -1975,6 +2438,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   Future<void> _exportConversation() async {
     if (!_isAgent) return;
     final l10n = AppLocalizations.of(context);
+    if (_secureOn) {
+      _showWarning(_tr(l10n, 'chat_secure_no_export', 'Export désactivé en mode sécurisé.'));
+      return;
+    }
     final msgs = ref.read(chatMessagesProvider(widget.conversationId));
     final sb = StringBuffer('date;expediteur;contenu\n');
     for (final m in msgs.reversed) {
@@ -1985,7 +2452,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _showSuccess(_tr(l10n, 'chat_export_done', 'Conversation copiée (CSV)'));
   }
 
-  // ==========================================================================
+// ==========================================================================
   // APPELS
   // ==========================================================================
   Future<void> _startCall(CallType type) async {
@@ -2015,6 +2482,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final myId = _chatService.currentUserId;
     final otherId = _otherId;
     if (otherId.isEmpty) return;
+
+    // 🔐 Conversation sécurisée : l'appel passe en mode PRIVÉ (pas de haut-parleur,
+    // captures bloquées, imposé aussi à l'interlocuteur)
+    if (_secureOn) {
+      try {
+        await CallMediaService().setPrivateMode(true);
+      } catch (e) {
+        chatLog('[Chat] ⚠️ force private call: $e');
+      }
+      if (!mounted) return;
+    }
+
     ref.read(callProvider.notifier).start(
           myUserId: myId,
           calleeId: otherId,
@@ -2022,7 +2501,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           calleeAvatar: widget.conversation.displayAvatar,
           type: type,
         );
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const CallPage()));
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const CallPage())).then((_) {
+      // la fin d'un appel lève la protection d'écran : on la remet
+      if (mounted && _secureOn) unawaited(_setProtection(true));
+    });
   }
 
   void _showPhotoPager(List<ChatMessage> imgs, int start) {
@@ -2105,8 +2587,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final convId = widget.conversationId;
     final replyId = _replyToId.isEmpty ? null : _replyToId;
     final mentions = List<String>.from(_mentionedUserIds);
-    final eph = _isEphemeral;
-    final ephDur = _ephemeralDuration;
+    // 🔐 mode sécurisé : éphémère obligatoire + photos à usage unique
+    final secure = _secureOn;
+    final eph = _effEphemeral;
+    final ephDur = _effEphemeralDuration;
 
     // ⚡ UI libérée immédiatement (comme WhatsApp)
     _draftTimer?.cancel();
@@ -2179,7 +2663,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           mentions: mentions,
           eph: eph,
           ephDur: ephDur,
-          viewOnce: payload.viewOnce,
+          viewOnce: payload.viewOnce || secure,
         );
         first = false;
       }
@@ -2400,6 +2884,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final int firstUnreadIdx = _firstUnreadId.isEmpty ? -1 : displayItems.indexWhere((it) => it.messages.first.id == _firstUnreadId);
     final pendingCount = _pending.length;
     final loading = msgNotifier.loadingMore;
+    final coverVisible = _secureOn && (_secureLocked || _secureCovered);
 
     return PopScope(
       canPop: !_selectionMode,
@@ -2408,10 +2893,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       },
       child: Scaffold(
         backgroundColor: ThixPolicy.surfaceSoft,
-        appBar: _selectionMode ? _buildSelectionAppBar(l10n) : _buildAppBar(l10n, callsVisible),
+        appBar: coverVisible ? null : (_selectionMode ? _buildSelectionAppBar(l10n) : _buildAppBar(l10n, callsVisible)),
         body: Stack(children: [
           Positioned.fill(child: RepaintBoundary(child: _buildWallpaper())),
           Column(children: [
+            if (_secureOn && !_selectionMode) _buildSecureBanner(l10n),
             if (_pinnedMessages.isNotEmpty && !_pinnedBarClosed && !_selectionMode) _buildPinnedBar(l10n),
             if (_searchActive && !_selectionMode) _buildSearchBar(l10n),
             Expanded(
@@ -2491,7 +2977,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                 isEditing: _editingMessageId.isNotEmpty,
                 isAgent: _isAgent,
                 isInternalNoteMode: _isInternalNoteMode,
-                isEphemeral: _isEphemeral,
+                isEphemeral: _effEphemeral,
                 onSubmit: _onSubmit,
                 onSendSticker: _sendSticker,
                 onCancelEdit: _cancelEdit,
@@ -2502,6 +2988,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             else
               _buildBlockedBanner(l10n),
           ]),
+          // 🔐 Écran opaque : verrou biométrique / app en arrière-plan
+          if (coverVisible) _buildSecureCover(l10n),
         ]),
       ),
     );
@@ -2640,6 +3128,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   // ==========================================================================
   void _showMessageMenu(ChatMessage msg, AppLocalizations l10n) {
     final me = _chatService.currentUserId;
+    final secure = _secureOn;
     final canEdit = _canEdit(msg);
     final canReply = !msg.isDeleted && !msg.isDeletedForAll;
     final canForward = !msg.isDeleted && !msg.isDeletedForAll && !msg.isViewOnce;
@@ -2671,7 +3160,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                       _setReply(msg);
                     },
                   ),
-                if (canForward)
+                // 🔐 Transfert désactivé en mode sécurisé
+                if (canForward && !secure)
                   ListTile(
                     leading: const Icon(Icons.forward_rounded, color: ThixPolicy.inkDeep),
                     title: Text(_tr(l10n, 'chat_forward', 'Transférer')),
@@ -2716,7 +3206,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                       _startEdit(msg);
                     },
                   ),
-                if (canForward && chatPlainTextOf(msg).trim().isNotEmpty)
+                // 🔐 Copie désactivée en mode sécurisé
+                if (canForward && !secure && chatPlainTextOf(msg).trim().isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.copy_rounded, color: ThixPolicy.inkDeep),
                     title: Text(_tr(l10n, 'chat_copy', 'Copier')),
@@ -2952,7 +3443,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         IconButton(
           tooltip: _tr(l10n, 'chat_copy', 'Copier'),
           icon: const Icon(Icons.copy_rounded, color: ThixPolicy.textMain),
-          onPressed: _selectedIds.isEmpty ? null : _copySelected,
+          onPressed: (_selectedIds.isEmpty || _secureOn) ? null : _copySelected,
         ),
         IconButton(
           tooltip: _tr(l10n, 'chat_delete', 'Supprimer'),
@@ -3047,6 +3538,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                   CertificationNameBadge(tier: tier, status: status, showLabel: false, iconSize: 15, padding: const EdgeInsets.only(left: 4))
                 else if (isLegacyVerified)
                   const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.verified_rounded, color: ThixPolicy.gold, size: 15)),
+                // 🔐 Cadenas : mode sécurisé actif
+                if (_secureOn)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 6),
+                    child: Icon(Icons.lock_rounded, size: 14, color: ThixPolicy.success),
+                  ),
                 // ✅ Pastille ESCALADÉ
                 if (widget.conversation.isEscalation)
                   Padding(
@@ -3121,6 +3618,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
               case 'calls':
                 _toggleCallBlock();
                 break;
+              case 'secure':
+                _toggleSecure();
+                break;
               case 'select':
                 final msgs = ref.read(chatMessagesProvider(widget.conversationId));
                 if (msgs.isNotEmpty) _enterSelection(msgs.first.id);
@@ -3144,6 +3644,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             _menuItem('starred', Icons.star_outline_rounded, ThixPolicy.gold, _tr(l10n, 'chat_starred', 'Favoris')),
             _menuItem('select', Icons.checklist_rounded, ThixPolicy.inkDeep, _tr(l10n, 'chat_select', 'Sélectionner')),
             _menuItem('wallpaper', Icons.wallpaper_rounded, ThixPolicy.inkDeep, _tr(l10n, 'chat_wallpaper', 'Fond d’écran')),
+            // 🔐 Mode sécurisé
+            PopupMenuItem<String>(
+              value: 'secure',
+              enabled: !_secureOn || _iEnabledSecure,
+              child: Row(children: [
+                Icon(
+                  _secureOn ? Icons.lock_open_rounded : Icons.shield_rounded,
+                  color: _secureOn ? (_iEnabledSecure ? ThixPolicy.danger : ThixPolicy.textMuted) : ThixPolicy.success,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    !_secureOn
+                        ? _tr(l10n, 'chat_secure_enable_menu', 'Activer le mode sécurisé')
+                        : (_iEnabledSecure
+                            ? _tr(l10n, 'chat_secure_disable_menu', 'Désactiver le mode sécurisé')
+                            : _tr(l10n, 'chat_secure_imposed', 'Mode sécurisé imposé par le contact')),
+                  ),
+                ),
+              ]),
+            ),
             if (!widget.conversation.isGroup)
               PopupMenuItem<String>(
                 value: 'calls',
@@ -3168,7 +3690,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
               ),
             _menuItem('escalate', Icons.arrow_upward, ThixPolicy.warning, _tr(l10n, 'chat_escalate', 'Escalader')),
             _menuItem('history', Icons.history, ThixPolicy.inkDeep, _tr(l10n, 'chat_history', 'Historique')),
-            if (_isAgent) _menuItem('export', Icons.download_rounded, ThixPolicy.textSecondary, _tr(l10n, 'chat_export', 'Exporter (CSV)')),
+            if (_isAgent && !_secureOn) _menuItem('export', Icons.download_rounded, ThixPolicy.textSecondary, _tr(l10n, 'chat_export', 'Exporter (CSV)')),
             if (widget.conversation.isGroup)
               _menuItem('group', Icons.info_outline, ThixPolicy.textSecondary, _tr(l10n, 'chat_group_info', 'Infos du groupe')),
           ],
@@ -3231,6 +3753,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     title: Text(label),
                     trailing: selected ? const Icon(Icons.check_circle, color: ThixPolicy.inkDeep) : null,
                     onTap: () {
+                      // 🔐 mode sécurisé : on ne peut pas désactiver l'éphémère
+                      if (_secureOn && value == null) {
+                        _showWarning(_tr(l10n, 'chat_secure_eph_forced', 'Messages éphémères imposés par le mode sécurisé.'));
+                        return;
+                      }
                       setState(() {
                         _ephemeralDuration = value;
                         _isEphemeral = value != null;
@@ -3370,8 +3897,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
                   final convId = widget.conversationId;
                   final replyId = _replyToId.isEmpty ? null : _replyToId;
-                  final eph = _isEphemeral;
-                  final ephDur = _ephemeralDuration;
+                  final eph = _effEphemeral;
+                  final ephDur = _effEphemeralDuration;
                   setState(() => _replyToId = '');
                   _enqueue(PendingMessage(
                     kind: 'text',
