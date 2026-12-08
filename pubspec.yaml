@@ -99,8 +99,7 @@ dependencies:
   gal: ^2.3.0
   screenshot_callback: ^3.0.1
   image_cropper: ^8.0.2
-  
-
+  screen_protector: ^1.4.1
   light_compressor_v2: ^1.11.0
   # ═══════════════════════════════════════════════════════════════════════
   # IDENTIFICATION & SCANNING
