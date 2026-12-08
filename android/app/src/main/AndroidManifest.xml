@@ -81,7 +81,7 @@
 
     <!-- ✅ AJOUTÉ : Lecture audio en arrière-plan (just_audio / audio_service) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Système & Badges d'icônes (Samsung, LG, Huawei, Xiaomi, etc.) -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="com.sec.android.provider.badge.permission.READ"/>
