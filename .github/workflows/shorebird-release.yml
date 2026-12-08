@@ -1,25 +1,27 @@
+
 # ═══════════════════════════════════════════════════════════════════════
 # THIX ID — RELEASE SHOREBIRD (OTA)
 #
-# SEUL workflow autorisé à produire des binaires distribués aux utilisateurs
-# (AAB Play Store + APK GitHub Release). Ces builds peuvent recevoir des
-# patchs Dart OTA via shorebird-patch.yml.
+# SEUL workflow autorisé à produire les binaires distribués aux utilisateurs.
+# AAB Play Store + APK GitHub Release.
 #
 # Déclenchement :
 #   - tag v*  → release + GitHub Release automatique
 #   - manuel  → release (+ GitHub Release si create_release=true)
 #
-# ⚠️ Règles :
-#   - pubspec.yaml est la SOURCE DE VÉRITÉ de la version (X.Y.Z+B).
-#     Le tag doit correspondre : v3.5.1 ↔ version: 3.5.1+26 (vérifié).
-#   - Chaque version ne peut être released qu'UNE FOIS côté Shorebird.
-#   - shorebird.yaml (app_id) doit être committé (`shorebird init`).
+# Règles :
+#   - pubspec.yaml = source de vérité de la version (X.Y.Z+B).
+#   - Le tag doit correspondre à la version de l'application.
+#   - Chaque version ne peut être released qu'une seule fois sur Shorebird.
+#   - shorebird.yaml doit être committé.
 # ═══════════════════════════════════════════════════════════════════════
+
 name: Shorebird Release (OTA)
 
 on:
   push:
     tags: ['v*']
+
   workflow_dispatch:
     inputs:
       create_release:
@@ -34,14 +36,16 @@ concurrency:
 
 env:
   JAVA_VERSION: "17"
-  # Version Flutter de Shorebird (stable actuelle). La release ET tous ses
-  # patchs futurs seront liés à cette version. Ne la changez qu'en bumpant
-  # la version de l'app (nouvelle release).
   FLUTTER_VERSION: "3.47.9"
   SYMBOLS_DIR: "build/app/outputs/symbols"
   SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
 
 jobs:
+
+  # ═════════════════════════════════════════════════════════════════════
+  # JOB 1 — TESTS ET ANALYSE
+  # ═════════════════════════════════════════════════════════════════════
+
   test-and-analyze:
     name: Test & Analyze
     runs-on: ubuntu-latest
@@ -93,11 +97,16 @@ jobs:
           fail_ci_if_error: false
         continue-on-error: true
 
+  # ═════════════════════════════════════════════════════════════════════
+  # JOB 2 — RELEASE SHOREBIRD
+  # ═════════════════════════════════════════════════════════════════════
+
   release:
     name: Build & Publish (Shorebird OTA)
     runs-on: ubuntu-latest
     needs: test-and-analyze
     timeout-minutes: 60
+
     permissions:
       contents: write
 
@@ -113,8 +122,9 @@ jobs:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      # Flutter "stock" : sert uniquement à pub get + build_runner (codegen).
-      # Le build release lui-même utilise le Flutter de Shorebird (même version).
+      # Flutter standard : pub get et génération du code.
+      # Le build release utilise le Flutter de Shorebird.
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -129,21 +139,28 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
+      # ═════════════════════════════════════════════════════════════════
+      # PATCH DES PLUGINS ANDROID
+      # ═════════════════════════════════════════════════════════════════
+
       - name: Patch plugins (jcenter, compileSdk, namespace, Kotlin)
         run: |
           set -euo pipefail
           PUB_DIR="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev"
 
-          # 1. jcenter() supprimé dans Gradle 9
-          grep -rl "jcenter()" "$PUB_DIR" --include=build.gradle --include=build.gradle.kts 2>/dev/null \
+          # 1. Remplacer jcenter() par mavenCentral()
+          grep -rl "jcenter()" "$PUB_DIR" \
+            --include=build.gradle \
+            --include=build.gradle.kts 2>/dev/null \
             | xargs -r sed -i 's/jcenter()/mavenCentral()/g'
 
-          # 2. compileSdkVersion < 30 -> 36
-          grep -rlE "compileSdkVersion[[:space:]]+(1[0-9]|2[0-9])\b" "$PUB_DIR" --include=build.gradle 2>/dev/null \
-            | xargs -r sed -i -E 's/compileSdkVersion[[:space:]]+(1[0-9]|2[0-9])\b/compileSdkVersion 36/g'
+          # 2. compileSdkVersion inférieur à 30 -> 36
+          grep -rlE "compileSdkVersion[[:space:]]+(1[0-9]|2[0-9])\b" \
+            "$PUB_DIR" --include=build.gradle 2>/dev/null \
+            | xargs -r sed -i -E \
+            's/compileSdkVersion[[:space:]]+(1[0-9]|2[0-9])\b/compileSdkVersion 36/g'
 
-          # 3. flutter_app_badger legacy manifest: AGP 8+ forbids package= in library manifests.
-          #    Its namespace must be declared in build.gradle instead.
+          # 3. flutter_app_badger : correction manifest
           for manifest in "$PUB_DIR"/flutter_app_badger-*/android/src/main/AndroidManifest.xml; do
             if [ -f "$manifest" ]; then
               sed -i -E 's/[[:space:]]+package="[^"]+"//g' "$manifest"
@@ -155,24 +172,33 @@ jobs:
               if ! grep -q "compileSdkVersion" "$f"; then
                 sed -i '0,/android[[:space:]]*{/s//android {\n    compileSdkVersion 36/' "$f"
               fi
+
               if ! grep -q "namespace" "$f"; then
                 sed -i '0,/android[[:space:]]*{/s//android {\n    namespace "fr.g123k.flutterappbadge.flutterappbadger"/' "$f"
               fi
             fi
           done
 
-          # 4. Kotlin languageVersion/apiVersion 1.x -> 2.0 (Kotlin 2.2 refuse 1.6)
-          grep -rlE "(languageVersion|apiVersion)|KOTLIN_1_" "$PUB_DIR" --include=build.gradle --include=build.gradle.kts 2>/dev/null \
+          # 4. Kotlin languageVersion/apiVersion 1.x -> 2.0
+          grep -rlE "(languageVersion|apiVersion)|KOTLIN_1_" \
+            "$PUB_DIR" \
+            --include=build.gradle \
+            --include=build.gradle.kts 2>/dev/null \
             | xargs -r sed -i -E \
               -e "s/(languageVersion|apiVersion)([[:space:]]*=[[:space:]]*|[[:space:]]+)[\"']1\.[0-9]+[\"']/\1\2\"2.0\"/g" \
               -e 's/KOTLIN_1_[0-9]+/KOTLIN_2_0/g'
 
           echo "=== sentry_flutter (Kotlin) ==="
-          grep -nE "languageVersion|apiVersion|jvmTarget|KOTLIN_" "$PUB_DIR"/sentry_flutter-*/android/build.gradle || true
+          grep -nE "languageVersion|apiVersion|jvmTarget|KOTLIN_" \
+            "$PUB_DIR"/sentry_flutter-*/android/build.gradle || true
 
           echo "=== flutter_app_badger ==="
           cat "$PUB_DIR"/flutter_app_badger-*/android/build.gradle || true
           cat "$PUB_DIR"/flutter_app_badger-*/android/src/main/AndroidManifest.xml || true
+
+      # ═════════════════════════════════════════════════════════════════
+      # GÉNÉRATION DU CODE
+      # ═════════════════════════════════════════════════════════════════
 
       - name: Generate code (build_runner)
         run: |
@@ -182,31 +208,40 @@ jobs:
             echo "No build_runner — skip"
           fi
 
+      # ═════════════════════════════════════════════════════════════════
+      # SIGNATURE ANDROID
+      # ═════════════════════════════════════════════════════════════════
+
       - name: Setup Android keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+
         run: |
           set -euo pipefail
+
           echo "Setting up Android keystore..."
 
           if [ -z "${KEYSTORE_B64}" ]; then
-            echo "Secret ANDROID_KEYSTORE_BASE64 is empty."
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 is empty."
             exit 1
           fi
+
           if [ -z "${STORE_PASSWORD}" ] || [ -z "${KEY_PASSWORD}" ] || [ -z "${KEY_ALIAS}" ]; then
-            echo "Missing ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD or ANDROID_KEY_ALIAS."
+            echo "::error::Missing Android signing secrets."
             exit 1
           fi
 
           mkdir -p android/app
 
-          printf '%s' "${KEYSTORE_B64}" | tr -d '\n\r\t ' | base64 --decode > android/app/keystore.jks
+          printf '%s' "${KEYSTORE_B64}" \
+            | tr -d '\n\r\t ' \
+            | base64 --decode > android/app/keystore.jks
 
           if [ ! -s android/app/keystore.jks ]; then
-            echo "Decoded keystore is empty. Check ANDROID_KEYSTORE_BASE64."
+            echo "::error::Decoded keystore is empty."
             exit 1
           fi
 
@@ -218,21 +253,107 @@ jobs:
           EOF
 
           sed -i 's/^[[:space:]]*//' android/key.properties
+
           echo "Keystore configured ($(wc -c < android/app/keystore.jks) bytes)"
+
+      # ═════════════════════════════════════════════════════════════════
+      # SHOREBIRD
+      # ═════════════════════════════════════════════════════════════════
 
       - name: 🐦 Setup Shorebird
         uses: shorebirdtech/setup-shorebird@v1
         with:
           cache: true
 
-      # ── GARDE-FOUS : shorebird.yaml présent + tag aligné sur pubspec ──
+      # ═════════════════════════════════════════════════════════════════
+      # CORRECTION DU PROBLÈME NDK 28.2.13676358
+      # Installation explicite + 3 tentatives + vérification.
+      # ═════════════════════════════════════════════════════════════════
+
+      - name: Install and verify Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          NDK_VERSION="28.2.13676358"
+
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::Android SDK path not found."
+            exit 1
+          fi
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found: $SDKMANAGER"
+            exit 1
+          fi
+
+          echo "Android SDK: $SDK_ROOT"
+          echo "Required NDK: $NDK_VERSION"
+
+          echo "=== Disk space ==="
+          df -h
+
+          # Accept Android SDK licenses
+          yes | "$SDKMANAGER" \
+            --sdk_root="$SDK_ROOT" \
+            --licenses >/dev/null 2>&1 || true
+
+          # Retry installation up to 3 times
+          INSTALLED=false
+
+          for attempt in 1 2 3; do
+            echo ""
+            echo "NDK installation attempt $attempt/3"
+
+            # Remove incomplete installation and temporary downloads
+            rm -rf "$SDK_ROOT/ndk/$NDK_VERSION"
+            rm -rf "$SDK_ROOT/.temp"
+
+            if "$SDKMANAGER" \
+              --sdk_root="$SDK_ROOT" \
+              --install "ndk;$NDK_VERSION"; then
+
+              if [ -f "$SDK_ROOT/ndk/$NDK_VERSION/source.properties" ]; then
+                INSTALLED=true
+                break
+              fi
+            fi
+
+            echo "NDK installation failed."
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Retrying in 10 seconds..."
+              sleep 10
+            fi
+          done
+
+          if [ "$INSTALLED" != "true" ]; then
+            echo "::error::NDK $NDK_VERSION installation failed after 3 attempts."
+            exit 1
+          fi
+
+          echo ""
+          echo "=== Installed NDK information ==="
+
+          cat "$SDK_ROOT/ndk/$NDK_VERSION/source.properties"
+
+          echo ""
+          echo "NDK installation verified successfully."
+
+      # ═════════════════════════════════════════════════════════════════
+      # VÉRIFICATION CONFIGURATION SHOREBIRD ET VERSION
+      # ═════════════════════════════════════════════════════════════════
+
       - name: Verify Shorebird config & version
         id: version
         run: |
           set -euo pipefail
 
           if [ ! -f shorebird.yaml ]; then
-            echo "::error::shorebird.yaml manquant. Lancez 'shorebird init' en local et committez le fichier."
+            echo "::error::shorebird.yaml missing. Run shorebird init and commit the file."
             exit 1
           fi
 
@@ -241,15 +362,16 @@ jobs:
           BUILD_NUMBER=${PUBSPEC_VERSION##*+}
 
           if [[ ! "$PUBSPEC_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
-            echo "::error::Version pubspec invalide: '$PUBSPEC_VERSION' (attendu X.Y.Z+B)"
+            echo "::error::Invalid pubspec version: '$PUBSPEC_VERSION' (expected X.Y.Z+B)"
             exit 1
           fi
 
-          # Le tag DOIT correspondre au pubspec (fin de la dérive tag/version).
+          # Verify tag against pubspec version
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG_VERSION="${GITHUB_REF#refs/tags/v}"
+
             if [[ "$TAG_VERSION" != "$VERSION" ]]; then
-              echo "::error::Tag v$TAG_VERSION ≠ pubspec $PUBSPEC_VERSION. Alignez pubspec.yaml (version: $TAG_VERSION+XX) AVANT de tagger."
+              echo "::error::Tag v$TAG_VERSION does not match pubspec $PUBSPEC_VERSION."
               exit 1
             fi
           fi
@@ -257,13 +379,13 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
           echo "full_version=$PUBSPEC_VERSION" >> "$GITHUB_OUTPUT"
+
           echo "Release Shorebird: $PUBSPEC_VERSION (Flutter $FLUTTER_VERSION)"
 
-      # ── BUILD + ENREGISTREMENT DE LA RELEASE CHEZ SHOREBIRD ──
-      # --artifact apk → produit AAB (Play Store) + APK universel (GitHub).
-      # PAS de --split-per-abi : incompatible Shorebird (versionCode par split).
-      # Les --dart-define sont enregistrés par Shorebird : tout patch devra
-      # utiliser EXACTEMENT les mêmes valeurs.
+      # ═════════════════════════════════════════════════════════════════
+      # BUILD + ENREGISTREMENT RELEASE SHOREBIRD
+      # ═════════════════════════════════════════════════════════════════
+
       - name: 🚀 Shorebird Release (AAB + APK, obfuscated)
         run: |
           shorebird release android \
@@ -275,6 +397,10 @@ jobs:
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} \
             -- --android-skip-build-dependency-validation
 
+      # ═════════════════════════════════════════════════════════════════
+      # LOCALISATION DES BINAIRES ET CHECKSUMS
+      # ═════════════════════════════════════════════════════════════════
+
       - name: Locate artifacts, checksums & symbols
         id: artifacts
         run: |
@@ -284,18 +410,20 @@ jobs:
           APK=$(find build/app/outputs -type f -name "app-release.apk" | head -n1)
 
           if [ -z "$AAB" ]; then
-            echo "::error::AAB introuvable après shorebird release."
+            echo "::error::AAB not found after Shorebird release."
             find build/app/outputs -type f | head -50
             exit 1
           fi
+
           if [ -z "$APK" ]; then
-            echo "::error::APK introuvable après shorebird release (--artifact apk)."
+            echo "::error::APK not found after Shorebird release."
             find build/app/outputs -type f | head -50
             exit 1
           fi
 
           echo "aab_path=$AAB" >> "$GITHUB_OUTPUT"
           echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
+
           echo "AAB: $AAB"
           echo "APK: $APK"
 
@@ -305,11 +433,18 @@ jobs:
           if [ -d "$SYMBOLS_DIR" ] && [ -n "$(ls -A "$SYMBOLS_DIR")" ]; then
             tar -czf build/app/outputs/symbols.tar.gz \
               -C "$(dirname "$SYMBOLS_DIR")" "$(basename "$SYMBOLS_DIR")"
-            sha256sum build/app/outputs/symbols.tar.gz > build/app/outputs/symbols.tar.gz.sha256
+
+            sha256sum build/app/outputs/symbols.tar.gz \
+              > build/app/outputs/symbols.tar.gz.sha256
+
             ls -lh build/app/outputs/symbols.tar.gz
           else
-            echo "⚠️ WARNING: No symbols found in $SYMBOLS_DIR"
+            echo "WARNING: No symbols found in $SYMBOLS_DIR"
           fi
+
+      # ═════════════════════════════════════════════════════════════════
+      # UPLOAD AAB
+      # ═════════════════════════════════════════════════════════════════
 
       - name: Upload App Bundle (OTA)
         uses: actions/upload-artifact@v4
@@ -321,6 +456,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # ═════════════════════════════════════════════════════════════════
+      # UPLOAD APK
+      # ═════════════════════════════════════════════════════════════════
+
       - name: Upload APK universel (OTA)
         uses: actions/upload-artifact@v4
         with:
@@ -330,6 +469,10 @@ jobs:
             ${{ steps.artifacts.outputs.apk_path }}.sha256
           if-no-files-found: error
           retention-days: 30
+
+      # ═════════════════════════════════════════════════════════════════
+      # UPLOAD SYMBOLS
+      # ═════════════════════════════════════════════════════════════════
 
       - name: Upload Debug Symbols
         uses: actions/upload-artifact@v4
@@ -341,24 +484,31 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+      # ═════════════════════════════════════════════════════════════════
+      # GITHUB RELEASE
+      # ═════════════════════════════════════════════════════════════════
+
       - name: Create GitHub Release
         if: |
           startsWith(github.ref, 'refs/tags/v') ||
-          (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true')
+          (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
         uses: softprops/action-gh-release@v2
+
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: Release v${{ steps.version.outputs.version }}
           draft: false
           prerelease: false
+
           body: |
-            ## ✅ Build Shorebird OTA — THIX ID ${{ steps.version.outputs.full_version }}
+            ## Build Shorebird OTA — THIX ID ${{ steps.version.outputs.full_version }}
 
             - **AAB** → à uploader sur la Play Console (build patchable OTA).
             - **APK universel** → distribution directe (WhatsApp, site, GitHub).
               Les appareils installés via cet APK reçoivent les patchs Dart OTA.
-            - Correctif Dart sans store : workflow **Shorebird Patch (OTA)**
-              avec `release_version=${{ steps.version.outputs.full_version }}`.
+            - Correctif Dart sans store : workflow Shorebird Patch (OTA)
+              avec release_version=${{ steps.version.outputs.full_version }}.
+
           files: |
             ${{ steps.artifacts.outputs.aab_path }}
             ${{ steps.artifacts.outputs.aab_path }}.sha256
@@ -366,38 +516,54 @@ jobs:
             ${{ steps.artifacts.outputs.apk_path }}.sha256
             build/app/outputs/symbols.tar.gz
             build/app/outputs/symbols.tar.gz.sha256
+
           generate_release_notes: true
+
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ═════════════════════════════════════════════════════════════════
+      # RÉSUMÉ
+      # ═════════════════════════════════════════════════════════════════
 
       - name: Summary
         if: always()
         run: |
           {
-            echo "## 🐦 Shorebird Release"
+            echo "## Shorebird Release"
             echo ""
             echo "**Version:** ${{ steps.version.outputs.full_version }}"
             echo "**Flutter:** ${{ env.FLUTTER_VERSION }}"
+            echo "**NDK:** 28.2.13676358"
             echo ""
             echo "### Prochaines étapes"
             echo "1. Uploader l'AAB sur la Play Console."
-            echo "2. Distribuer l'APK universel (GitHub Release)."
-            echo "3. Pour un hotfix Dart : workflow « Shorebird Patch (OTA) »"
-            echo "   avec release_version = ${{ steps.version.outputs.full_version }}"
+            echo "2. Distribuer l'APK universel."
+            echo "3. Pour un hotfix Dart : workflow Shorebird Patch (OTA)."
+            echo "   release_version = ${{ steps.version.outputs.full_version }}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ═════════════════════════════════════════════════════════════════════
+  # JOB 3 — NOTIFICATION EN CAS D'ÉCHEC
+  # ═════════════════════════════════════════════════════════════════════
 
   notify:
     name: Notify on Failure
     runs-on: ubuntu-latest
-    needs: [test-and-analyze, release]
+
+    needs:
+      - test-and-analyze
+      - release
+
     if: always() && (needs.test-and-analyze.result == 'failure' || needs.release.result == 'failure')
+
     timeout-minutes: 5
 
     steps:
       - name: Notify failure
         run: |
           {
-            echo "## ❌ Shorebird Release Failed"
+            echo "## Shorebird Release Failed"
             echo ""
             echo "**Workflow:** ${{ github.workflow }}"
             echo "**Run:** ${{ github.run_id }}"
