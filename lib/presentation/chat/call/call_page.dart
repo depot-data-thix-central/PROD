@@ -1,19 +1,21 @@
 // lib/presentation/chat/call/call_page.dart
 //
 // ============================================================================
-// CALL PAGE — v3.2 (Group Calls + réseau faible)
+// CALL PAGE — v4.0
 // ============================================================================
-// NEW v3.2 : statuts « Connexion lente… », « Reconnexion… », « Connexion
-//            instable » + badge « Réseau faible » (comme WhatsApp)
-// FIX v3.1 : markCallPageOpened / markCallPageClosed restaurés
-// FIX v3.1 : vidéo distante 1-to-1 de nouveau affichée (remoteUid)
-// FIX v3.1 : textes de secours si une clé l10n est absente
-// FIX v3.1 : invitation → addInvitedUser + promoteToGroup + type d'appel réel
+// NEW v4.0 : design mûr (verre dépoli, barre de contrôles), mode PRIVÉ /
+//            NORMAL, bascule audio ↔ vidéo dans les deux sens, partage
+//            d'écran (ma caméra en petit cercle), appels de groupe
+//            (grille adaptative, qui parle, vidéo par participant),
+//            menu « Plus » (privé, audio seul, caméra, inviter, signaler).
+// Hérite v3.2 : statuts réseau, invitation, fermeture auto sur erreur.
 // ============================================================================
 
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,18 +26,17 @@ import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/models/chat/call_status.dart';
 import 'package:thix_id/presentation/chat/call/call_ui_state.dart';
 import 'package:thix_id/presentation/chat/call/providers/call_provider.dart';
-import 'package:thix_id/presentation/chat/call/widgets/call_controls_panel.dart';
 import 'package:thix_id/services/chat/call_service.dart';
 import 'package:thix_id/presentation/chat/providers/chat_providers.dart'
     show supabaseClientProvider, supabaseUserIdProvider;
 
-const double _kAvatarRadius = 64.0;
 const double _kPipWidth = 100.0;
 const double _kPipHeight = 150.0;
+const double _kBubble = 96.0;
 const Duration _kAutoCloseDelay = Duration(seconds: 4);
 const Duration _kSlowConnectDelay = Duration(seconds: 12);
+const Color _kPrivateColor = Color(0xFF1B8F5A);
 
-/// Traduction avec texte de secours si la clé est absente du fichier l10n.
 String _t(AppLocalizations l10n, String key, String fallback) {
   try {
     final v = l10n.t(key);
@@ -46,6 +47,8 @@ String _t(AppLocalizations l10n, String key, String fallback) {
   }
 }
 
+enum _Mode { avatar, single, group, remoteShare, localShare }
+
 class CallPage extends ConsumerStatefulWidget {
   const CallPage({super.key});
 
@@ -55,26 +58,38 @@ class CallPage extends ConsumerStatefulWidget {
 
 class _CallPageState extends ConsumerState<CallPage> {
   late final CallMediaService _media;
+  late final Listenable _mediaChanges;
   Timer? _autoCloseTimer;
   Timer? _slowTimer;
   bool _isHangingUp = false;
   bool _closed = false;
   bool _errorShown = false;
   bool _slowConnect = false;
-  Offset _pipPosition = const Offset(16, 100);
+  Offset _pipPosition = const Offset(16, 120);
+  Offset? _bubble;
 
   @override
   void initState() {
     super.initState();
     _media = ref.read(callMediaServiceProvider);
-    markCallPageOpened(); // la barre « Appel en cours » se masque
+    markCallPageOpened();
 
-    // État réseau : rafraîchit l'écran quand il change
-    _media.reconnecting.addListener(_onNetChanged);
-    _media.remoteWeak.addListener(_onNetChanged);
-    _media.networkQuality.addListener(_onNetChanged);
+    _mediaChanges = Listenable.merge([
+      _media.reconnecting,
+      _media.remoteWeak,
+      _media.networkQuality,
+      _media.privateMode,
+      _media.privateByPeer,
+      _media.speakerOn,
+      _media.localVideoOn,
+      _media.audioOnly,
+      _media.screenSharing,
+      _media.remoteVideoUids,
+      _media.speakingUids,
+      _media.remoteSharers,
+    ]);
+    _mediaChanges.addListener(_onMediaChanged);
 
-    // Après 12 s sans connexion établie → « Connexion lente… »
     _slowTimer = Timer(_kSlowConnectDelay, () {
       if (!mounted) return;
       setState(() => _slowConnect = true);
@@ -89,19 +104,18 @@ class _CallPageState extends ConsumerState<CallPage> {
 
   @override
   void dispose() {
-    _media.reconnecting.removeListener(_onNetChanged);
-    _media.remoteWeak.removeListener(_onNetChanged);
-    _media.networkQuality.removeListener(_onNetChanged);
+    _mediaChanges.removeListener(_onMediaChanged);
     _slowTimer?.cancel();
     _autoCloseTimer?.cancel();
-    markCallPageClosed(); // la barre réapparaît si l'appel continue
+    markCallPageClosed();
     super.dispose();
   }
 
-  void _onNetChanged() {
+  void _onMediaChanged() {
     if (mounted) setState(() {});
   }
 
+  // ── Navigation / erreurs ────────────────────────────────────────────
   void _closePage() {
     if (_closed || !mounted) return;
     _closed = true;
@@ -117,6 +131,18 @@ class _CallPageState extends ConsumerState<CallPage> {
     }
   }
 
+  void _snack(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? ThixPolicy.danger : null,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
   void _handleCallError(String? error) {
     if (_errorShown || !mounted) return;
     _errorShown = true;
@@ -124,25 +150,13 @@ class _CallPageState extends ConsumerState<CallPage> {
     final l10n = AppLocalizations.of(context);
     final message = error ?? _t(l10n, 'call_error_generic', 'Une erreur est survenue');
     HapticFeedback.heavyImpact();
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(children: [
-          const Icon(Icons.error_outline_rounded, color: Colors.white, size: 20),
-          const SizedBox(width: 12),
-          Expanded(child: Text(message, style: const TextStyle(fontSize: 14))),
-        ]),
-        backgroundColor: ThixPolicy.danger,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 5),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    );
+    _snack(message, error: true);
 
     _autoCloseTimer?.cancel();
     _autoCloseTimer = Timer(_kAutoCloseDelay, _closePage);
   }
 
+  // ── Helpers ─────────────────────────────────────────────────────────
   String _formatDuration(Duration d) {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -150,7 +164,6 @@ class _CallPageState extends ConsumerState<CallPage> {
     return h > 0 ? '$h:$m:$s' : '$m:$s';
   }
 
-  /// Liste des participants distants (1-to-1 ou groupe).
   List<int> _remotes(CallState state) {
     if (state.isGroup) return state.remoteUids;
     final r = state.remoteUid;
@@ -190,12 +203,14 @@ class _CallPageState extends ConsumerState<CallPage> {
     }
   }
 
+  // ── Actions ─────────────────────────────────────────────────────────
   Future<void> _hangUp() async {
     if (_isHangingUp) return;
     setState(() => _isHangingUp = true);
     HapticFeedback.mediumImpact();
 
     try {
+      if (_media.screenSharing.value) await _media.stopScreenShare();
       await ref.read(callProvider.notifier).hangUp();
     } catch (_) {}
     _closePage();
@@ -206,35 +221,73 @@ class _CallPageState extends ConsumerState<CallPage> {
     ref.read(callProvider.notifier).toggleMute();
   }
 
-  void _toggleVideo() {
+  Future<void> _toggleVideo() async {
     HapticFeedback.selectionClick();
-    ref.read(callProvider.notifier).toggleVideo();
+    final turnOn = !_media.localVideoOn.value;
+    final ok = await _media.setLocalVideo(turnOn);
+    if (!ok && mounted) {
+      _snack(turnOn
+          ? 'Impossible d\'activer la caméra (autorisation requise).'
+          : 'Impossible de couper la caméra.');
+    }
   }
 
   void _switchCamera() {
     HapticFeedback.selectionClick();
-    ref.read(callProvider.notifier).switchCamera();
+    _media.switchCamera();
   }
 
   void _toggleSpeaker() {
     HapticFeedback.selectionClick();
-    ref.read(callProvider.notifier).toggleSpeaker();
+    if (_media.isPrivate) {
+      _snack('Haut-parleur désactivé en mode privé.');
+      return;
+    }
+    _media.setSpeaker(!_media.speakerOn.value);
   }
 
-  /// Réduit l'appel : la page se ferme, l'appel continue, la barre apparaît.
+  Future<void> _toggleShare() async {
+    HapticFeedback.selectionClick();
+    if (kIsWeb) {
+      _snack('Le partage d\'écran n\'est pas disponible sur le web.');
+      return;
+    }
+    if (_media.screenSharing.value) {
+      await _media.stopScreenShare();
+      return;
+    }
+    final ok = await _media.startScreenShare();
+    if (!ok) _snack('Impossible de démarrer le partage d\'écran.', error: true);
+  }
+
+  Future<void> _togglePrivate() async {
+    HapticFeedback.selectionClick();
+    final next = !_media.privateMode.value;
+    await _media.setPrivateMode(next);
+    _snack(next
+        ? 'Mode privé : haut-parleur coupé et captures bloquées, aussi chez votre interlocuteur.'
+        : 'Mode normal.');
+  }
+
+  Future<void> _toggleAudioOnly() async {
+    HapticFeedback.selectionClick();
+    await _media.setAudioOnly(!_media.audioOnly.value);
+  }
+
   void _minimize() {
     HapticFeedback.selectionClick();
     Navigator.maybePop(context);
   }
 
-  // ── Invitation d'un participant ─────────────────────────────────────
+  // ── Invitation ──────────────────────────────────────────────────────
   void _inviteParticipant() {
     HapticFeedback.selectionClick();
     final state = ref.read(callProvider);
     final channel = state.channelName;
     if (channel == null || channel.isEmpty || !state.isActive) return;
 
-    final callType = state.isVideo ? 'video' : 'audio';
+    final callType =
+        (_media.localVideoOn.value || state.isVideo) ? 'video' : 'audio';
 
     showModalBottomSheet(
       context: context,
@@ -249,19 +302,93 @@ class _CallPageState extends ConsumerState<CallPage> {
           notifier.promoteToGroup();
 
           Navigator.pop(ctx);
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('$name a été invité à rejoindre l\'appel.'),
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-          );
+          _snack('$name a été invité à rejoindre l\'appel.');
         },
       ),
     );
   }
 
+  // ── Signalement ─────────────────────────────────────────────────────
+  void _openReport() {
+    final state = ref.read(callProvider);
+    const reasons = [
+      'Harcèlement ou insultes',
+      'Contenu inapproprié',
+      'Arnaque ou fraude',
+      'Enregistrement non autorisé',
+      'Autre',
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _SheetShell(
+        title: 'Signaler cet appel',
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final r in reasons)
+              ListTile(
+                leading: const Icon(Icons.flag_outlined, color: Colors.orange),
+                title: Text(r),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _sendReport(state.channelName, r);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendReport(String? channel, String reason) async {
+    try {
+      final db = ref.read(supabaseClientProvider);
+      await db.from('call_reports').insert({
+        'channel_name': channel,
+        'reporter_id': ref.read(supabaseUserIdProvider),
+        'reason': reason,
+      });
+      _snack('Signalement envoyé. Merci.');
+    } catch (e) {
+      debugPrint('[CallPage] ❌ Report failed: $e');
+      _snack('Impossible d\'envoyer le signalement.', error: true);
+    }
+  }
+
+  // ── Menu « Plus » ───────────────────────────────────────────────────
+  void _openMore() {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => _MoreSheet(
+        media: _media,
+        onTogglePrivate: _togglePrivate,
+        onToggleAudioOnly: _toggleAudioOnly,
+        onSwitchCamera: () {
+          Navigator.pop(ctx);
+          _switchCamera();
+        },
+        onInvite: () {
+          Navigator.pop(ctx);
+          _inviteParticipant();
+        },
+        onMinimize: () {
+          Navigator.pop(ctx);
+          _minimize();
+        },
+        onReport: () {
+          Navigator.pop(ctx);
+          _openReport();
+        },
+      ),
+    );
+  }
+
+  // ── BUILD ───────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -279,31 +406,42 @@ class _CallPageState extends ConsumerState<CallPage> {
 
     final state = ref.watch(callProvider);
     final engine = _media.engine;
-    final engineReady = engine != null;
     final channelId = state.channelName;
     final hasChannel = channelId != null && channelId.isNotEmpty;
+    final ready = engine != null && hasChannel;
+    final size = MediaQuery.of(context).size;
 
     final remotes = _remotes(state);
-    final remoteCount = remotes.length;
+    final remoteVideos = _media.remoteVideoUids.value;
+    final sharers = _media.remoteSharers.value;
+    final sharerUid = sharers.isEmpty ? null : sharers.first;
+    final localVideo = _media.localVideoOn.value && engine != null;
+    final sharing = _media.screenSharing.value;
 
-    final showGrid = state.isGroup && remoteCount > 1;
-    final isSingleRemoteVideo = state.isVideo &&
-        !showGrid &&
-        remoteCount == 1 &&
-        engineReady &&
-        hasChannel;
-    final showLocalFull = state.isVideo &&
-        !state.videoOff &&
-        engineReady &&
-        !showGrid &&
-        !isSingleRemoteVideo;
+    _Mode mode;
+    if (sharerUid != null && ready) {
+      mode = _Mode.remoteShare;
+    } else if (sharing) {
+      mode = _Mode.localShare;
+    } else if (remotes.length > 1) {
+      mode = _Mode.group;
+    } else if (remotes.length == 1 && remoteVideos.contains(remotes.first) && ready) {
+      mode = _Mode.single;
+    } else {
+      mode = _Mode.avatar;
+    }
 
+    final hasAnyVideo = localVideo || remoteVideos.isNotEmpty;
     final statusLabel = _getStatusLabel(state, l10n);
-    final displayName = showGrid
-        ? 'Appel de groupe'
+    final displayName = remotes.length > 1
+        ? 'Appel de groupe (${remotes.length + 1})'
         : (state.remoteName ?? _t(l10n, 'call_unknown_contact', 'Contact inconnu'));
 
+    final showPip = localVideo &&
+        (mode == _Mode.single || mode == _Mode.avatar || mode == _Mode.remoteShare);
+
     return Scaffold(
+      backgroundColor: ThixPolicy.primaryDeep,
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -311,70 +449,138 @@ class _CallPageState extends ConsumerState<CallPage> {
             end: Alignment.bottomCenter,
             colors: [
               ThixPolicy.primaryDeep,
-              ThixPolicy.primary.withOpacity(0.8),
-              ThixPolicy.surface,
+              ThixPolicy.primary.withOpacity(0.85),
+              ThixPolicy.primaryDeep,
             ],
-            stops: const [0.0, 0.5, 1.0],
+            stops: const [0.0, 0.55, 1.0],
           ),
         ),
         child: SafeArea(
           child: Stack(
             children: [
-              _buildMainArea(state, engine, remotes, showGrid, isSingleRemoteVideo,
-                  showLocalFull, l10n),
+              _buildMain(mode, state, engine, remotes, sharerUid, size, l10n),
 
+              // Dégradés de lisibilité
               Positioned.fill(
                 child: IgnorePointer(
-                  child: Container(
+                  child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Colors.black.withOpacity(0.3),
+                          Colors.black.withOpacity(0.35),
                           Colors.transparent,
-                          Colors.black.withOpacity(0.6),
+                          Colors.transparent,
+                          Colors.black.withOpacity(0.55),
                         ],
-                        stops: const [0.0, 0.4, 1.0],
+                        stops: const [0.0, 0.25, 0.65, 1.0],
                       ),
                     ),
                   ),
                 ),
               ),
 
-              _buildHeader(displayName, statusLabel, state),
+              _buildHeader(displayName, statusLabel, hasAnyVideo),
 
-              if (state.isActive && hasChannel)
-                Positioned(
-                  top: 80,
-                  right: 16,
-                  child: FloatingActionButton.small(
-                    heroTag: 'add_participant',
-                    backgroundColor: Colors.white.withOpacity(0.2),
-                    elevation: 0,
-                    onPressed: _inviteParticipant,
-                    child: const Icon(Icons.person_add_alt_1,
-                        color: Colors.white, size: 20),
+              if (showPip && engine != null) _buildPip(engine, size),
+
+              _buildControls(state),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Zone principale ─────────────────────────────────────────────────
+  Widget _buildMain(
+    _Mode mode,
+    CallState state,
+    RtcEngine? engine,
+    List<int> remotes,
+    int? sharerUid,
+    Size size,
+    AppLocalizations l10n,
+  ) {
+    switch (mode) {
+      case _Mode.remoteShare:
+        return _buildRemoteShare(state, engine!, sharerUid!, size);
+      case _Mode.localShare:
+        return _buildLocalShare(state, engine, size);
+      case _Mode.group:
+        return _buildGroupGrid(state, engine, remotes);
+      case _Mode.single:
+        final uid = remotes.first;
+        return Positioned.fill(
+          child: RepaintBoundary(
+            child: AgoraVideoView(
+              key: ValueKey('remote_single_$uid'),
+              controller: VideoViewController.remote(
+                rtcEngine: engine!,
+                canvas: VideoCanvas(uid: uid),
+                connection: RtcConnection(channelId: state.channelName!),
+              ),
+            ),
+          ),
+        );
+      case _Mode.avatar:
+        return _buildAvatarCenter(state, l10n);
+    }
+  }
+
+  Widget _buildAvatarCenter(CallState state, AppLocalizations l10n) {
+    final name =
+        state.remoteName ?? _t(l10n, 'call_unknown_contact', 'Contact inconnu');
+    final speaking = _media.speakingUids.value.isNotEmpty;
+
+    return Positioned.fill(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 120),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: speaking
+                        ? Colors.greenAccent.withOpacity(0.9)
+                        : Colors.white.withOpacity(0.15),
+                    width: 3,
                   ),
                 ),
-
-              if (state.isVideo &&
-                  !state.videoOff &&
-                  engineReady &&
-                  !showLocalFull)
-                _buildDraggablePip(engine),
-
-              _buildStatusIndicators(state),
-
-              CallControlsPanel(
-                state: state,
-                l10n: l10n,
-                onToggleMute: _toggleMute,
-                onToggleVideo: _toggleVideo,
-                onSwitchCamera: _switchCamera,
-                onToggleSpeaker: _toggleSpeaker,
-                onHangUp: _hangUp,
-                isHangingUp: _isHangingUp,
+                child: _AvatarCircle(
+                    url: state.remoteAvatar, name: name, size: 132),
+              ),
+              const SizedBox(height: 22),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              _GlassChip(
+                child: Text(
+                  _getStatusLabel(state, l10n),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500),
+                ),
               ),
             ],
           ),
@@ -383,266 +589,61 @@ class _CallPageState extends ConsumerState<CallPage> {
     );
   }
 
-  Widget _buildMainArea(
-    CallState state,
-    RtcEngine? engine,
-    List<int> remotes,
-    bool showGrid,
-    bool isSingleRemoteVideo,
-    bool showLocalFull,
-    AppLocalizations l10n,
-  ) {
-    if (showGrid) {
-      return Positioned.fill(
-        child: Padding(
-          padding: const EdgeInsets.only(top: 130, bottom: 180, left: 16, right: 16),
-          child: GridView.builder(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: remotes.length > 4 ? 3 : 2,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-              childAspectRatio: 0.75,
-            ),
-            itemCount: remotes.length,
-            itemBuilder: (context, index) {
-              final uid = remotes[index];
-              final peer = state.peers[uid];
+  // Un participant partage son écran : plein écran + cercle du présentateur
+  Widget _buildRemoteShare(CallState state, RtcEngine engine, int uid, Size size) {
+    final peer = state.peers[uid];
+    final name = peer?.name ?? state.remoteName ?? 'Participant';
+    final avatar = peer?.avatarUrl ?? state.remoteAvatar;
+    final speaking = _media.speakingUids.value.contains(uid);
 
-              if (state.isVideo && engine != null && state.channelName != null) {
-                return ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      AgoraVideoView(
-                        key: ValueKey('remote_grid_$uid'),
-                        controller: VideoViewController.remote(
-                          rtcEngine: engine,
-                          canvas: VideoCanvas(uid: uid),
-                          connection: RtcConnection(channelId: state.channelName!),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 8,
-                        left: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.6),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            peer?.name ?? 'Participant',
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      )
-                    ],
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 118, bottom: 235),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  color: Colors.black,
+                  child: AgoraVideoView(
+                    key: ValueKey('remote_share_$uid'),
+                    controller: VideoViewController.remote(
+                      rtcEngine: engine,
+                      canvas: VideoCanvas(
+                          uid: uid, renderMode: RenderModeType.renderModeFit),
+                      connection: RtcConnection(channelId: state.channelName!),
+                    ),
                   ),
-                );
-              }
-
-              return Container(
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    CircleAvatar(
-                      radius: 30,
-                      backgroundColor: Colors.white.withOpacity(0.2),
-                      backgroundImage: peer?.avatarUrl != null
-                          ? NetworkImage(peer!.avatarUrl!)
-                          : null,
-                      child: peer?.avatarUrl == null
-                          ? const Icon(Icons.person, size: 40, color: Colors.white)
-                          : null,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      peer?.name ?? 'Participant',
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      );
-    }
-
-    if (isSingleRemoteVideo && engine != null && remotes.isNotEmpty) {
-      final uid = remotes.first;
-      return Positioned.fill(
-        child: RepaintBoundary(
-          child: AgoraVideoView(
-            key: ValueKey('remote_single_$uid'),
-            controller: VideoViewController.remote(
-              rtcEngine: engine,
-              canvas: VideoCanvas(uid: uid),
-              connection: RtcConnection(channelId: state.channelName!),
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (showLocalFull && engine != null) {
-      return Positioned.fill(
-        child: RepaintBoundary(
-          child: AgoraVideoView(
-            key: const ValueKey('local_full'),
-            controller: VideoViewController(
-              rtcEngine: engine,
-              canvas: const VideoCanvas(uid: 0),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return _buildAvatarFallback(state, l10n);
-  }
-
-  Widget _buildAvatarFallback(CallState state, AppLocalizations l10n) {
-    final remoteName =
-        state.remoteName ?? _t(l10n, 'call_unknown_contact', 'Contact inconnu');
-
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                    color: Colors.black.withOpacity(0.3),
-                    blurRadius: 20,
-                    spreadRadius: 5),
-              ],
-            ),
-            child: CircleAvatar(
-              radius: _kAvatarRadius,
-              backgroundColor: Colors.white,
-              backgroundImage:
-                  state.remoteAvatar != null ? NetworkImage(state.remoteAvatar!) : null,
-              child: state.remoteAvatar == null
-                  ? Icon(Icons.person,
-                      size: _kAvatarRadius * 0.8, color: ThixPolicy.primary)
-                  : null,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            remoteName,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              _getStatusLabel(state, l10n),
-              style: const TextStyle(
-                  color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader(String displayName, String statusLabel, CallState state) {
-    return Positioned(
-      top: 16,
-      left: 16,
-      right: 16,
-      child: Row(
-        children: [
-          Semantics(
-            button: true,
-            label: 'Réduire l’appel',
-            child: Material(
-              color: Colors.white.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(12),
-              child: InkWell(
-                onTap: _minimize,
-                borderRadius: BorderRadius.circular(12),
-                child: const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Icon(Icons.keyboard_arrow_down_rounded,
-                      color: Colors.white, size: 28),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  displayName,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    shadows: [Shadow(color: Colors.black26, blurRadius: 4)],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  statusLabel,
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.8),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ],
+          Positioned(
+            top: 122,
+            left: 12,
+            child: _GlassChip(
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.screen_share_rounded,
+                    color: Colors.white, size: 16),
+                const SizedBox(width: 6),
+                Text('$name partage son écran',
+                    style: const TextStyle(color: Colors.white, fontSize: 12)),
+              ]),
             ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: state.isVideo
-                  ? Colors.blue.withOpacity(0.8)
-                  : Colors.green.withOpacity(0.8),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(state.isVideo ? Icons.videocam_rounded : Icons.phone_rounded,
-                    color: Colors.white, size: 16),
-                const SizedBox(width: 4),
-                Text(
-                  state.isVideo ? 'Vidéo' : 'Audio',
-                  style: const TextStyle(
-                      color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+          _buildBubble(
+            size,
+            Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: speaking ? Colors.greenAccent : Colors.white,
+                  width: 3,
                 ),
-              ],
+              ),
+              child: ClipOval(
+                  child: _AvatarCircle(url: avatar, name: name, size: _kBubble)),
             ),
           ),
         ],
@@ -650,22 +651,207 @@ class _CallPageState extends ConsumerState<CallPage> {
     );
   }
 
-  Widget _buildDraggablePip(RtcEngine engine) {
+  // Je partage mon écran : panneau + ma caméra en petit cercle
+  Widget _buildLocalShare(CallState state, RtcEngine? engine, Size size) {
+    final cameraOn = _media.localVideoOn.value && engine != null;
+
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 120),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withOpacity(0.12),
+                      ),
+                      child: const Icon(Icons.screen_share_rounded,
+                          color: Colors.white, size: 54),
+                    ),
+                    const SizedBox(height: 20),
+                    const Text('Vous partagez votre écran',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Text('Les participants voient votre écran en direct.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: Colors.white.withOpacity(0.75),
+                            fontSize: 14)),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: ThixPolicy.danger),
+                      onPressed: _toggleShare,
+                      icon: const Icon(Icons.stop_screen_share_rounded),
+                      label: const Text('Arrêter le partage'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          _buildBubble(
+            size,
+            Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 3),
+              ),
+              child: ClipOval(
+                child: cameraOn
+                    ? AgoraVideoView(
+                        key: const ValueKey('local_bubble'),
+                        controller: VideoViewController(
+                          rtcEngine: engine,
+                          canvas: const VideoCanvas(uid: 0),
+                        ),
+                      )
+                    : Container(
+                        color: ThixPolicy.primary,
+                        alignment: Alignment.center,
+                        child: const Icon(Icons.person_rounded,
+                            color: Colors.white, size: 44),
+                      ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Appel de groupe : grille adaptative (moi inclus)
+  Widget _buildGroupGrid(CallState state, RtcEngine? engine, List<int> remotes) {
+    final uids = <int>[...remotes, 0]; // 0 = moi
+    final n = uids.length;
+    final cols = n <= 4 ? 2 : (n <= 9 ? 3 : 4);
+    final rows = (n / cols).ceil();
+    const gap = 8.0;
+
+    return Positioned.fill(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 118, bottom: 235, left: 12, right: 12),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            final tileW = (c.maxWidth - gap * (cols - 1)) / cols;
+            final tileH =
+                math.max(110.0, (c.maxHeight - gap * (rows - 1)) / rows);
+            return GridView.builder(
+              physics: const BouncingScrollPhysics(),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: cols,
+                crossAxisSpacing: gap,
+                mainAxisSpacing: gap,
+                childAspectRatio: tileW / tileH,
+              ),
+              itemCount: n,
+              itemBuilder: (context, i) {
+                final uid = uids[i];
+                final isMe = uid == 0;
+                final peer = isMe ? null : state.peers[uid];
+                final hasVideo = isMe
+                    ? (_media.localVideoOn.value && engine != null)
+                    : (_media.remoteVideoUids.value.contains(uid) &&
+                        engine != null &&
+                        state.channelName != null);
+
+                Widget? video;
+                if (hasVideo) {
+                  video = isMe
+                      ? AgoraVideoView(
+                          key: const ValueKey('local_tile'),
+                          controller: VideoViewController(
+                            rtcEngine: engine!,
+                            canvas: const VideoCanvas(uid: 0),
+                          ),
+                        )
+                      : AgoraVideoView(
+                          key: ValueKey('remote_tile_$uid'),
+                          controller: VideoViewController.remote(
+                            rtcEngine: engine!,
+                            canvas: VideoCanvas(uid: uid),
+                            connection:
+                                RtcConnection(channelId: state.channelName!),
+                          ),
+                        );
+                }
+
+                return _ParticipantTile(
+                  name: isMe ? 'Vous' : (peer?.name ?? 'Participant'),
+                  avatarUrl: isMe ? null : peer?.avatarUrl,
+                  video: video,
+                  speaking: _media.speakingUids.value.contains(uid),
+                  isMe: isMe,
+                  muted: isMe ? state.muted : false,
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  // ── Cercle déplaçable (présentateur / ma caméra) ────────────────────
+  Widget _buildBubble(Size size, Widget child) {
+    final pos = _bubble ?? Offset(size.width - _kBubble - 20, size.height - 450);
+    return Positioned(
+      left: pos.dx,
+      top: pos.dy,
+      child: GestureDetector(
+        onPanUpdate: (d) {
+          setState(() {
+            _bubble = Offset(
+              (pos.dx + d.delta.dx)
+                  .clamp(0.0, math.max(0.0, size.width - _kBubble))
+                  .toDouble(),
+              (pos.dy + d.delta.dy)
+                  .clamp(90.0, math.max(90.0, size.height - _kBubble - 230))
+                  .toDouble(),
+            );
+          });
+        },
+        child: Container(
+          width: _kBubble,
+          height: _kBubble,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                  color: Colors.black.withOpacity(0.45),
+                  blurRadius: 14,
+                  spreadRadius: 1),
+            ],
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  // ── Ma caméra en incrustation ───────────────────────────────────────
+  Widget _buildPip(RtcEngine engine, Size size) {
     return Positioned(
       left: _pipPosition.dx,
       top: _pipPosition.dy,
       child: GestureDetector(
-        onPanUpdate: (details) {
-          final size = MediaQuery.of(context).size;
-          final maxX =
-              (size.width - _kPipWidth).clamp(0.0, double.infinity).toDouble();
-          final maxY = (size.height - _kPipHeight - 140)
-              .clamp(0.0, double.infinity)
-              .toDouble();
+        onPanUpdate: (d) {
+          final maxX = (size.width - _kPipWidth).clamp(0.0, double.infinity).toDouble();
+          final maxY =
+              (size.height - _kPipHeight - 240).clamp(80.0, double.infinity).toDouble();
           setState(() {
             _pipPosition = Offset(
-              (_pipPosition.dx + details.delta.dx).clamp(0.0, maxX).toDouble(),
-              (_pipPosition.dy + details.delta.dy).clamp(0.0, maxY).toDouble(),
+              (_pipPosition.dx + d.delta.dx).clamp(0.0, maxX).toDouble(),
+              (_pipPosition.dy + d.delta.dy).clamp(80.0, maxY).toDouble(),
             );
           });
         },
@@ -704,13 +890,11 @@ class _CallPageState extends ConsumerState<CallPage> {
                       color: Colors.black.withOpacity(0.6),
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: const Text(
-                      'Vous',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500),
-                    ),
+                    child: const Text('Vous',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500)),
                   ),
                 ),
               ],
@@ -721,48 +905,604 @@ class _CallPageState extends ConsumerState<CallPage> {
     );
   }
 
-  Widget _buildStatusIndicators(CallState state) {
-    final weakNetwork = _media.reconnecting.value || _media.networkQuality.value >= 4;
+  // ── En-tête ─────────────────────────────────────────────────────────
+  Widget _buildHeader(String displayName, String statusLabel, bool hasVideo) {
+    final weak = _media.reconnecting.value || _media.networkQuality.value >= 4;
+    final priv = _media.isPrivate;
+    final byPeer = _media.privateByPeer.value && !_media.privateMode.value;
 
     return Positioned(
-      top: 100,
-      left: 16,
+      top: 12,
+      left: 14,
+      right: 14,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (weakNetwork)
-            _buildStatusBadge(
-                Icons.network_check_rounded, 'Réseau faible', Colors.deepOrange),
-          if (state.muted)
-            _buildStatusBadge(Icons.mic_off_rounded, 'Muet', Colors.orange),
-          if (state.videoOff)
-            _buildStatusBadge(Icons.videocam_off_rounded, 'Vidéo OFF', Colors.red),
-          if (state.speakerOn)
-            _buildStatusBadge(Icons.volume_up_rounded, 'Haut-parleur', Colors.blue),
+          Row(
+            children: [
+              Semantics(
+                button: true,
+                label: 'Réduire l’appel',
+                child: Material(
+                  color: Colors.white.withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    onTap: _minimize,
+                    borderRadius: BorderRadius.circular(14),
+                    child: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Icon(Icons.keyboard_arrow_down_rounded,
+                          color: Colors.white, size: 28),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        shadows: [Shadow(color: Colors.black26, blurRadius: 4)],
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      statusLabel,
+                      style: TextStyle(
+                          color: Colors.white.withOpacity(0.8), fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: (hasVideo ? Colors.blue : Colors.green).withOpacity(0.85),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(hasVideo ? Icons.videocam_rounded : Icons.phone_rounded,
+                        color: Colors.white, size: 16),
+                    const SizedBox(width: 4),
+                    Text(hasVideo ? 'Vidéo' : 'Audio',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              GestureDetector(
+                onTap: byPeer ? null : _togglePrivate,
+                child: _StatusPill(
+                  icon: priv ? Icons.lock_rounded : Icons.lock_open_rounded,
+                  label: priv
+                      ? (byPeer ? 'Privé (imposé)' : 'Mode privé')
+                      : 'Mode normal',
+                  color: priv ? _kPrivateColor : Colors.white.withOpacity(0.18),
+                ),
+              ),
+              if (weak)
+                const _StatusPill(
+                    icon: Icons.network_check_rounded,
+                    label: 'Réseau faible',
+                    color: Colors.deepOrange),
+              if (_media.audioOnly.value)
+                const _StatusPill(
+                    icon: Icons.graphic_eq_rounded,
+                    label: 'Audio seul',
+                    color: Colors.blueGrey),
+              if (_media.screenSharing.value)
+                const _StatusPill(
+                    icon: Icons.screen_share_rounded,
+                    label: 'Partage en cours',
+                    color: Colors.indigo),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildStatusBadge(IconData icon, String label, Color color) {
+  // ── Barre de contrôles ──────────────────────────────────────────────
+  Widget _buildControls(CallState state) {
+    final priv = _media.isPrivate;
+    final speaker = _media.speakerOn.value && !priv;
+    final video = _media.localVideoOn.value;
+    final sharing = _media.screenSharing.value;
+
+    return Positioned(
+      left: 14,
+      right: 14,
+      bottom: 14,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(30),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(8, 16, 8, 14),
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.28),
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: Colors.white.withOpacity(0.12)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _CtrlButton(
+                      icon: state.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                      label: state.muted ? 'Muet' : 'Micro',
+                      active: state.muted,
+                      onTap: _toggleMute,
+                    ),
+                    _CtrlButton(
+                      icon: video
+                          ? Icons.videocam_rounded
+                          : Icons.videocam_off_rounded,
+                      label: 'Vidéo',
+                      active: video,
+                      onTap: _toggleVideo,
+                    ),
+                    _CtrlButton(
+                      icon: sharing
+                          ? Icons.stop_screen_share_rounded
+                          : Icons.screen_share_rounded,
+                      label: sharing ? 'Arrêter' : 'Partage',
+                      active: sharing,
+                      onTap: _toggleShare,
+                    ),
+                    _CtrlButton(
+                      icon: priv
+                          ? Icons.hearing_rounded
+                          : (speaker
+                              ? Icons.volume_up_rounded
+                              : Icons.volume_down_rounded),
+                      label: priv ? 'Écouteur' : 'Haut-parl.',
+                      active: speaker,
+                      dimmed: priv,
+                      onTap: _toggleSpeaker,
+                    ),
+                    _CtrlButton(
+                      icon: Icons.more_horiz_rounded,
+                      label: 'Plus',
+                      onTap: _openMore,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Semantics(
+            button: true,
+            label: 'Raccrocher',
+            child: GestureDetector(
+              onTap: _isHangingUp ? null : _hangUp,
+              child: Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: ThixPolicy.danger,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                        color: ThixPolicy.danger.withOpacity(0.45),
+                        blurRadius: 20,
+                        offset: const Offset(0, 6)),
+                  ],
+                ),
+                child: _isHangingUp
+                    ? const Padding(
+                        padding: EdgeInsets.all(22),
+                        child: CircularProgressIndicator(
+                            strokeWidth: 3, color: Colors.white),
+                      )
+                    : const Icon(Icons.call_end_rounded,
+                        color: Colors.white, size: 34),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// WIDGETS
+// ============================================================================
+
+class _CtrlButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final bool dimmed;
+  final VoidCallback onTap;
+
+  const _CtrlButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+    this.dimmed = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: SizedBox(
+        width: 62,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Material(
+              color: active
+                  ? Colors.white
+                  : Colors.white.withOpacity(dimmed ? 0.08 : 0.16),
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onTap,
+                child: SizedBox(
+                  width: 54,
+                  height: 54,
+                  child: Icon(
+                    icon,
+                    size: 26,
+                    color: active
+                        ? ThixPolicy.primaryDeep
+                        : Colors.white.withOpacity(dimmed ? 0.5 : 1),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  color: Colors.white.withOpacity(0.9),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassChip extends StatelessWidget {
+  final Widget child;
+  const _GlassChip({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.9),
+        color: Colors.black.withOpacity(0.3),
         borderRadius: BorderRadius.circular(20),
-        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)],
+        border: Border.all(color: Colors.white.withOpacity(0.12)),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  const _StatusPill({required this.icon, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.92),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: Colors.white, size: 16),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-                color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-          ),
+          Icon(icon, color: Colors.white, size: 14),
+          const SizedBox(width: 5),
+          Text(label,
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
         ],
+      ),
+    );
+  }
+}
+
+class _AvatarCircle extends StatelessWidget {
+  final String? url;
+  final String name;
+  final double size;
+  const _AvatarCircle({this.url, required this.name, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final u = (url ?? '').trim();
+    final valid = u.isNotEmpty &&
+        (Uri.tryParse(u)?.hasAuthority ?? false) &&
+        (u.startsWith('http://') || u.startsWith('https://'));
+    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+
+    return ClipOval(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: valid
+            ? Image.network(
+                u,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _fallback(initial),
+              )
+            : _fallback(initial),
+      ),
+    );
+  }
+
+  Widget _fallback(String initial) => Container(
+        color: ThixPolicy.primary,
+        alignment: Alignment.center,
+        child: Text(initial,
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: size * 0.42,
+                fontWeight: FontWeight.w800)),
+      );
+}
+
+class _ParticipantTile extends StatelessWidget {
+  final String name;
+  final String? avatarUrl;
+  final Widget? video;
+  final bool speaking;
+  final bool isMe;
+  final bool muted;
+
+  const _ParticipantTile({
+    required this.name,
+    required this.avatarUrl,
+    required this.video,
+    required this.speaking,
+    required this.isMe,
+    required this.muted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: speaking ? Colors.greenAccent : Colors.white.withOpacity(0.10),
+          width: speaking ? 3 : 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Container(color: Colors.white.withOpacity(0.10)),
+            if (video != null)
+              RepaintBoundary(child: video!)
+            else
+              Center(child: _AvatarCircle(url: avatarUrl, name: name, size: 64)),
+            Positioned(
+              left: 8,
+              bottom: 8,
+              right: 8,
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                  if (muted) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(
+                          color: Colors.orange, shape: BoxShape.circle),
+                      child: const Icon(Icons.mic_off_rounded,
+                          color: Colors.white, size: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// FEUILLES (BOTTOM SHEETS)
+// ============================================================================
+
+class _SheetShell extends StatelessWidget {
+  final String title;
+  final Widget child;
+  const _SheetShell({required this.title, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: ThixPolicy.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: ThixPolicy.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  title,
+                  style: ThixPolicy.titleStyle
+                      .copyWith(fontWeight: FontWeight.w800, fontSize: 20),
+                ),
+              ),
+            ),
+            child,
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MoreSheet extends StatelessWidget {
+  final CallMediaService media;
+  final VoidCallback onTogglePrivate;
+  final VoidCallback onToggleAudioOnly;
+  final VoidCallback onSwitchCamera;
+  final VoidCallback onInvite;
+  final VoidCallback onMinimize;
+  final VoidCallback onReport;
+
+  const _MoreSheet({
+    required this.media,
+    required this.onTogglePrivate,
+    required this.onToggleAudioOnly,
+    required this.onSwitchCamera,
+    required this.onInvite,
+    required this.onMinimize,
+    required this.onReport,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetShell(
+      title: 'Options de l\'appel',
+      child: AnimatedBuilder(
+        animation: Listenable.merge([
+          media.privateMode,
+          media.privateByPeer,
+          media.audioOnly,
+          media.localVideoOn,
+        ]),
+        builder: (context, _) {
+          final byPeer = media.privateByPeer.value && !media.privateMode.value;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                secondary: Icon(Icons.lock_rounded,
+                    color: media.isPrivate ? _kPrivateColor : ThixPolicy.textMuted),
+                title: const Text('Mode privé',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  byPeer
+                      ? 'Imposé par votre interlocuteur'
+                      : 'Pas de haut-parleur, captures d\'écran bloquées (vous et l\'autre)',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                value: media.privateMode.value,
+                onChanged: (_) => onTogglePrivate(),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.graphic_eq_rounded),
+                title: const Text('Audio seul',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const Text(
+                    'Coupe votre caméra et la vidéo reçue (économise les données)',
+                    style: TextStyle(fontSize: 12)),
+                value: media.audioOnly.value,
+                onChanged: (_) => onToggleAudioOnly(),
+              ),
+              if (media.localVideoOn.value)
+                ListTile(
+                  leading: const Icon(Icons.cameraswitch_rounded),
+                  title: const Text('Changer de caméra',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  onTap: onSwitchCamera,
+                ),
+              ListTile(
+                leading: const Icon(Icons.person_add_alt_1_rounded),
+                title: const Text('Ajouter un participant',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                onTap: onInvite,
+              ),
+              ListTile(
+                leading: const Icon(Icons.picture_in_picture_alt_rounded),
+                title: const Text('Réduire l\'appel',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                onTap: onMinimize,
+              ),
+              ListTile(
+                leading: const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+                title: const Text('Signaler',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: Colors.orange)),
+                onTap: onReport,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
