@@ -257,7 +257,12 @@ class _CallPageState extends ConsumerState<CallPage> {
       return;
     }
     final ok = await _media.startScreenShare();
-    if (!ok) _snack('Impossible de démarrer le partage d\'écran.', error: true);
+        if (!ok) {
+      final why = _media.lastShareError;
+      _snack(why.isEmpty
+          ? 'Impossible de démarrer le partage d\'écran.'
+          : 'Partage impossible : $why', error: true);
+        }
   }
 
   Future<void> _togglePrivate() async {
