@@ -31,6 +31,10 @@ const int _kMaxNameLength = 80;
 const int _kMaxContentLength = 500;
 const int _kMaxReplyLength = 1000;
 
+// Zoom manuel de l'image
+const double _kMinZoom = 1.0;
+const double _kMaxZoom = 4.0;
+
 // ============================================================================
 // VALIDATORS (✅ préserve les \n, plus de parsing HTML qui mange le texte)
 // ============================================================================
@@ -111,6 +115,10 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
   bool _paused = false;
   bool _isNavigating = false;
 
+  // ✅ Zoom manuel de l'image (pinch 1x → 4x)
+  final TransformationController _imgTransformCtrl = TransformationController();
+  bool _imageZoomed = false;
+
   // Video
   VideoPlayerController? _videoCtrl;
   bool _videoReady = false;
@@ -138,6 +146,9 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
       });
     _replyFocus.addListener(_onReplyFocus);
 
+    // ✅ Track zoom state
+    _imgTransformCtrl.addListener(_onZoomChanged);
+
     WidgetsBinding.instance.addPostFrameCallback((_) => _onStoryChanged());
   }
 
@@ -146,11 +157,29 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
     _replyFocus.removeListener(_onReplyFocus);
     _replyFocus.dispose();
     _replyCtrl.dispose();
+    _imgTransformCtrl.removeListener(_onZoomChanged);
+    _imgTransformCtrl.dispose();
     _progress.dispose();
     _pageCtrl.dispose();
     _disposeVideo();
     _videoProgressTimer?.cancel();
     super.dispose();
+  }
+
+  // ============================================================================
+  // ZOOM MANUEL
+  // ============================================================================
+  void _onZoomChanged() {
+    final zoomed = _imgTransformCtrl.value.getMaxScaleOnAxis() > 1.01;
+    if (zoomed != _imageZoomed && mounted) {
+      setState(() => _imageZoomed = zoomed);
+    }
+  }
+
+  void _resetZoom() {
+    if (_imageZoomed) {
+      _imgTransformCtrl.value = Matrix4.identity();
+    }
   }
 
   // ============================================================================
@@ -175,11 +204,10 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
 
     setState(() => _sendingReply = true);
     try {
-      // ✅ Envoie un DM au propriétaire du statut (voir méthode plus bas)
       await ref.read(statusServiceProvider).replyToStatus(statusId: s.statusId, text: text);
       if (!mounted) return;
       _replyCtrl.clear();
-      _replyFocus.unfocus(); // → reprend la lecture
+      _replyFocus.unfocus();
       HapticFeedback.lightImpact();
       final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -252,6 +280,10 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
         if (_paused) return;
         final pos = c.value.position;
         if (pos >= _videoDuration && _videoDuration > Duration.zero) {
+          // ✅ Coupe net à la limite si la vidéo réelle est plus longue
+          if (c.value.duration > _kMaxVideoDuration) {
+            c.seekTo(_videoDuration);
+          }
           _next();
         } else {
           setState(() {});
@@ -294,6 +326,10 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
 
   void _onStoryChanged() {
     if (widget.stories.isEmpty) return;
+
+    // ✅ Reset zoom sur changement de statut
+    _resetZoom();
+
     // Nouveau statut → on vide le brouillon de réponse
     if (_replyFocus.hasFocus) _replyFocus.unfocus();
     _replyCtrl.clear();
@@ -349,10 +385,9 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
     setState(() => _index++);
     _pageCtrl.jumpToPage(_index);
     Future.delayed(const Duration(milliseconds: 50), () {
-      if (mounted) {
-        _isNavigating = false;
-        _onStoryChanged();
-      }
+      if (!mounted) return;
+      _isNavigating = false;
+      _onStoryChanged();
     });
   }
 
@@ -366,15 +401,15 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
     setState(() => _index--);
     _pageCtrl.jumpToPage(_index);
     Future.delayed(const Duration(milliseconds: 50), () {
-      if (mounted) {
-        _isNavigating = false;
-        _onStoryChanged();
-      }
+      if (!mounted) return;
+      _isNavigating = false;
+      _onStoryChanged();
     });
   }
 
   void _restartCurrent() {
     if (widget.stories.isEmpty) return;
+    _resetZoom();
     final s = widget.stories[_index];
     if (s.isVideo) {
       _videoCtrl?.seekTo(Duration.zero);
@@ -493,14 +528,20 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
   }
 
   void _doubleTapHeart() {
+    // ✅ Fix : ne plus déclencher _react('❤️') en plus du gros ❤️ (bug doublon)
     HapticFeedback.mediumImpact();
     setState(() {
+      _floatingReactions.clear();
       _floatingReactions.add(_FloatingReaction(emoji: '❤️', key: UniqueKey(), large: true));
     });
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) setState(() => _floatingReactions.clear());
     });
-    _react('❤️');
+    // Envoi backend silencieux
+    final s = widget.stories[_index];
+    ref.read(statusServiceProvider).react(s.statusId, '❤️').catchError((e) {
+      debugPrint('[StatusViewer] ❌ Double-tap react error: $e');
+    });
   }
 
   Future<void> _repost() async {
@@ -600,6 +641,15 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
           );
         },
       );
+
+      // ✅ Rafraîchit le compteur de vues après fermeture
+      if (mounted) {
+        try {
+          await ref.read(statusProvider.notifier).refresh();
+        } catch (e) {
+          debugPrint('[StatusViewer] ⚠️ Refresh after viewers failed: $e');
+        }
+      }
     } catch (e) {
       debugPrint('[StatusViewer] ❌ Fetch viewers error: $e');
       if (mounted) _showError(_StatusValidators.friendlyError(e));
@@ -648,27 +698,34 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
       body: GestureDetector(
         onLongPressStart: (_) => _pause(),
         onLongPressEnd: (_) => _resume(),
-        onDoubleTap: current.isMine ? null : _doubleTapHeart,
+        // ✅ Désactivé quand zoomé
+        onDoubleTap: (_imageZoomed || current.isMine) ? null : _doubleTapHeart,
         // ✅ Swipe up : répondre (autre) / voir les vues (mien)
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) > -250) return;
-          final s = widget.stories[_index];
-          if (s.isMine) {
-            _showViewers(s.statusId);
-          } else {
-            HapticFeedback.selectionClick();
-            _replyFocus.requestFocus();
-          }
-        },
-        onTapUp: (d) {
-          if (_isNavigating) return;
-          final w = MediaQuery.of(context).size.width;
-          if (d.localPosition.dx < w * 0.3) {
-            _prev();
-          } else if (d.localPosition.dx > w * 0.7) {
-            _next();
-          }
-        },
+        //    Désactivé quand zoomé pour ne pas interférer avec le pan
+        onVerticalDragEnd: _imageZoomed
+            ? null
+            : (d) {
+                if ((d.primaryVelocity ?? 0) > -250) return;
+                final s = widget.stories[_index];
+                if (s.isMine) {
+                  _showViewers(s.statusId);
+                } else {
+                  HapticFeedback.selectionClick();
+                  _replyFocus.requestFocus();
+                }
+              },
+        // ✅ Tap : navigation prev/next, désactivé quand zoomé
+        onTapUp: _imageZoomed
+            ? null
+            : (d) {
+                if (_isNavigating) return;
+                final w = MediaQuery.of(context).size.width;
+                if (d.localPosition.dx < w * 0.3) {
+                  _prev();
+                } else if (d.localPosition.dx > w * 0.7) {
+                  _next();
+                }
+              },
         child: Stack(fit: StackFit.expand, children: [
           // ── CONTENU ──
           PageView.builder(
@@ -732,6 +789,19 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
                       Text(_formatTime(current.createdAt, l10n), style: const TextStyle(color: Colors.white70, fontSize: _kFontSizeTime)),
                     ]),
                   ),
+                  if (_imageZoomed)
+                    Semantics(
+                      button: true,
+                      label: 'Recentrer l\'image',
+                      child: IconButton(
+                        tooltip: 'Recentrer',
+                        icon: const Icon(Icons.zoom_out_map_rounded, color: Colors.white),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          _resetZoom();
+                        },
+                      ),
+                    ),
                   if (current.isMine)
                     PopupMenuButton<String>(
                       icon: const Icon(Icons.more_vert, color: Colors.white),
@@ -806,6 +876,7 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
   // BOTTOM BARS
   // ============================================================================
   Widget _ownBottomBar(AppLocalizations l10n, UserStatusStory current) {
+    final views = current.viewsCount ?? 0;
     return Row(children: [
       Semantics(
         button: true,
@@ -813,7 +884,10 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
         child: TextButton.icon(
           onPressed: () => _showViewers(current.statusId),
           icon: const Icon(Icons.visibility, color: Colors.white70, size: 18),
-          label: Text('${current.viewsCount ?? 0}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+          label: Text(
+            '$views',
+            style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600),
+          ),
         ),
       ),
       const Spacer(),
@@ -924,18 +998,39 @@ class _StatusViewerPageState extends ConsumerState<StatusViewerPage>
       return Container(color: Colors.black, child: const Center(child: CircularProgressIndicator(color: Colors.white)));
     }
 
-    // ── IMAGE ──
+    // ── IMAGE (✅ BoxFit.contain + InteractiveViewer = zoom manuel) ──
     if (s.isImage && mediaUrl != null) {
+      final screen = MediaQuery.of(context).size;
       return Container(
         color: Colors.black,
-        child: CachedNetworkImage(
-          imageUrl: mediaUrl,
-          fit: BoxFit.cover,
-          alignment: Alignment.center,
-          width: double.infinity,
-          height: double.infinity,
-          placeholder: (_, __) => Container(color: Colors.black, child: const Center(child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))),
-          errorWidget: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, color: Colors.white54, size: 64)),
+        child: InteractiveViewer(
+          transformationController: isCurrent ? _imgTransformCtrl : null,
+          minScale: _kMinZoom,
+          maxScale: _kMaxZoom,
+          // ✅ Pan uniquement possible une fois zoomé (évite conflit avec navigation)
+          panEnabled: isCurrent ? _imageZoomed : false,
+          scaleEnabled: isCurrent,
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox(
+            width: screen.width,
+            height: screen.height,
+            child: CachedNetworkImage(
+              imageUrl: mediaUrl,
+              fit: BoxFit.contain, // ✅ Image entière, pas de crop / zoom par défaut
+              alignment: Alignment.center,
+              width: double.infinity,
+              height: double.infinity,
+              placeholder: (_, __) => Container(
+                color: Colors.black,
+                child: const Center(
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                ),
+              ),
+              errorWidget: (_, __, ___) => const Center(
+                child: Icon(Icons.broken_image_outlined, color: Colors.white54, size: 64),
+              ),
+            ),
+          ),
         ),
       );
     }
