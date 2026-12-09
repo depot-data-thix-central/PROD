@@ -36,7 +36,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -149,7 +148,7 @@ const List<_SecureFeature> _kSecureFeatures = [
   _SecureFeature(Icons.phone_locked_rounded, 'Appels lancés d’ici : mode privé forcé, sans haut-parleur'),
   _SecureFeature(Icons.lock_rounded, 'Imposé aux deux participants : seul celui qui l’active peut le désactiver'),
   _SecureFeature(Icons.visibility_off_rounded, 'Contenu masqué dans le sélecteur d’applications et en arrière-plan'),
-  _SecureFeature(Icons.fingerprint_rounded, 'Déverrouillage biométrique à l’ouverture et après 30 s en arrière-plan'),
+  
   _SecureFeature(Icons.timer_outlined, 'Messages éphémères obligatoires (24 h par défaut)'),
   _SecureFeature(Icons.content_copy_rounded, 'Copie, transfert et export des messages désactivés'),
   _SecureFeature(Icons.looks_one_rounded, 'Photos à usage unique'),
@@ -610,7 +609,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   ScreenshotCallback? _screenshotCb;
   DateTime? _lastShotAt;
   // ── 🔐 Mode sécurisé ──
-  final LocalAuthentication _localAuth = LocalAuthentication();
+ 
   String? _secureBy; // id de celui qui l'a activé (null = désactivé)
   bool _secureLocked = false; // verrou biométrique
   bool _secureCovered = false; // écran opaque (arrière-plan)
@@ -866,17 +865,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     } catch (_) {}
   }
 
-  Future<bool> _authenticate() async {
-    if (kIsWeb) return true;
-    try {
-      final supported = await _localAuth.isDeviceSupported();
-      if (!supported) return true; // aucun verrou sur l'appareil
-      return await _localAuth.authenticate(localizedReason: 'Déverrouillez la conversation sécurisée');
-    } catch (e) {
-      chatLog('[Chat] ⚠️ biometric: $e');
-      return false;
-    }
-  }
+    Future<bool> _authenticate() async => true; // empreinte retirée
 
   Future<void> _lockAndAuth() async {
     if (!mounted || _authInProgress || !_secureOn) return;
