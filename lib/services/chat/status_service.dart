@@ -75,7 +75,6 @@ class StatusService {
   }
 
   /// ✅ Créer un statut vidéo.
-  /// Même logique que [createImageStatus] mais avec media_type = 'video'.
   Future<String?> createVideoStatus({
     required Uint8List bytes,
     required String extension,
@@ -127,7 +126,7 @@ class StatusService {
   }
 
   // ============================================================
-  // NOUVELLES MÉTHODES (Réactions, Repost, Vues, Réponse)
+  // RÉACTIONS, REPOST, VUES, RÉPONSE
   // ============================================================
 
   /// Réagir à un statut
@@ -142,14 +141,39 @@ class StatusService {
     }
   }
 
-  /// Reposter un statut
+  /// ✅ Reposter un statut (CORRIGÉ : garde le bon type et la bonne URL)
   Future<String?> repost(UserStatusStory source) async {
-    return createTextStatus(
-      content: (source.content != null && source.content!.trim().isNotEmpty)
-          ? source.content!
-          : (source.mediaUrl ?? 'Statut'),
-      background: source.background,
-    );
+    try {
+      // Détermination du type à copier
+      String mediaType = 'text';
+      String? mediaUrl;
+      
+      if (source.isVideo) {
+        mediaType = 'video';
+        mediaUrl = source.mediaUrl;
+      } else if (source.isImage) {
+        mediaType = 'image';
+        mediaUrl = source.mediaUrl;
+      }
+
+      // On utilise directement l'RPC pour garder le contrôle total
+      // sur media_url, media_type et content.
+      final id = await _supabase.rpc('rpc_create_status', params: {
+        // Le texte (légende ou texte d'origine), PAS l'URL !
+        'p_content': source.content,
+        // L'URL du média (null si c'est du texte)
+        'p_media_url': mediaUrl,
+        // Le type d'origine
+        'p_media_type': mediaType,
+        // La couleur de fond d'origine
+        'p_background': source.background,
+      });
+      
+      return id?.toString();
+    } catch (e) {
+      debugPrint('❌ repost: $e');
+      return null;
+    }
   }
 
   /// Récupérer la liste des personnes qui ont vu un statut
@@ -184,7 +208,6 @@ class StatusService {
       if (ownerId == uid) throw StateError('own_status');
 
       // 2) Création ou récupération de la conversation 1:1
-      // On utilise la même RPC que dans ChatService pour éviter la duplication
       final convIdRaw = await _supabase
           .rpc('create_direct_conversation', params: {'p_other_user_id': ownerId});
           
