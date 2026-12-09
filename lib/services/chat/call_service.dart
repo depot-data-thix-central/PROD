@@ -1,9 +1,11 @@
 // lib/services/chat/call_service.dart
 //
 // ============================================================================
-// CALL MEDIA SERVICE — v4.0 (mode privé, audio↔vidéo, partage d'écran, groupe)
+// CALL MEDIA SERVICE — v4.1 (mode privé, audio↔vidéo, partage d'écran, groupe)
 // ============================================================================
-// NEW v4.0 :
+// NEW v4.1 :
+//  ✅ Partage d'écran : lastShareError = étape qui échoue + code d'erreur Agora
+// v4.0 :
 //  ✅ Mode PRIVÉ / NORMAL (haut-parleur coupé + anti-capture, imposé aussi
 //     à l'interlocuteur via message de données Agora)
 //  ✅ Bascule audio ↔ vidéo pendant l'appel (setLocalVideo)
@@ -130,6 +132,9 @@ class CallMediaService {
   final ValueNotifier<Set<int>> remoteVideoUids = ValueNotifier<Set<int>>(<int>{});
   final ValueNotifier<Set<int>> speakingUids = ValueNotifier<Set<int>>(<int>{});
   final ValueNotifier<Set<int>> remoteSharers = ValueNotifier<Set<int>>(<int>{});
+
+  /// Dernière erreur du partage d'écran (étape + détail), vide si aucune.
+  String lastShareError = '';
 
   bool get isPrivate => privateMode.value || privateByPeer.value;
 
@@ -875,13 +880,23 @@ class CallMediaService {
   }
 
   // ── PARTAGE D'ÉCRAN ──────────────────────────────────────────────────
+  /// Démarre le partage. En cas d'échec, [lastShareError] contient l'étape
+  /// qui a échoué et le détail de l'erreur (affiché par l'écran d'appel).
   Future<bool> startScreenShare() async {
+    lastShareError = '';
+
     final e = _engine;
-    if (e == null || _isDisposed) return false;
+    if (e == null || _isDisposed) {
+      lastShareError = 'moteur audio/vidéo non prêt';
+      return false;
+    }
     if (screenSharing.value) return true;
 
+    var step = 'enableVideo';
     try {
       await e.enableVideo();
+
+      step = 'startScreenCapture';
       await e.startScreenCapture(
         ScreenCaptureParameters2(
           captureAudio: false,
@@ -893,6 +908,8 @@ class CallMediaService {
           ),
         ),
       );
+
+      step = 'updateChannelMediaOptions';
       await e.updateChannelMediaOptions(
         ChannelMediaOptions(
           publishScreenCaptureVideo: true,
@@ -900,11 +917,15 @@ class CallMediaService {
           publishCameraTrack: false,
         ),
       );
+
       screenSharing.value = true;
       await _broadcastState();
       return true;
     } catch (err) {
-      debugPrint('[CallMediaService] ❌ startScreenShare: $err');
+      final detail = err.toString().split('\n').first;
+      lastShareError = '$step → $detail';
+      debugPrint('[CallMediaService] ❌ startScreenShare ($step): $err');
+      screenSharing.value = false;
       try {
         await e.stopScreenCapture();
       } catch (_) {}
