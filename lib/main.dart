@@ -1,33 +1,14 @@
-
 // lib/main.dart
 //
-// THIX ID CENTRAL — Point d'entrée (Production Enterprise v2.13)
+// THIX ID CENTRAL — Point d'entrée (Production Enterprise v2.14)
 //
-// CHANGELOG v2.13 (offline-safe) :
-//   ✅ Supabase init avec retry automatique au retour du réseau
-//      (un cold-start offline ne laisse plus l'app dans un état cassé)
-//   ✅ ErrorWidget.builder affiche "Pas de connexion" au lieu de l'écran
-//      rouge pour les erreurs réseau (SocketException, RealtimeSubscribeException,
-//      Failed host lookup…)
-//   ✅ Handler de zone : AppConnectivity.instance.markBackendDown() sur
-//      erreur réseau → le router affiche /no-connection au lieu de /login
-//   ✅ Au resumed (AppLifecycleState.resumed), retry de Supabase init si
-//      dernière tentative avait échoué
+// CHANGELOG v2.14 (fix faux "backend down") :
+//   ✅ _isNetworkError : exclusion de TimeoutException générique
+//      (un timeout de requête lente ne marque plus le backend "down")
+//   ✅ _tryInitSupabase : markBackendDown() uniquement sur vraie erreur réseau
+//   ✅ Ajout _isRealNetworkError() pour centraliser la détection
 //
-// CHANGELOG v2.12 :
-//   ✅ Refus CallKit dédupliqué (CallHandledRegistry.markDeclineSent) :
-//      un seul rpc_reject_call même si GlobalCallListener le fait aussi
-//
-// CHANGELOG v2.11 (réseau faible / appels) :
-//   ✅ Refus CallKit : transmis à rpc_reject_call (3 tentatives)
-//   ✅ Appel accepté au cold-start : attend la session (jusqu'à 20 s) +
-//      3 tentatives sur CallKitCallHandler.accept
-//   ✅ PushNotificationService.initialize() ne bloque plus runApp
-//   ✅ Nouvel essai de la navigation en attente dès que la session est prête
-//
-// CHANGELOG v2.10 : JustAudioBackground.init()
-// CHANGELOG v2.9  : buffer d'actions pending, CallPermissionHelper, `input`
-// Conserve tous les correctifs v2.8.
+// CHANGELOG v2.13 (offline-safe) : conservé
 // ============================================================================
 import 'dart:async';
 import 'dart:io';
@@ -41,7 +22,7 @@ import 'package:go_router/go_router.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:thix_id/firebase_options.dart'; // ✅ AJOUTÉ : config Firebase iOS/Android
+import 'package:thix_id/firebase_options.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import 'package:thix_id/auth/auth_controller.dart';
@@ -87,6 +68,10 @@ bool _appLaunched = false;
 // ============================================================================
 // ✅ Détection centralisée d'erreur réseau
 // ============================================================================
+// ⚠️ v2.14 : 'timeoutexception' retiré volontairement.
+// Un TimeoutException peut venir d'une requête lente liée à un compte
+// (RLS lente, réseau saturé, etc.) et ne doit PAS faire basculer toute
+// l'application en mode "backend down".
 bool _isNetworkError(String msg) {
   final m = msg.toLowerCase();
   return m.contains('socketexception') ||
@@ -94,12 +79,23 @@ bool _isNetworkError(String msg) {
       m.contains('network is unreachable') ||
       m.contains('connection reset') ||
       m.contains('connection refused') ||
+      m.contains('connection closed') ||
       m.contains('authretryablefetchexception') ||
       m.contains('realtimesubscribeexception') ||
       m.contains('websocketchannelexception') ||
       m.contains('channelerror') ||
       m.contains('handshakeexception') ||
-      m.contains('timeoutexception');
+      m.contains('clientexception');
+}
+
+/// ✅ v2.14 : helper plus strict pour markBackendDown()
+/// On n'accepte que les vraies erreurs réseau (pas les erreurs applicatives).
+bool _isRealNetworkError(Object error) {
+  if (error is SocketException) return true;
+  if (error is HandshakeException) return true;
+  if (error is HttpException) return true;
+  // TimeoutException n'est PAS considéré comme réseau réel ici.
+  return _isNetworkError(error.toString());
 }
 
 /// ✅ Tente de (ré)initialiser Supabase.
@@ -118,7 +114,10 @@ Future<void> _tryInitSupabase({required String reason}) async {
     }
   } catch (e) {
     _log('⚠️ Supabase init still failing ($reason): $e');
-    AppConnectivity.instance.markBackendDown();
+    // ✅ v2.14 : ne marquer "down" que si c'est une vraie erreur réseau.
+    if (_isRealNetworkError(e)) {
+      AppConnectivity.instance.markBackendDown();
+    }
   }
 }
 
@@ -422,7 +421,6 @@ Future<void> main() async {
 
       if (!kIsWeb) {
         try {
-          // ✅ MODIFIÉ : options explicites pour iOS (firebase_options.dart)
           await Firebase.initializeApp(
             options: DefaultFirebaseOptions.currentPlatform,
           ).timeout(_kInitTimeout);
@@ -531,7 +529,8 @@ Future<void> main() async {
 
       final errorStr = error.toString().toLowerCase();
 
-      if (_isNetworkError(errorStr)) {
+      // ✅ v2.14 : ne marquer "backend down" que sur vraie erreur réseau.
+      if (_isRealNetworkError(error)) {
         AppConnectivity.instance.markBackendDown();
         _log('⚠️ Network error in zone → backend marked down');
         return;
@@ -760,7 +759,6 @@ class _ThixAppState extends ConsumerState<ThixApp> with WidgetsBindingObserver {
           }
           return supportedLocales.first;
         },
-        // ✅ CORRECTION ICI : L'imbrication des parenthèses a été réparée
         builder: (context, child) {
           return Directionality(
             textDirection: localeController.textDirection,
@@ -778,7 +776,7 @@ class _ThixAppState extends ConsumerState<ThixApp> with WidgetsBindingObserver {
             ),
           );
         },
-      ), // ferme MaterialApp.router
-    ); // ferme MultiProvider
-  } // ferme build()
-} // ferme _ThixAppState
+      ),
+    );
+  }
+}
