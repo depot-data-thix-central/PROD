@@ -366,15 +366,15 @@ class AppConnectivity extends ChangeNotifier {
   static final AppConnectivity instance = AppConnectivity._();
 
   bool _offline = false;
-  bool _backendDown = false;
   bool _started = false;
   StreamSubscription<List<ConnectivityResult>>? _sub;
-  Timer? _backendRecheckTimer;
 
-  /// `true` si l'utilisateur est considéré hors-ligne (réseau OU backend down).
-  bool get offline => _offline || _backendDown;
+  /// `true` uniquement si le réseau local est réellement coupé.
+  /// Le backend n'est plus marqué "down" globalement : une erreur RLS,
+  /// un timeout ou une session expirée ne bloque plus toute l'application.
+  bool get offline => _offline;
 
-  bool get backendDown => _backendDown;
+  bool get backendDown => false;
   bool get localOffline => _offline;
 
   void start() {
@@ -382,11 +382,6 @@ class AppConnectivity extends ChangeNotifier {
     _started = true;
     unawaited(_check());
     _sub = Connectivity().onConnectivityChanged.listen(_apply);
-    // Recheck backend toutes les 10s tant qu'il est marqué down
-    _backendRecheckTimer = Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => _recheckBackend(),
-    );
   }
 
   Future<void> _check() async {
@@ -396,59 +391,52 @@ class AppConnectivity extends ChangeNotifier {
   }
 
   void _apply(List<ConnectivityResult> results) {
-    final off = results.isEmpty || results.every((r) => r == ConnectivityResult.none);
+    final off = results.isEmpty ||
+        results.every((r) => r == ConnectivityResult.none);
     if (off != _offline) {
       _offline = off;
-      // Quand le réseau local revient, on retente le backend immédiatement
-      if (!off) unawaited(_recheckBackend());
       notifyListeners();
     }
   }
 
-  /// Appelé par le handler de zone (main.dart) ou par AuthManager
-  /// quand une erreur réseau Supabase est détectée.
+  /// Désactivé : on ne bloque plus l'application entière sur une erreur API/timeout.
   void markBackendDown() {
-    if (!_backendDown) {
-      _backendDown = true;
-      debugPrint('[AppConnectivity] 🔴 backend marked DOWN');
-      notifyListeners();
-    }
+    debugPrint('[AppConnectivity] markBackendDown ignoré (pas de blocage global)');
   }
 
-  /// ✅ CORRIGÉ : vrai ping vers Supabase avant de déclarer le backend UP.
-  Future<void> markBackendUp() async {
-    if (!_backendDown) return;
+  /// Tente réellement de joindre Supabase + réhydrate la session Auth.
+  Future<bool> markBackendUp() async {
     try {
-      // S'assurer que Supabase est initialisé
       if (!SupabaseConfig.isInitialized) {
-        await SupabaseConfig.initialize();
+        await SupabaseConfig.initialize().timeout(const Duration(seconds: 10));
       }
 
-      // Vrai test de disponibilité : requête légère avec timeout
-      final client = Supabase.instance.client;
-      await client
+      // Vrai ping léger vers Supabase
+      await Supabase.instance.client
           .from('profiles')
           .select('id')
           .limit(1)
           .timeout(const Duration(seconds: 5));
 
-      _backendDown = false;
-      debugPrint('[AppConnectivity] 🟢 backend marked UP');
-      notifyListeners();
-    } catch (e) {
-      debugPrint('[AppConnectivity] backend still down after recheck: $e');
-    }
-  }
+      // Réhydrater la session utilisateur si un snapshot existe
+      try {
+        await AuthController.instance.init().timeout(const Duration(seconds: 10));
+      } catch (e) {
+        debugPrint('[AppConnectivity] Auth init après ping: $e');
+      }
 
-  Future<void> _recheckBackend() async {
-    if (!_backendDown) return;
-    if (_offline) return; // réseau local toujours coupé → inutile
-    await markBackendUp();
+      _offline = false;
+      debugPrint('[AppConnectivity] 🟢 backend joignable');
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('[AppConnectivity] backend injoignable: $e');
+      return false;
+    }
   }
 
   void dispose() {
     _sub?.cancel();
-    _backendRecheckTimer?.cancel();
   }
 }
 
@@ -464,21 +452,27 @@ class _NoConnectionPageState extends State<_NoConnectionPage> {
 
   Future<void> _retry() async {
     setState(() => _loading = true);
-    await AppConnectivity.instance.markBackendUp();
-    if (mounted) setState(() => _loading = false);
+    final ok = await AppConnectivity.instance.markBackendUp();
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (ok) {
+      final logged = AuthController.instance.isAuthenticated;
+      context.go(logged ? AppRoutes.home : AppRoutes.login);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final conn = AppConnectivity.instance;
-    final isLocalOffline = conn.localOffline;
-    final message = isLocalOffline
+    final message = conn.localOffline
         ? 'Pas d’accès Internet'
         : 'Serveur inaccessible';
 
     return PopScope(
       canPop: false,
       child: Scaffold(
+        backgroundColor: const Color(0xFF0A2F5C),
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -493,14 +487,25 @@ class _NoConnectionPageState extends State<_NoConnectionPage> {
                   children: [
                     Text(
                       message,
-                      style: const TextStyle(color: Colors.white70, fontSize: 14),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     _loading
-                        ? const CircularProgressIndicator()
+                        ? const CircularProgressIndicator(color: Colors.white)
                         : TextButton(
                             onPressed: _retry,
-                            child: const Text('Réessayer'),
+                            child: const Text(
+                              'Réessayer',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
                   ],
                 ),
@@ -512,7 +517,6 @@ class _NoConnectionPageState extends State<_NoConnectionPage> {
     );
   }
 }
- 
 
 // ============================================================================
 // APP ROUTER
@@ -536,162 +540,185 @@ class AppRouter {
 
       errorBuilder: (context, state) => Scaffold(
         backgroundColor: const Color(0xFF0B3D91),
-        body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('THIX ID CENTRAL', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20)),
-          const SizedBox(height: 8),
-          Text('Route non trouvée: ${state.matchedLocation}', style: const TextStyle(color: Colors.white70)),
-          const SizedBox(height: 16),
-          ElevatedButton(onPressed: () => context.go(AppRoutes.home), child: const Text('Accueil')),
-        ])),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'THIX ID CENTRAL',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 20,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Route non trouvée: ${state.matchedLocation}',
+                style: const TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: () => context.go(AppRoutes.home),
+                child: const Text('Accueil'),
+              ),
+            ],
+          ),
+        ),
       ),
 
-      
-          redirect: (context, state) {
-  try {
-    final loc = state.matchedLocation;
+      redirect: (context, state) {
+        try {
+          final loc = state.matchedLocation;
 
-    // ─── 0) IMPORT : SessionSnapshot pour le fallback ───
-    // (ajoute en haut du fichier : import 'package:thix_id/services/session_snapshot.dart';)
-    final snapshot = SessionSnapshot.load();
-    final hasSnapshot = snapshot != null;
+          // ─── 0) SNAPSHOT LOCAL (mode hors-ligne) ───
+          final snapshot = SessionSnapshot.load();
+          final hasSnapshot = snapshot != null;
 
-    // ─── 0) RÉSEAU + BACKEND ───
-    final connectivity = AppConnectivity.instance;
-    final offline = connectivity.offline;
-    final supabaseReady = SupabaseConfig.isInitialized;
+          // ─── 0) RÉSEAU LOCAL UNIQUEMENT ───
+          final connectivity = AppConnectivity.instance;
+          final offline = connectivity.offline;
+          final supabaseReady = SupabaseConfig.isInitialized;
 
-    // Cas A : hors-ligne ET on a un snapshot → page "pas de connexion"
-    //          (on NE redirige PAS vers /login même si isAuthenticated=false)
-    if (offline && hasSnapshot && loc != kNoConnectionPath) {
-      return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
-    }
+          // Cas A : réseau local réellement coupé ET snapshot dispo → écran hors-ligne
+          if (offline && hasSnapshot && loc != kNoConnectionPath) {
+            return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
+          }
 
-    // Cas B : Supabase pas encore initialisé ET on a un snapshot → idem
-    if (!supabaseReady && hasSnapshot && loc != kNoConnectionPath) {
-      return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
-    }
+          // Cas B SUPPRIMÉ : on ne bloque plus sur "!supabaseReady && hasSnapshot"
+          // (cela bloquait le démarrage même avec Internet).
 
-    // Cas C : retour en ligne depuis /no-connection → restauration
-    if (!offline && supabaseReady && loc == kNoConnectionPath) {
-      final from = state.uri.queryParameters['from'];
-      if (from != null &&
-          from.startsWith('/') &&
-          !from.startsWith('//') &&
-          !from.startsWith(kNoConnectionPath)) {
-        // ✅ Relance une hydratation pour être sûr d'avoir le profil à jour
-        unawaited(AuthController.instance.init());
-        return from;
-      }
-      return AppRoutes.home;
-    }
+          // Cas C : le réseau est revenu et on était sur /no-connection
+          if (!offline && loc == kNoConnectionPath) {
+            final from = state.uri.queryParameters['from'];
+            if (from != null &&
+                from.startsWith('/') &&
+                !from.startsWith('//') &&
+                !from.startsWith(kNoConnectionPath)) {
+              if (supabaseReady) {
+                unawaited(AuthController.instance.init());
+                return from;
+              }
+            }
+            return auth.isAuthenticated ? AppRoutes.home : AppRoutes.login;
+          }
 
-    // Cas D : hors-ligne sans snapshot → page "pas de connexion" aussi
-    //          (meilleur UX que /login qui échouera)
-    if (offline && loc != kNoConnectionPath) {
-      return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
-    }
-    if (offline) return null;
+          // Cas D : hors-ligne (réseau local coupé) sans snapshot
+          if (offline && loc != kNoConnectionPath) {
+            return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
+          }
+          if (offline) return null;
 
-    // ─── 1) RETOUR OAUTH ───
-    if (loc.startsWith('/login-callback')) {
-      return oauthReturnPath ?? AppRoutes.login;
-    }
+          // ─── 1) RETOUR OAUTH ───
+          if (loc.startsWith('/login-callback')) {
+            return oauthReturnPath ?? AppRoutes.login;
+          }
 
-    final isLoginPage = loc == AppRoutes.login;
-    final isStartPage = loc == AppRoutes.start;
-    final isRegPage = loc == AppRoutes.personalReg || loc == AppRoutes.enterpriseReg;
-    const accountStatusPath = '/settings/account-status';
-    final isAccountStatusRoute = loc == accountStatusPath;
-    final isPolicyRoute = loc.startsWith('/settings/policy/');
+          final isLoginPage = loc == AppRoutes.login;
+          final isStartPage = loc == AppRoutes.start;
+          final isRegPage =
+              loc == AppRoutes.personalReg || loc == AppRoutes.enterpriseReg;
+          const accountStatusPath = '/settings/account-status';
+          final isAccountStatusRoute = loc == accountStatusPath;
+          final isPolicyRoute = loc.startsWith('/settings/policy/');
 
-    final isPublic = isStartPage ||
-        isLoginPage ||
-        isRegPage ||
-        isPolicyRoute ||
-        loc == AppRoutes.publicProfile ||
-        loc == AppRoutes.jobs ||
-        loc == AppRoutes.opportunities ||
-        loc == AppRoutes.education ||
-        loc == AppRoutes.trainingHome ||
-        loc.startsWith('${AppRoutes.trainingDetailsBasePath}/') ||
-        loc == AppRoutes.monPays ||
-        loc.startsWith('${AppRoutes.monPays}/') ||
-        loc.startsWith('/thix-event') ||
-        loc.startsWith('/thix-retrouve') ||
-        loc.startsWith('/thix-weeding') ||
-        loc.startsWith('/afcon') || 
-        loc.startsWith('/thix-reservation/delivery');
+          final isPublic = isStartPage ||
+              isLoginPage ||
+              isRegPage ||
+              isPolicyRoute ||
+              loc == AppRoutes.publicProfile ||
+              loc == AppRoutes.jobs ||
+              loc == AppRoutes.opportunities ||
+              loc == AppRoutes.education ||
+              loc == AppRoutes.trainingHome ||
+              loc.startsWith('${AppRoutes.trainingDetailsBasePath}/') ||
+              loc == AppRoutes.monPays ||
+              loc.startsWith('${AppRoutes.monPays}/') ||
+              loc.startsWith('/thix-event') ||
+              loc.startsWith('/thix-retrouve') ||
+              loc.startsWith('/thix-weeding') ||
+              loc.startsWith('/afcon') ||
+              loc.startsWith('/thix-reservation/delivery');
 
-    final logged = auth.isAuthenticated;
-    final currentUser = auth.currentUser;
+          final logged = auth.isAuthenticated;
+          final currentUser = auth.currentUser;
 
-    if (logged && isLoginPage && oauthReturnPath != null) {
-      return oauthReturnPath;
-    }
+          if (logged && isLoginPage && oauthReturnPath != null) {
+            return oauthReturnPath;
+          }
 
-    // ─── 2) PAS CONNECTÉ ───
-    // ✅ FIX CRITIQUE : si on a un snapshot, on considère l'utilisateur
-    // comme « en attente de reconnexion » et on affiche /no-connection
-    // plutôt que de le forcer à se réinscrire.
-    if (!logged) {
-      if (hasSnapshot && !isPublic) {
-        return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
-      }
-      return isPublic ? null : AppRoutes.login;
-    }
+          // ─── 2) PAS CONNECTÉ ───
+          // ✅ CORRIGÉ : on n'envoie sur /no-connection que si on est
+          // RÉELLEMENT hors-ligne (réseau coupé). En ligne, direction /login.
+          if (!logged) {
+            if (offline && hasSnapshot && !isPublic) {
+              return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
+            }
+            return isPublic ? null : AppRoutes.login;
+          }
 
-    // ─── 3) CONNECTÉ MAIS PROFIL EN CHARGEMENT ───
-    if (currentUser == null) {
-      if (isLoginPage || isStartPage) return AppRoutes.home;
-      return null;
-    }
+          // ─── 3) CONNECTÉ MAIS PROFIL EN CHARGEMENT ───
+          if (currentUser == null) {
+            if (isLoginPage || isStartPage) return AppRoutes.home;
+            return null;
+          }
 
-    // ─── 4) STATUT DU COMPTE ───
-    final rawLifecycle = currentUser.accountStatus?.toLowerCase();
-    final isDeactivated = rawLifecycle == 'deactivated' || currentUser.isDeactivated == true;
-    final isPendingDeletion = rawLifecycle == 'pending_deletion' || currentUser.isPendingDeletion == true;
-    final isLifecycleBlocked = isDeactivated || isPendingDeletion;
+          // ─── 4) STATUT DU COMPTE ───
+          final rawLifecycle = currentUser.accountStatus?.toLowerCase();
+          final isDeactivated = rawLifecycle == 'deactivated' ||
+              currentUser.isDeactivated == true;
+          final isPendingDeletion = rawLifecycle == 'pending_deletion' ||
+              currentUser.isPendingDeletion == true;
+          final isLifecycleBlocked = isDeactivated || isPendingDeletion;
 
-    // ─── 5) STATUT D'INSCRIPTION ───
-    final regStatus = currentUser.registrationStatus?.trim().toLowerCase() ?? '';
-    final isRegistrationCompleted = regStatus == 'active' || regStatus == 'completed';
-    final needsOnboarding = regStatus.isNotEmpty && !isRegistrationCompleted;
+          // ─── 5) STATUT D'INSCRIPTION ───
+          final regStatus =
+              currentUser.registrationStatus?.trim().toLowerCase() ?? '';
+          final isRegistrationCompleted =
+              regStatus == 'active' || regStatus == 'completed';
+          final needsOnboarding =
+              regStatus.isNotEmpty && !isRegistrationCompleted;
 
-    final targetDashboard = AppRoutes.userDashboard;
-    final resumeRegistration = '${AppRoutes.personalReg}?step=3';
+          final targetDashboard = AppRoutes.userDashboard;
+          final resumeRegistration = '${AppRoutes.personalReg}?step=3';
 
-    // ─── 6) COMPTE DÉSACTIVÉ / SUPPRESSION ───
-    if (isLifecycleBlocked) {
-      if (isAccountStatusRoute || isLoginPage || isStartPage) return null;
-      return accountStatusPath;
-    }
+          // ─── 6) COMPTE DÉSACTIVÉ / SUPPRESSION ───
+          if (isLifecycleBlocked) {
+            if (isAccountStatusRoute || isLoginPage || isStartPage) return null;
+            return accountStatusPath;
+          }
 
-    // ─── 7) COMPTE SAIN SUR LA PAGE STATUT ───
-    if (isAccountStatusRoute) return targetDashboard;
+          // ─── 7) COMPTE SAIN SUR LA PAGE STATUT ───
+          if (isAccountStatusRoute) return targetDashboard;
 
-    // ─── 8) CONNECTÉ + SUR LOGIN / START ───
-    if (isLoginPage || isStartPage) {
-      if (isRegistrationCompleted) return targetDashboard;
-      return resumeRegistration;
-    }
+          // ─── 8) CONNECTÉ + SUR LOGIN / START ───
+          if (isLoginPage || isStartPage) {
+            if (isRegistrationCompleted) return targetDashboard;
+            return resumeRegistration;
+          }
 
-    // ─── 9) INSCRIPTION TERMINÉE MAIS SUR LA PAGE D'INSCRIPTION ───
-    if (isRegPage && isRegistrationCompleted) {
-      if (registrationFinalStepActive) return null;
-      return targetDashboard;
-    }
+          // ─── 9) INSCRIPTION TERMINÉE MAIS SUR LA PAGE D'INSCRIPTION ───
+          if (isRegPage && isRegistrationCompleted) {
+            if (registrationFinalStepActive) return null;
+            return targetDashboard;
+          }
 
-    // ─── 10) ONBOARDING INACHEVÉ ───
-    if (!isRegPage && !isPolicyRoute && !isAccountStatusRoute && needsOnboarding) {
-      return resumeRegistration;
-    }
+          // ─── 10) ONBOARDING INACHEVÉ ───
+          if (!isRegPage &&
+              !isPolicyRoute &&
+              !isAccountStatusRoute &&
+              needsOnboarding) {
+            return resumeRegistration;
+          }
 
-    return null;
-  } catch (e) {
-    debugPrint('GoRouter redirect error: $e');
-    return null;
-  }
-},
+          return null;
+        } catch (e) {
+          debugPrint('GoRouter redirect error: $e');
+          return null;
+        }
+      },
+    
+   
       routes: [
         // ═══════════════════════════════════════════════════════════════════
         // 1. CORE, AUTH & MAIN
