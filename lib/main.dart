@@ -1,14 +1,13 @@
 // lib/main.dart
 //
-// THIX ID CENTRAL — Point d'entrée (Production Enterprise v2.14)
+// THIX ID CENTRAL — Point d'entrée (Production Enterprise v2.15)
 //
-// CHANGELOG v2.14 (fix faux "backend down") :
-//   ✅ _isNetworkError : exclusion de TimeoutException générique
-//      (un timeout de requête lente ne marque plus le backend "down")
-//   ✅ _tryInitSupabase : markBackendDown() uniquement sur vraie erreur réseau
-//   ✅ Ajout _isRealNetworkError() pour centraliser la détection
-//
-// CHANGELOG v2.13 (offline-safe) : conservé
+// CHANGELOG v2.15 (suppression du blocage global backend-down) :
+//   ✅ Suppression des appels AppConnectivity.markBackendDown/Up
+//   ✅ TimeoutException retiré de la détection réseau
+//   ✅ _tryInitSupabase ne bloque plus l'app en cas d'échec
+//   ✅ Les erreurs RLS / permissions / requêtes lentes n'affichent plus
+//      "Serveur inaccessible" sur tout l'écran
 // ============================================================================
 import 'dart:async';
 import 'dart:io';
@@ -66,12 +65,8 @@ late final LocaleController _localeController;
 bool _appLaunched = false;
 
 // ============================================================================
-// ✅ Détection centralisée d'erreur réseau
+// Détection erreur réseau (sans TimeoutException)
 // ============================================================================
-// ⚠️ v2.14 : 'timeoutexception' retiré volontairement.
-// Un TimeoutException peut venir d'une requête lente liée à un compte
-// (RLS lente, réseau saturé, etc.) et ne doit PAS faire basculer toute
-// l'application en mode "backend down".
 bool _isNetworkError(String msg) {
   final m = msg.toLowerCase();
   return m.contains('socketexception') ||
@@ -88,24 +83,20 @@ bool _isNetworkError(String msg) {
       m.contains('clientexception');
 }
 
-/// ✅ v2.14 : helper plus strict pour markBackendDown()
-/// On n'accepte que les vraies erreurs réseau (pas les erreurs applicatives).
 bool _isRealNetworkError(Object error) {
   if (error is SocketException) return true;
   if (error is HandshakeException) return true;
   if (error is HttpException) return true;
-  // TimeoutException n'est PAS considéré comme réseau réel ici.
   return _isNetworkError(error.toString());
 }
 
-/// ✅ Tente de (ré)initialiser Supabase.
+/// Tente de (ré)initialiser Supabase sans jamais bloquer l'application.
 Future<void> _tryInitSupabase({required String reason}) async {
   if (SupabaseConfig.isInitialized) return;
   _log('🔄 Trying Supabase init ($reason)…');
   try {
     await SupabaseConfig.initialize().timeout(_kInitTimeout);
     _log('✅ Supabase init succeeded ($reason)');
-    AppConnectivity.instance.markBackendUp();
     try {
       await AuthController.instance.init().timeout(_kInitTimeout);
       _log('✓ Auth hydrated after late Supabase init');
@@ -114,15 +105,12 @@ Future<void> _tryInitSupabase({required String reason}) async {
     }
   } catch (e) {
     _log('⚠️ Supabase init still failing ($reason): $e');
-    // ✅ v2.14 : ne marquer "down" que si c'est une vraie erreur réseau.
-    if (_isRealNetworkError(e)) {
-      AppConnectivity.instance.markBackendDown();
-    }
+    // Plus aucun marquage "backend down" ici
   }
 }
 
 // ============================================================================
-// NAVIGATION EN ATTENTE (cold start : le routeur n'existe pas encore)
+// NAVIGATION EN ATTENTE
 // ============================================================================
 bool _routerReady = false;
 
@@ -208,7 +196,7 @@ void _flushPendingNav() {
 }
 
 // ============================================================================
-// ACTIONS DE NOTIFICATION (Répondre, Lu, Muet)
+// ACTIONS DE NOTIFICATION
 // ============================================================================
 Future<void> _handleNotificationAction(
   String? payload,
@@ -292,7 +280,7 @@ String _normalizeRoute(String route) {
 }
 
 // ============================================================================
-// NOTIFICATION TAP HANDLER (global)
+// NOTIFICATION TAP HANDLER
 // ============================================================================
 void _handleLocalNotificationTap(
   String? payload, {
@@ -400,8 +388,7 @@ Future<void> main() async {
         final msg = details.exceptionAsString().toLowerCase();
 
         if (_isNetworkError(msg)) {
-          AppConnectivity.instance.markBackendDown();
-          _log('⚠️ FlutterError network → backend marked down: '
+          _log('⚠️ FlutterError network ignoré (pas de blocage global): '
               '${details.exception}');
           return;
         }
@@ -470,7 +457,7 @@ Future<void> main() async {
               actionId: actionId, input: input);
         };
 
-        _log('✓ LocalNotif OK (v3.1 with pending buffer)');
+        _log('✓ LocalNotif OK');
       } catch (e) {
         _log('⚠️ LocalNotif: $e');
       }
@@ -527,12 +514,8 @@ Future<void> main() async {
           source: 'zone_error', message: '$error');
       _log('❌ Uncaught (appLaunched=$_appLaunched): $error');
 
-      final errorStr = error.toString().toLowerCase();
-
-      // ✅ v2.14 : ne marquer "backend down" que sur vraie erreur réseau.
       if (_isRealNetworkError(error)) {
-        AppConnectivity.instance.markBackendDown();
-        _log('⚠️ Network error in zone → backend marked down');
+        _log('⚠️ Network error in zone (ignored, pas de blocage global)');
         return;
       }
 
