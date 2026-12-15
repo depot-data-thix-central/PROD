@@ -17,6 +17,14 @@
 //  12. ADMIN SYSTEM GLOBAL
 //  13. MON PAYS
 //  14. SPREAD MODULES (education, money, weeding, ia)
+//
+// CHANGELOG (fix "Serveur inaccessible" bloquant) :
+//   ✅ Suppression du blocage global backendDown
+//   ✅ Suppression du Cas B (!supabaseReady && hasSnapshot)
+//   ✅ if (!logged) ne renvoie vers /no-connection que si offline réel
+//   ✅ markBackendUp() fait un vrai ping profiles + AuthController.init()
+//   ✅ _NoConnectionPage lisible (fond sombre + texte blanc) et redirige
+//      vers home/login après un retry réussi
 // ============================================================================
 
 import 'dart:async';
@@ -154,7 +162,6 @@ import 'package:thix_id/presentation/thix_market/pages/create_local_product_page
 import 'package:thix_id/presentation/thix_market/pages/local_producers_page.dart';
 import 'package:thix_id/presentation/thix_market/pages/local_vendor_space_page.dart';
 import 'package:thix_id/presentation/thix_market/pages/vendor_products_page.dart';
-
 
 // === THIX SANTÉ ===
 import 'package:thix_id/presentation/thix_sante/patient/patient_dashboard_page.dart';
@@ -339,6 +346,7 @@ import 'package:thix_id/presentation/thix_portfolio/pages/business_studio_page.d
 import 'package:thix_id/presentation/thix_portfolio/pages/theme_studio_page.dart';
 import 'package:thix_id/presentation/afcon/core/afcon_routes.dart';
 import 'presentation/thix_incubator/incubator_router.dart';
+
 // ============================================================================
 // NO TRANSITION PAGE
 // ============================================================================
@@ -355,7 +363,6 @@ class NoTransitionPage<T> extends Page<T> {
       );
 }
 
-
 // ============================================================================
 // RÉSEAU GLOBAL + ÉTAT BACKEND SUPABASE
 // ============================================================================
@@ -369,11 +376,8 @@ class AppConnectivity extends ChangeNotifier {
   bool _started = false;
   StreamSubscription<List<ConnectivityResult>>? _sub;
 
-  /// `true` uniquement si le réseau local est réellement coupé.
-  /// Le backend n'est plus marqué "down" globalement : une erreur RLS,
-  /// un timeout ou une session expirée ne bloque plus toute l'application.
+  /// Hors-ligne uniquement si le réseau local est réellement coupé.
   bool get offline => _offline;
-
   bool get backendDown => false;
   bool get localOffline => _offline;
 
@@ -399,34 +403,28 @@ class AppConnectivity extends ChangeNotifier {
     }
   }
 
-  /// Désactivé : on ne bloque plus l'application entière sur une erreur API/timeout.
+  /// Ne bloque plus toute l'application sur un timeout ou une erreur API.
   void markBackendDown() {
-    debugPrint('[AppConnectivity] markBackendDown ignoré (pas de blocage global)');
+    debugPrint('[AppConnectivity] markBackendDown ignoré');
   }
 
-  /// Tente réellement de joindre Supabase + réhydrate la session Auth.
+  /// Vrai ping Supabase + réhydratation de la session Auth.
   Future<bool> markBackendUp() async {
     try {
       if (!SupabaseConfig.isInitialized) {
         await SupabaseConfig.initialize().timeout(const Duration(seconds: 10));
       }
-
-      // Vrai ping léger vers Supabase
       await Supabase.instance.client
           .from('profiles')
           .select('id')
           .limit(1)
           .timeout(const Duration(seconds: 5));
 
-      // Réhydrater la session utilisateur si un snapshot existe
       try {
         await AuthController.instance.init().timeout(const Duration(seconds: 10));
-      } catch (e) {
-        debugPrint('[AppConnectivity] Auth init après ping: $e');
-      }
+      } catch (_) {}
 
       _offline = false;
-      debugPrint('[AppConnectivity] 🟢 backend joignable');
       notifyListeners();
       return true;
     } catch (e) {
@@ -571,24 +569,21 @@ class AppRouter {
         try {
           final loc = state.matchedLocation;
 
-          // ─── 0) SNAPSHOT LOCAL (mode hors-ligne) ───
           final snapshot = SessionSnapshot.load();
           final hasSnapshot = snapshot != null;
 
-          // ─── 0) RÉSEAU LOCAL UNIQUEMENT ───
           final connectivity = AppConnectivity.instance;
           final offline = connectivity.offline;
           final supabaseReady = SupabaseConfig.isInitialized;
 
-          // Cas A : réseau local réellement coupé ET snapshot dispo → écran hors-ligne
+          // Cas A : réseau local coupé + snapshot → page hors-ligne
           if (offline && hasSnapshot && loc != kNoConnectionPath) {
             return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
           }
 
-          // Cas B SUPPRIMÉ : on ne bloque plus sur "!supabaseReady && hasSnapshot"
-          // (cela bloquait le démarrage même avec Internet).
+          // Cas B SUPPRIMÉ : plus de blocage sur (!supabaseReady && hasSnapshot)
 
-          // Cas C : le réseau est revenu et on était sur /no-connection
+          // Cas C : retour en ligne depuis /no-connection
           if (!offline && loc == kNoConnectionPath) {
             final from = state.uri.queryParameters['from'];
             if (from != null &&
@@ -603,7 +598,7 @@ class AppRouter {
             return auth.isAuthenticated ? AppRoutes.home : AppRoutes.login;
           }
 
-          // Cas D : hors-ligne (réseau local coupé) sans snapshot
+          // Cas D : hors-ligne sans snapshot
           if (offline && loc != kNoConnectionPath) {
             return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
           }
@@ -648,8 +643,7 @@ class AppRouter {
           }
 
           // ─── 2) PAS CONNECTÉ ───
-          // ✅ CORRIGÉ : on n'envoie sur /no-connection que si on est
-          // RÉELLEMENT hors-ligne (réseau coupé). En ligne, direction /login.
+          // En ligne → /login. Hors-ligne + snapshot → /no-connection.
           if (!logged) {
             if (offline && hasSnapshot && !isPublic) {
               return '$kNoConnectionPath?from=${Uri.encodeComponent(state.uri.toString())}';
@@ -657,7 +651,7 @@ class AppRouter {
             return isPublic ? null : AppRoutes.login;
           }
 
-          // ─── 3) CONNECTÉ MAIS PROFIL EN CHARGEMENT ───
+          // ─── 3) PROFIL EN CHARGEMENT ───
           if (currentUser == null) {
             if (isLoginPage || isStartPage) return AppRoutes.home;
             return null;
@@ -697,7 +691,7 @@ class AppRouter {
             return resumeRegistration;
           }
 
-          // ─── 9) INSCRIPTION TERMINÉE MAIS SUR LA PAGE D'INSCRIPTION ───
+          // ─── 9) INSCRIPTION TERMINÉE MAIS SUR PAGE INSCRIPTION ───
           if (isRegPage && isRegistrationCompleted) {
             if (registrationFinalStepActive) return null;
             return targetDashboard;
@@ -717,8 +711,7 @@ class AppRouter {
           return null;
         }
       },
-    
-   
+
       routes: [
         // ═══════════════════════════════════════════════════════════════════
         // 1. CORE, AUTH & MAIN
@@ -1105,34 +1098,33 @@ class AppRouter {
         GoRoute(path: AppRoutes.certification, name: 'certification', pageBuilder: (_, __) => const NoTransitionPage(child: CertificationTiersPage())),
         GoRoute(path: '/thix-ia',              name: 'thix-ia-home',  builder: (_, __) => const ThixIaHomePage()),
 
-
-// ... dans ta liste de routes :
-GoRoute(
-  path: '/business/create',
-  name: 'business-create',
-  builder: (_, __) => const CreateBusinessFlow(),
-),
-GoRoute(
-  path: '/business/mine',
-  name: 'business-mine',
-  builder: (_, __) => const MyBusinessesPage(),
-),
-GoRoute(
-  path: '/b/:thixId',
-  name: 'business-public',
-  builder: (_, s) =>
-      BusinessPublicPage(thixId: s.pathParameters['thixId']!),
-),
+        // ... dans ta liste de routes :
         GoRoute(
-  path: '/business/edit/:id',
-  name: 'business-studio',
-  builder: (_, s) => BusinessStudioPage(businessId: s.pathParameters['id']!),
-),
-GoRoute(
-  path: '/business/theme/:id',
-  name: 'business-theme-studio',
-  builder: (_, s) => ThemeStudioPage(businessId: s.pathParameters['id']!),
-),
+          path: '/business/create',
+          name: 'business-create',
+          builder: (_, __) => const CreateBusinessFlow(),
+        ),
+        GoRoute(
+          path: '/business/mine',
+          name: 'business-mine',
+          builder: (_, __) => const MyBusinessesPage(),
+        ),
+        GoRoute(
+          path: '/b/:thixId',
+          name: 'business-public',
+          builder: (_, s) =>
+              BusinessPublicPage(thixId: s.pathParameters['thixId']!),
+        ),
+        GoRoute(
+          path: '/business/edit/:id',
+          name: 'business-studio',
+          builder: (_, s) => BusinessStudioPage(businessId: s.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: '/business/theme/:id',
+          name: 'business-theme-studio',
+          builder: (_, s) => ThemeStudioPage(businessId: s.pathParameters['id']!),
+        ),
         ...educationRoutes,
         ...AfconRouter.routes,
         ...instructorRoutes,
