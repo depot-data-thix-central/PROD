@@ -355,6 +355,7 @@ class NoTransitionPage<T> extends Page<T> {
       );
 }
 
+
 // ============================================================================
 // RÉSEAU GLOBAL + ÉTAT BACKEND SUPABASE
 // ============================================================================
@@ -365,7 +366,7 @@ class AppConnectivity extends ChangeNotifier {
   static final AppConnectivity instance = AppConnectivity._();
 
   bool _offline = false;
-  bool _backendDown = false;  // ✅ NOUVEAU : Supabase inaccessible
+  bool _backendDown = false;
   bool _started = false;
   StreamSubscription<List<ConnectivityResult>>? _sub;
   Timer? _backendRecheckTimer;
@@ -381,7 +382,7 @@ class AppConnectivity extends ChangeNotifier {
     _started = true;
     unawaited(_check());
     _sub = Connectivity().onConnectivityChanged.listen(_apply);
-    // ✅ Recheck backend toutes les 10s tant qu'il est marqué down
+    // Recheck backend toutes les 10s tant qu'il est marqué down
     _backendRecheckTimer = Timer.periodic(
       const Duration(seconds: 10),
       (_) => _recheckBackend(),
@@ -404,7 +405,7 @@ class AppConnectivity extends ChangeNotifier {
     }
   }
 
-  /// ✅ NOUVEAU : appelé par le handler de zone (main.dart) ou par AuthManager
+  /// Appelé par le handler de zone (main.dart) ou par AuthManager
   /// quand une erreur réseau Supabase est détectée.
   void markBackendDown() {
     if (!_backendDown) {
@@ -414,11 +415,23 @@ class AppConnectivity extends ChangeNotifier {
     }
   }
 
-  /// ✅ NOUVEAU : relance SupabaseConfig.initialize() puis rafraîchit l'état.
+  /// ✅ CORRIGÉ : vrai ping vers Supabase avant de déclarer le backend UP.
   Future<void> markBackendUp() async {
     if (!_backendDown) return;
     try {
-      await SupabaseConfig.initialize();
+      // S'assurer que Supabase est initialisé
+      if (!SupabaseConfig.isInitialized) {
+        await SupabaseConfig.initialize();
+      }
+
+      // Vrai test de disponibilité : requête légère avec timeout
+      final client = Supabase.instance.client;
+      await client
+          .from('profiles')
+          .select('id')
+          .limit(1)
+          .timeout(const Duration(seconds: 5));
+
       _backendDown = false;
       debugPrint('[AppConnectivity] 🟢 backend marked UP');
       notifyListeners();
@@ -439,11 +452,30 @@ class AppConnectivity extends ChangeNotifier {
   }
 }
 
-class _NoConnectionPage extends StatelessWidget {
+class _NoConnectionPage extends StatefulWidget {
   const _NoConnectionPage();
 
   @override
+  State<_NoConnectionPage> createState() => _NoConnectionPageState();
+}
+
+class _NoConnectionPageState extends State<_NoConnectionPage> {
+  bool _loading = false;
+
+  Future<void> _retry() async {
+    setState(() => _loading = true);
+    await AppConnectivity.instance.markBackendUp();
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final conn = AppConnectivity.instance;
+    final isLocalOffline = conn.localOffline;
+    final message = isLocalOffline
+        ? 'Pas d’accès Internet'
+        : 'Serveur inaccessible';
+
     return PopScope(
       canPop: false,
       child: Scaffold(
@@ -451,15 +483,26 @@ class _NoConnectionPage extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             const NoConnectionOverlay(),
-            // ✅ Bouton "Réessayer" étendu : relance aussi le backend
             Positioned(
               bottom: 40,
               left: 0,
               right: 0,
               child: Center(
-                child: TextButton(
-                  onPressed: () => AppConnectivity.instance.markBackendUp(),
-                  child: const Text('Forcer reconnexion au serveur'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      message,
+                      style: const TextStyle(color: Colors.white70, fontSize: 14),
+                    ),
+                    const SizedBox(height: 8),
+                    _loading
+                        ? const CircularProgressIndicator()
+                        : TextButton(
+                            onPressed: _retry,
+                            child: const Text('Réessayer'),
+                          ),
+                  ],
                 ),
               ),
             ),
@@ -469,6 +512,7 @@ class _NoConnectionPage extends StatelessWidget {
     );
   }
 }
+ 
 
 // ============================================================================
 // APP ROUTER
