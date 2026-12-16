@@ -1,6 +1,6 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class StorageService {
@@ -15,49 +15,44 @@ class StorageService {
     required Uint8List bytes,
     required String contentType,
   }) async {
-    final session = _client.auth.currentSession;
-    if (session == null) throw Exception('Not authenticated');
+    final res = await _client.functions.invoke(
+      'upload-proxy',
+      body: {
+        'bucket': bucket,
+        'path': path,
+        'contentType': contentType,
+        'file_base64': base64Encode(bytes),
+      },
+    ).timeout(const Duration(minutes: 10));
 
-    final uri = Uri.parse('${_client.functionsUrl}/upload-proxy');
-    final req = http.MultipartRequest('POST', uri)
-      ..headers['Authorization'] = 'Bearer ${session.accessToken}'
-      ..headers['apikey'] = _client.supabaseKey
-      ..fields['bucket'] = bucket
-      ..fields['path'] = path
-      ..files.add(http.MultipartFile.fromBytes(
-        'file',
-        bytes,
-        filename: path.split('/').last,
-        contentType: http.MediaType.parse(contentType),
-      ));
-
-    final streamed = await req.send().timeout(const Duration(minutes: 10));
-    final body = await streamed.stream.bytesToString();
-
-    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-      throw Exception('upload-proxy ${streamed.statusCode}: $body');
+    final data = res.data;
+    if (res.status != 200 || data is! Map || data['error'] != null) {
+      throw Exception('upload-proxy ${res.status}: $data');
     }
 
-    // La réponse est du JSON { "publicUrl": "...", "key": "..." }
-    final match = RegExp(r'"publicUrl"\s*:\s*"([^"]+)"').firstMatch(body);
-    if (match != null) return match.group(1)!;
-
-    final keyMatch = RegExp(r'"key"\s*:\s*"([^"]+)"').firstMatch(body);
-    if (keyMatch != null) return keyMatch.group(1)!;
-
-    throw Exception('upload-proxy: invalid response $body');
+    final publicUrl = data['publicUrl'] as String?;
+    final key = data['key'] as String?;
+    return publicUrl ?? key ?? (throw Exception('upload-proxy: no url returned'));
   }
 
   Future<String> urlFor({required String bucket, required String path}) async {
     final res = await _client.functions.invoke('r2-sign', body: {
-      'action': 'read', 'bucket': bucket, 'path': path,
+      'action': 'read',
+      'bucket': bucket,
+      'path': path,
     });
-    return (res.data as Map)['url'] as String;
+    final data = res.data;
+    if (res.status != 200 || data is! Map || data['url'] == null) {
+      throw Exception('r2-sign ${res.status}: $data');
+    }
+    return data['url'] as String;
   }
 
   Future<void> remove({required String bucket, required String path}) async {
     await _client.functions.invoke('r2-sign', body: {
-      'action': 'delete', 'bucket': bucket, 'path': path,
+      'action': 'delete',
+      'bucket': bucket,
+      'path': path,
     });
   }
 }
