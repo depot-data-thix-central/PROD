@@ -16,14 +16,17 @@ class StorageService {
     final res = await _client.functions
         .invoke('r2-sign', body: body)
         .timeout(const Duration(seconds: 15));
+
     final data = res.data;
-    if (res.status != 200 || data is! Map) {
+
+    if (res.status != 200 || data is! Map || data['error'] != null) {
       throw Exception('r2-sign ${res.status}: $data');
     }
     return Map<String, dynamic>.from(data);
   }
 
-  /// Envoie un fichier. Retourne l'URL publique (ou la cle pour un bucket prive).
+  /// Envoie un fichier vers R2.
+  /// Retourne l'URL publique (bucket public) ou la cle R2 (bucket prive).
   Future<String> upload({
     required String bucket,
     required String path,
@@ -38,18 +41,22 @@ class StorageService {
       'size': bytes.length,
     });
 
+    final uploadUrl = sign['uploadUrl'] as String;
+
     final put = await http
         .put(
-          Uri.parse(sign['uploadUrl'] as String),
+          Uri.parse(uploadUrl),
           headers: {'Content-Type': contentType},
           body: bytes,
         )
-        .timeout(const Duration(minutes: 5));
+        .timeout(const Duration(minutes: 10));
 
     if (put.statusCode < 200 || put.statusCode >= 300) {
-      debugPrint('StorageService: PUT failed ${put.statusCode} ${put.body}');
+      debugPrint('StorageService: PUT failed ${put.statusCode}');
+      debugPrint('StorageService: response body = ${put.body}');
       throw Exception('Upload failed (${put.statusCode})');
     }
+
     return (sign['publicUrl'] as String?) ?? (sign['key'] as String);
   }
 
