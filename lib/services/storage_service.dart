@@ -1,7 +1,5 @@
-import 'dart:io' show Platform;
 import 'dart:typed_data';
 
-import 'package:cronet_http/cronet_http.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,20 +11,6 @@ class StorageService {
   static final StorageService instance = StorageService._();
 
   SupabaseClient get _client => Supabase.instance.client;
-
-  http.Client? _httpClient;
-
-  /// Android : pile reseau native (Cronet), qui utilise le magasin de
-  /// certificats du systeme. Ailleurs : client Dart standard.
-  http.Client get _http {
-    return _httpClient ??= (!kIsWeb && Platform.isAndroid)
-        ? CronetClient.fromCronetEngine(CronetEngine.build(
-            cacheMode: CacheMode.disabled,
-            enableHttp2: true,
-            enableQuic: false,
-          ))
-        : http.Client();
-  }
 
   Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
     final res = await _client.functions
@@ -41,8 +25,6 @@ class StorageService {
     return Map<String, dynamic>.from(data);
   }
 
-  /// Envoie un fichier vers R2.
-  /// Retourne l'URL publique (bucket public) ou la cle R2 (bucket prive).
   Future<String> upload({
     required String bucket,
     required String path,
@@ -61,7 +43,7 @@ class StorageService {
 
     http.Response put;
     try {
-      put = await _http
+      put = await http
           .put(
             Uri.parse(uploadUrl),
             headers: {'Content-Type': contentType},
@@ -69,21 +51,18 @@ class StorageService {
           )
           .timeout(const Duration(minutes: 10));
     } catch (e) {
-      // Message complet (la cause exacte du handshake est apres "OS Error:")
       debugPrint('StorageService: PUT exception = $e');
       rethrow;
     }
 
     if (put.statusCode < 200 || put.statusCode >= 300) {
-      debugPrint('StorageService: PUT failed ${put.statusCode}');
-      debugPrint('StorageService: response body = ${put.body}');
+      debugPrint('StorageService: PUT failed ${put.statusCode} ${put.body}');
       throw Exception('Upload failed (${put.statusCode})');
     }
 
     return (sign['publicUrl'] as String?) ?? (sign['key'] as String);
   }
 
-  /// URL de lecture : publique directe, ou signee 5 min pour un bucket prive.
   Future<String> urlFor({required String bucket, required String path}) async {
     final r = await _call({'action': 'read', 'bucket': bucket, 'path': path});
     return r['url'] as String;
