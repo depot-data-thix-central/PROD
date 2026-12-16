@@ -1,5 +1,7 @@
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
+import 'package:cronet_http/cronet_http.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -11,6 +13,20 @@ class StorageService {
   static final StorageService instance = StorageService._();
 
   SupabaseClient get _client => Supabase.instance.client;
+
+  http.Client? _httpClient;
+
+  /// Android : pile reseau native (Cronet), qui utilise le magasin de
+  /// certificats du systeme. Ailleurs : client Dart standard.
+  http.Client get _http {
+    return _httpClient ??= (!kIsWeb && Platform.isAndroid)
+        ? CronetClient.fromCronetEngine(CronetEngine.build(
+            cacheMode: CacheMode.disabled,
+            enableHttp2: true,
+            enableQuic: false,
+          ))
+        : http.Client();
+  }
 
   Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
     final res = await _client.functions
@@ -43,13 +59,20 @@ class StorageService {
 
     final uploadUrl = sign['uploadUrl'] as String;
 
-    final put = await http
-        .put(
-          Uri.parse(uploadUrl),
-          headers: {'Content-Type': contentType},
-          body: bytes,
-        )
-        .timeout(const Duration(minutes: 10));
+    http.Response put;
+    try {
+      put = await _http
+          .put(
+            Uri.parse(uploadUrl),
+            headers: {'Content-Type': contentType},
+            body: bytes,
+          )
+          .timeout(const Duration(minutes: 10));
+    } catch (e) {
+      // Message complet (la cause exacte du handshake est apres "OS Error:")
+      debugPrint('StorageService: PUT exception = $e');
+      rethrow;
+    }
 
     if (put.statusCode < 200 || put.statusCode >= 300) {
       debugPrint('StorageService: PUT failed ${put.statusCode}');
