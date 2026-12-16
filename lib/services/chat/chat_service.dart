@@ -1,16 +1,4 @@
 // lib/services/chat/chat_service.dart
-//
-// Service principal de messagerie : conversations, messages, présence, médias.
-// Les notifications de message sont créées par le trigger SQL
-// trg_notify_new_message (+ webhook push). Aucune insertion côté Dart.
-//
-// ✅ P0/P1 Enterprise : edit, deleteForAll, forward, pin, star, search,
-//    viewOnce, mentions, reminders, threads, transcription, annotations
-// ✅ P2 : typing broadcast, getUserRole, markMessagesDelivered
-// ✅ FIX URLs médias : URLs signées longue durée (7j) pour buckets privés
-// ✅ AUDIT 12 FIX : paragraphes, typing, présence, realtime, delete-for-me,
-//    reactions, search, sécurité
-
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -23,6 +11,7 @@ import 'package:thix_id/models/chat/chat_conversation.dart';
 import 'package:thix_id/models/chat/chat_message.dart';
 import 'package:thix_id/models/chat/group_info.dart';
 import 'package:thix_id/models/chat/user_status.dart';
+import 'package:thix_id/services/storage_service.dart'; // ✅ R2 via upload-proxy + r2-sign
 
 // ============================================================================
 // CONSTANTS
@@ -33,32 +22,26 @@ const int _kMaxMessageLength = 10000;
 const int _kMaxPreviewLength = 120;
 const int _kMaxProfileNameLength = 100;
 const int _kMaxInFilterSize = 100;
-const int _kMaxFileBytes = 50 * 1024 * 1024; // 50MB
+const int _kMaxFileBytes = 50 * 1024 * 1024;
 const int _kProfileCacheTtlMinutes = 5;
 const int _kMaxCacheSize = 500;
 const int _kEditWindowMinutes = 15;
 const int _kDeleteForAllWindowMinutes = 15;
 const int _kMaxForwardRecipients = 5;
 const int _kMaxPinnedMessages = 3;
-const int _kSignedUrlSeconds = 7 * 24 * 3600; // 7 jours
 const Duration _kPresenceHeartbeat = Duration(seconds: 45);
 const Duration _kDbTimeout = Duration(seconds: 15);
 const Duration _kStorageTimeout = Duration(seconds: 60);
 const Duration _kMessageSyncInterval = Duration(seconds: 20);
 const Duration _kPresenceDebounce = Duration(seconds: 1);
 
-// ✅ #5 : online périmé si last_seen_at > 120 s (≈ 2× heartbeat + marge)
 const Duration _kPresenceStaleAfter = Duration(seconds: 120);
-// ✅ #4 : expiration typing + cleanup idle des channels send-only
 const Duration _kTypingExpiry = Duration(seconds: 6);
 const Duration _kTypingIdleCleanup = Duration(seconds: 30);
-// ✅ #8 : catchup keyset paginé + backoff
 const int _kCatchupPageSize = 100;
 const int _kCatchupMaxMessages = 500;
 const int _kBackoffMaxSeconds = 60;
-// ✅ #9 : ids masqués "pour moi"
 const int _kMaxHiddenIds = 1000;
-// ✅ #12 : mentions
 const int _kMaxMentions = 20;
 
 const Set<String> _kAllowedBuckets = {
@@ -92,9 +75,7 @@ const Set<String> _kAllowedMediaTypes = {
 class _ChatValidators {
   _ChatValidators._();
 
-  // ✅ #1 : garde \t (0x09) et \n (0x0A) — NE mange PLUS les paragraphes
   static final RegExp _ctrlKeepNl = RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]');
-  // ✅ #2 : un tag ne traverse plus les lignes
   static final RegExp _tags = RegExp(r'<[a-zA-Z/!?][^>\n]*>');
   static final RegExp _jsScheme = RegExp(r'(javascript|vbscript)\s*:', caseSensitive: false);
   static final RegExp _handler = RegExp(r'on\w+\s*=', caseSensitive: false);
@@ -113,15 +94,12 @@ class _ChatValidators {
     ).hasMatch(trimmed);
   }
 
-  /// ✅ #1/#2 : préserve les paragraphes par défaut.
-  /// [keepLineBreaks] = false pour noms / previews / recherches (mono-ligne).
   static String sanitizeContent(
     String? input, {
     int maxLength = _kMaxMessageLength,
     bool keepLineBreaks = true,
   }) {
     if (input == null) return '';
-    // Normalise TOUTES les fins de ligne (Windows \r\n, vieux Mac \r)
     var s = input.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
     s = s
         .replaceAll(_tags, '')
@@ -130,13 +108,11 @@ class _ChatValidators {
         .replaceAll(_ctrlKeepNl, '')
         .replaceAll(_bidi, '');
     if (keepLineBreaks) {
-      // Anti-abus : espaces en fin de ligne + max 2 lignes vides d'affilée
       s = s.replaceAll(_trailSpaces, '').replaceAll(_manyNl, '\n\n\n');
     } else {
       s = s.replaceAll(_ws, ' ');
     }
     s = s.trim();
-    // ✅ #2 : troncature sans casser un emoji (paire de surrogates)
     if (s.length > maxLength) {
       var end = maxLength;
       final unit = s.codeUnitAt(end - 1);
@@ -150,7 +126,6 @@ class _ChatValidators {
     return sanitizeContent(input, maxLength: maxLength, keepLineBreaks: false);
   }
 
-  /// ✅ #11 : échappe les wildcards LIKE/ILIKE
   static String escapeLike(String s) =>
       s.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 
@@ -170,7 +145,6 @@ class _ChatValidators {
     return clean.isNotEmpty && clean.length <= 10;
   }
 
-  /// Preview mono-ligne (liste de conversations)
   static String truncatePreview(String? text, {int maxLength = _kMaxPreviewLength}) {
     if (text == null) return '';
     final trimmed = text.replaceAll(_ws, ' ').trim();
@@ -234,11 +208,10 @@ class ChatService {
   final _ProfileCache _profileCache = _ProfileCache();
   bool _isDisposed = false;
 
-  // ✅ #3/#4 : UN SEUL channel typing par conversation (send + listen partagés)
   final Map<String, RealtimeChannel> _typingChannels = <String, RealtimeChannel>{};
   final Map<String, Completer<void>> _typingReady = <String, Completer<void>>{};
   final Map<String, void Function(String senderId, bool isTyping)> _typingListeners = {};
-  final Map<String, Timer> _typingExpiry = <String, Timer>{}; // clé: convId:senderId
+  final Map<String, Timer> _typingExpiry = <String, Timer>{};
   final Map<String, Timer> _typingIdleCleanup = <String, Timer>{};
 
   ChatService(this._supabase) {
@@ -351,12 +324,10 @@ class ChatService {
     final profile = map['profiles'] is Map ? Map<String, dynamic>.from(map['profiles'] as Map) : null;
     map['sender_name'] = _resolveDisplayName(profile);
     map['sender_avatar'] = profile?['avatar_url'];
-    // ✅ #1 : lecture préserve les paragraphes
     map['content'] = _ChatValidators.sanitizeContent(map['content'] as String?);
     return ChatMessage.fromJson(map);
   }
 
-  /// ✅ #9 : ids des messages masqués "pour moi" par l'utilisateur courant
   Future<Set<String>> _hiddenMessageIds() async {
     final uid = currentUserId;
     if (!_ChatValidators.isValidUuid(uid)) return {};
@@ -369,30 +340,73 @@ class ChatService {
           .timeout(_kDbTimeout);
       return (rows as List).map((r) => r['message_id'].toString()).toSet();
     } catch (_) {
-      return {}; // table absente → compat ascendante
+      return {};
     }
   }
 
   // ============================================================
-  // 🎯 HELPER : résout une URL média (signée ou publique selon bucket)
+  // 🎯 HELPER : résout une URL média via r2-sign (public ou signée)
   // ============================================================
   Future<String?> _resolveMediaUrl(String bucket, String path) async {
     try {
-      if (_kPublicBuckets.contains(bucket)) {
-        return _supabase.storage.from(bucket).getPublicUrl(path);
-      }
-      final signed = await _supabase.storage
-          .from(bucket)
-          .createSignedUrl(path, _kSignedUrlSeconds)
-          .timeout(_kStorageTimeout);
-      return signed;
+      // ✅ R2 : r2-sign gère public URL (buckets publics) ou URL signée (privés)
+      return await StorageService.instance.urlFor(bucket: bucket, path: path);
     } catch (e) {
       debugPrint('[ChatService] ⚠️ resolveMediaUrl($bucket/$path): $e');
-      try {
-        return _supabase.storage.from(bucket).getPublicUrl(path);
-      } catch (_) {
-        return null;
-      }
+      return null;
+    }
+  }
+
+  /// ✅ Après upload : `uploadResult` peut être une URL publique (bucket public R2)
+  /// ou une key (bucket privé R2) → on résout via r2-sign si nécessaire.
+  Future<String?> _resolveUploadedMedia({
+    required String bucket,
+    required String path,
+    required String uploadResult,
+  }) async {
+    if (uploadResult.startsWith('http://') || uploadResult.startsWith('https://')) {
+      return uploadResult;
+    }
+    return _resolveMediaUrl(bucket, path);
+  }
+
+  /// ✅ Content-Type à partir de l'extension (utilisé pour l'upload R2)
+  String _contentTypeForExtension(String ext) {
+    final e = ext.toLowerCase().replaceAll('.', '');
+    switch (e) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'heic':
+        return 'image/heic';
+      case 'mp4':
+        return 'video/mp4';
+      case 'mov':
+        return 'video/quicktime';
+      case 'webm':
+        return 'video/webm';
+      case 'm4a':
+        return 'audio/mp4';
+      case 'mp3':
+        return 'audio/mpeg';
+      case 'wav':
+        return 'audio/wav';
+      case 'aac':
+        return 'audio/aac';
+      case 'pdf':
+        return 'application/pdf';
+      case 'doc':
+        return 'application/msword';
+      case 'docx':
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      default:
+        return 'application/octet-stream';
     }
   }
 
@@ -402,10 +416,8 @@ class ChatService {
 
   Future<void> startPresenceHeartbeat() async {
     if (_isDisposed) return;
-
     _presenceHeartbeat?.cancel();
     await updatePresence('online');
-
     _presenceHeartbeat = Timer.periodic(_kPresenceHeartbeat, (_) async {
       if (!_isDisposed) await updatePresence('online');
     });
@@ -443,7 +455,6 @@ class ChatService {
     }
   }
 
-  /// ✅ #5 : online périmé (crash / app tuée) → offline
   Map<String, dynamic> _normalizePresenceRow(Map<String, dynamic> row) {
     final map = Map<String, dynamic>.from(row);
     if (map['status']?.toString() == 'online') {
@@ -551,7 +562,6 @@ class ChatService {
         conversationId: map['id']?.toString() ?? '',
         senderId: map['last_message_sender_id']?.toString() ?? '',
         senderName: '',
-        // ✅ preview mono-ligne
         content: _ChatValidators.truncatePreview(preview),
         createdAt: map['last_message_at'] != null
             ? DateTime.parse(map['last_message_at'].toString())
@@ -647,8 +657,6 @@ class ChatService {
       debugPrint('[ChatService] ⚠️ Enrich profiles: ${kDebugMode ? e : e.toString().split('\n').first}');
     }
   }
-
-  // ── Conversation actions (P0/P1) ─────────────────────────────
 
   Future<int> getTotalUnreadCount() async {
     if (_isDisposed) return 0;
@@ -1012,7 +1020,6 @@ class ChatService {
           .range(safeOffset, safeOffset + safeLimit - 1)
           .timeout(_kDbTimeout);
 
-      // ✅ #9 : exclut les messages masqués "pour moi"
       final hidden = await _hiddenMessageIds();
       return (response as List)
           .map((e) => _messageFromRow(Map<String, dynamic>.from(e as Map)))
@@ -1024,7 +1031,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P0: Envoyer un message avec tous les nouveaux champs
   Future<ChatMessage> sendMessage({
     required String conversationId,
     required String content,
@@ -1061,13 +1067,11 @@ class ChatService {
 
     await _assertParticipant(conversationId);
 
-    // ✅ #1 : le contenu stocké en DB garde ses paragraphes
     final sanitizedContent = _ChatValidators.sanitizeContent(content);
     if (sanitizedContent.isEmpty && mediaUrl == null) {
       throw ArgumentError('Message vide');
     }
 
-    // ✅ #12 : mentions validées + restreintes aux participants
     var mentions = mentionedUserIds.where(_ChatValidators.isValidUuid).toSet().take(_kMaxMentions).toList();
     if (mentions.isNotEmpty) {
       final parts = await _supabase
@@ -1088,7 +1092,6 @@ class ChatService {
       'conversation_id': conversationId,
       'sender_id': uid,
       'content': sanitizedContent,
-      // ✅ #8 : created_at OMIT → default DB now() (ordre + catchup fiables)
       'media_url': mediaUrl,
       'media_type': mediaType,
       'media_name': mediaName != null
@@ -1127,7 +1130,6 @@ class ChatService {
     return ChatMessage.fromJson(response);
   }
 
-  /// ✅ P0: Éditer un message (fenêtre 15 min)
   Future<ChatMessage?> editMessage(String messageId, String newContent) async {
     if (_isDisposed) return null;
     final uid = currentUserId;
@@ -1152,7 +1154,6 @@ class ChatService {
         return ChatMessage.fromJson(Map<String, dynamic>.from(response));
       }
 
-      // ✅ #12 : fallback AVEC fenêtre 15 min + vérification 0 ligne
       final cutoff = DateTime.now()
           .toUtc()
           .subtract(const Duration(minutes: _kEditWindowMinutes))
@@ -1182,7 +1183,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P0: Supprimer pour tous (fenêtre 15 min)
   Future<void> deleteMessageForAll(String messageId) async {
     if (_isDisposed) return;
     final uid = currentUserId;
@@ -1210,7 +1210,6 @@ class ChatService {
     }
   }
 
-  /// ✅ #9 : Supprimer POUR MOI uniquement (par utilisateur, tout participant)
   Future<void> deleteMessage(String messageId) async {
     if (_isDisposed) return;
     final uid = currentUserId;
@@ -1244,7 +1243,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P0: Transférer un message (max 5 destinataires)
   Future<List<ChatMessage>> forwardMessage({
     required String originalMessageId,
     required List<String> targetConversationIds,
@@ -1267,7 +1265,6 @@ class ChatService {
     if (originalRows == null) throw StateError('Message original introuvable');
 
     final original = ChatMessage.fromJson(Map<String, dynamic>.from(originalRows));
-    // ✅ #12 : seul un participant de la source peut transférer
     await _assertParticipant(original.conversationId);
     if (original.isDeletedForAll) throw StateError('Message supprimé');
 
@@ -1277,7 +1274,6 @@ class ChatService {
       if (!_ChatValidators.isValidUuid(targetConvId)) continue;
 
       try {
-        // sendMessage assert déjà participant de la cible
         final msg = await sendMessage(
           conversationId: targetConvId,
           content: original.content,
@@ -1299,7 +1295,6 @@ class ChatService {
     return forwardedMessages;
   }
 
-  /// ✅ P0: Épingler un message (max 3 par conversation)
   Future<void> pinMessage(String messageId, String conversationId) async {
     if (_isDisposed) return;
     final uid = currentUserId;
@@ -1308,7 +1303,6 @@ class ChatService {
     if (!_ChatValidators.isValidUuid(conversationId)) return;
 
     try {
-      // ✅ #12 : participant + le message doit appartenir à la conversation
       await _assertParticipant(conversationId);
 
       final pinnedCount = await _supabase
@@ -1336,13 +1330,11 @@ class ChatService {
     }
   }
 
-  /// ✅ P0: Désépingler un message
   Future<void> unpinMessage(String messageId) async {
     if (_isDisposed) return;
     if (!_ChatValidators.isValidUuid(messageId)) return;
 
     try {
-      // ✅ #12 : assert participant avant unpin
       final row = await _supabase
           .from('messages')
           .select('conversation_id')
@@ -1362,7 +1354,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P0: Marquer/unmarquer comme favori ⭐
   Future<void> toggleStarMessage(String messageId) async {
     if (_isDisposed) return;
     final uid = currentUserId;
@@ -1402,7 +1393,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P0: Récupérer les messages favoris
   Future<List<ChatMessage>> getStarredMessages({int limit = 50}) async {
     if (_isDisposed) return [];
     final uid = currentUserId;
@@ -1427,7 +1417,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P0: Récupérer les messages épinglés d'une conversation
   Future<List<ChatMessage>> getPinnedMessages(String conversationId) async {
     if (_isDisposed) return [];
     if (!_ChatValidators.isValidUuid(conversationId)) return [];
@@ -1449,7 +1438,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P0: Recherche in-chat
   Future<List<ChatMessage>> searchInConversation(
     String conversationId,
     String query, {
@@ -1466,7 +1454,6 @@ class ChatService {
           .select('*, profiles!sender_id(display_name, full_name, avatar_url)')
           .eq('conversation_id', conversationId)
           .eq('is_deleted_for_all', false)
-          // ✅ #11 : wildcards échappés
           .ilike('content', '%${_ChatValidators.escapeLike(sanitizedQuery)}%')
           .order('created_at', ascending: false)
           .limit(limit)
@@ -1479,7 +1466,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P1: Marquer un message View Once comme vu
   Future<void> markViewOnceAsSeen(String messageId) async {
     if (_isDisposed) return;
     if (!_ChatValidators.isValidUuid(messageId)) return;
@@ -1496,7 +1482,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P1: Ajouter un rappel sur un message
   Future<void> setMessageReminder(String messageId, DateTime reminderAt) async {
     if (_isDisposed) return;
     if (!_ChatValidators.isValidUuid(messageId)) return;
@@ -1512,7 +1497,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P1: Sauvegarder la transcription d'un audio
   Future<void> saveTranscription(String messageId, String transcription) async {
     if (_isDisposed) return;
     if (!_ChatValidators.isValidUuid(messageId)) return;
@@ -1528,7 +1512,6 @@ class ChatService {
     }
   }
 
-  /// ✅ P1: Sauvegarder des annotations sur une image
   Future<void> saveAnnotations(String messageId, String annotationsJson) async {
     if (_isDisposed) return;
     if (!_ChatValidators.isValidUuid(messageId)) return;
@@ -1544,7 +1527,6 @@ class ChatService {
     }
   }
 
-  /// ✅ #10 : changer d'emoji = update (plus delete imposé)
   Future<void> toggleReaction(String messageId, String reaction) async {
     if (_isDisposed) return;
     final uid = currentUserId;
@@ -1563,7 +1545,6 @@ class ChatService {
 
       if (existing != null) {
         if (existing['reaction'] == reaction) {
-          // Même emoji → retire
           await _supabase
               .from('message_reactions')
               .delete()
@@ -1571,7 +1552,6 @@ class ChatService {
               .eq('user_id', uid)
               .timeout(_kDbTimeout);
         } else {
-          // ✅ Emoji différent → remplace
           await _supabase
               .from('message_reactions')
               .update({'reaction': reaction})
@@ -1614,7 +1594,6 @@ class ChatService {
     var backoffSec = 0;
     Timer? syncTimer;
 
-    // ✅ #7 : dédup par version (content + flags significatifs, PAS les receipts)
     final versions = <String, int>{};
     int versionOf(Map<String, dynamic> m) => Object.hash(
           m['content'],
@@ -1637,13 +1616,11 @@ class ChatService {
       if (m.createdAt.isAfter(lastSeen)) lastSeen = m.createdAt;
     }
 
-    // ✅ #8 : catchup keyset paginé (plus de perte au-delà de 50) + backoff
     Future<void> catchUp() async {
       if (_isDisposed || controller.isClosed || syncing) return;
       syncing = true;
       try {
         if (!seeded) {
-          // Seed lastSeen sur l'horloge DB (pas device)
           final latest = await _supabase
               .from('messages')
               .select('created_at')
@@ -1718,7 +1695,6 @@ class ChatService {
           callback: (payload) async {
             if (_isDisposed || controller.isClosed) return;
 
-            // ✅ #7 : DELETE hard ignoré (le soft-delete passe par UPDATE)
             if (payload.eventType == PostgresChangeEvent.delete) return;
 
             try {
@@ -1740,7 +1716,6 @@ class ChatService {
 
                 final msg = ChatMessage.fromJson(map);
                 track(msg);
-                // ✅ #7 : UPDATE de receipts (is_delivered/is_read) → version inchangée → skip
                 if (shouldEmit(map, msg) && !controller.isClosed) {
                   controller.add([msg]);
                 }
@@ -1762,7 +1737,6 @@ class ChatService {
             scheduleNext();
           } else if (status == RealtimeSubscribeStatus.channelError ||
               status == RealtimeSubscribeStatus.timedOut) {
-            // ✅ #8 : backoff aussi sur erreur channel
             backoffSec = backoffSec == 0 ? 5 : (backoffSec * 2).clamp(0, _kBackoffMaxSeconds);
             scheduleNext();
           }
@@ -1835,7 +1809,6 @@ class ChatService {
       if (!controller.isClosed) controller.add(list);
     });
 
-    // ✅ #6 : nom = hash du set COMPLET (plus de collision sur 5 premiers UUIDs)
     final sorted = [...validIds]..sort();
     final channelName = 'presence:${sorted.length}:${Object.hashAll(sorted)}';
     Timer? debounce;
@@ -1864,7 +1837,6 @@ class ChatService {
           },
         )
         .subscribe((status, [error]) {
-          // ✅ #6 : catchup à la (re)connexion
           if (status == RealtimeSubscribeStatus.subscribed) refresh();
         });
 
@@ -1880,9 +1852,13 @@ class ChatService {
   }
 
   // ============================================================
-  // 🎯 UPLOAD + URL RÉSOLUTION
+  // 🎯 UPLOAD + URL RÉSOLUTION  → Cloudflare R2
   // ============================================================
 
+  /// Upload un fichier vers Cloudflare R2 via `StorageService.instance.upload`
+  /// (Edge Function `upload-proxy`).
+  ///
+  /// Retourne l'URL publique (bucket public) ou une URL signée (bucket privé).
   Future<String?> uploadFileWithUniqueName(
     String bucket,
     String folder,
@@ -1913,23 +1889,22 @@ class ChatService {
       final uniqueName = '${const Uuid().v4()}.$extension';
       final path = '$safeFolder/$uniqueName';
 
-      await _supabase.storage
-          .from(bucket)
-          .uploadBinary(
-            path,
-            data,
-            fileOptions: const FileOptions(cacheControl: '3600', upsert: false),
-          )
-          .timeout(_kStorageTimeout);
+      // ✅ R2 : upload-proxy (JSON + base64 côté client StorageService)
+      final uploadResult = await StorageService.instance.upload(
+        bucket: bucket,
+        path: path,
+        bytes: data,
+        contentType: _contentTypeForExtension(extension),
+      );
 
       debugPrint('[ChatService] ✓ File uploaded: $bucket/$path');
 
-      final url = await _resolveMediaUrl(bucket, path);
-      if (url == null || url.isEmpty) {
-        debugPrint('[ChatService] ❌ Failed to resolve URL for $bucket/$path');
-        return null;
-      }
-      return url;
+      // Résout URL (publique si bucket public, sinon via r2-sign)
+      return await _resolveUploadedMedia(
+        bucket: bucket,
+        path: path,
+        uploadResult: uploadResult,
+      );
     } catch (e) {
       debugPrint('[ChatService] ❌ uploadFileWithUniqueName: ${kDebugMode ? e : e.toString().split('\n').first}');
       return null;
@@ -1940,7 +1915,6 @@ class ChatService {
   // ✅ P2: TYPING BROADCAST + RÔLE + DELIVERED
   // ============================================================
 
-  /// ✅ #3/#4 : un seul channel partagé send+listen, subscribe avant envoi
   RealtimeChannel _ensureTypingChannel(String conversationId) {
     final existing = _typingChannels[conversationId];
     if (existing != null) return existing;
@@ -1951,13 +1925,11 @@ class ChatService {
       callback: (Map<String, dynamic> payload) {
         final sid = (payload['senderId'] ?? '').toString();
         final typing = payload['isTyping'] == true;
-        // ✅ #4 : filtre self
         if (sid.isEmpty || sid == currentUserId) return;
         final cb = _typingListeners[conversationId];
         if (cb == null) return;
         cb(sid, typing);
 
-        // ✅ #4 : expiration auto (par sender, compatible groupes)
         final key = '$conversationId:$sid';
         _typingExpiry[key]?.cancel();
         if (typing) {
@@ -2001,7 +1973,6 @@ class ChatService {
     }
   }
 
-  /// ✅ #4 : cleanup idle des channels send-only (pas de fuite)
   void _scheduleTypingIdleCleanup(String conversationId) {
     if (_typingListeners.containsKey(conversationId)) return;
     _typingIdleCleanup[conversationId]?.cancel();
@@ -2012,7 +1983,6 @@ class ChatService {
     });
   }
 
-  /// Envoie le statut "typing" via Realtime broadcast
   Future<void> sendTypingStatus(String conversationId, {required bool isTyping}) async {
     if (_isDisposed) return;
     final uid = currentUserId;
@@ -2020,7 +1990,6 @@ class ChatService {
 
     try {
       _ensureTypingChannel(conversationId);
-      // ✅ #3 : attend que le channel soit subscribed avant d'émettre
       final ready = _typingReady[conversationId];
       if (ready != null && !ready.isCompleted) {
         await ready.future.timeout(const Duration(seconds: 5), onTimeout: () {});
@@ -2035,7 +2004,6 @@ class ChatService {
     }
   }
 
-  /// Démarre l'écoute des événements typing d'une conversation
   void startTypingListener(
     String conversationId,
     void Function(String senderId, bool isTyping) onEvent,
@@ -2046,13 +2014,11 @@ class ChatService {
     _ensureTypingChannel(conversationId);
   }
 
-  /// Arrête l'écoute des événements typing d'une conversation
   void stopTypingListener(String conversationId) {
     _typingListeners.remove(conversationId);
     _removeTypingChannel(conversationId);
   }
 
-  /// Récupère le rôle d'un utilisateur (agent, admin, support, enterprise, user)
   Future<String> getUserRole(String userId) async {
     if (_isDisposed || !_ChatValidators.isValidUuid(userId)) return '';
 
@@ -2073,7 +2039,6 @@ class ChatService {
     }
   }
 
-  /// Marque une liste de messages comme distribués (is_delivered = true)
   Future<void> markMessagesDelivered(List<String> messageIds) async {
     if (_isDisposed || messageIds.isEmpty) return;
 
@@ -2090,6 +2055,7 @@ class ChatService {
     }
   }
 
+  // ✅ Envoi audio → Cloudflare R2 via StorageService
   Future<ChatMessage> sendAudioMessage({
     required String conversationId,
     required Uint8List audioData,
@@ -2114,12 +2080,19 @@ class ChatService {
     final uniqueName = '${const Uuid().v4()}.$extension';
     final path = 'messages/$conversationId/$uniqueName';
 
-    await _supabase.storage
-        .from('audio_uploads')
-        .uploadBinary(path, audioData, fileOptions: const FileOptions(cacheControl: '3600', upsert: false))
-        .timeout(_kStorageTimeout);
+    // ✅ Upload R2 via upload-proxy
+    final uploadResult = await StorageService.instance.upload(
+      bucket: 'audio_uploads',
+      path: path,
+      bytes: audioData,
+      contentType: 'audio/mp4',
+    );
 
-    final audioUrl = await _resolveMediaUrl('audio_uploads', path);
+    final audioUrl = await _resolveUploadedMedia(
+      bucket: 'audio_uploads',
+      path: path,
+      uploadResult: uploadResult,
+    );
     if (audioUrl == null) throw StateError('Échec génération URL audio');
 
     return sendMessage(
@@ -2143,7 +2116,6 @@ class ChatService {
     _presenceHeartbeat?.cancel();
     _presenceHeartbeat = null;
 
-    // ✅ #4 : nettoyer channels + timers typing
     for (final t in _typingExpiry.values) {
       t.cancel();
     }
