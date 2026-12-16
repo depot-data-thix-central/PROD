@@ -1,15 +1,24 @@
+// lib/services/image_upload_service.dart
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import 'package:path/path.dart' as path;
+
+import 'storage_service.dart'; // ✅ R2 via upload-proxy + r2-sign
 
 class ImageUploadService {
   final SupabaseClient _supabase = Supabase.instance.client;
   final ImagePicker _picker = ImagePicker();
   final _uuid = const Uuid();
 
-  // Pick image from gallery or camera
+  // ============================================================
+  // PICKERS
+  // ============================================================
+
   Future<File?> pickImage({ImageSource source = ImageSource.gallery}) async {
     try {
       final XFile? image = await _picker.pickImage(
@@ -23,11 +32,11 @@ class ImageUploadService {
       }
       return null;
     } catch (e) {
+      debugPrint('[ImageUploadService] pickImage: $e');
       return null;
     }
   }
 
-  // Pick multiple images
   Future<List<File>> pickMultipleImages({int maxCount = 5}) async {
     try {
       final List<XFile> images = await _picker.pickMultiImage(
@@ -37,30 +46,105 @@ class ImageUploadService {
       );
       return images.take(maxCount).map((x) => File(x.path)).toList();
     } catch (e) {
+      debugPrint('[ImageUploadService] pickMultipleImages: $e');
       return [];
     }
   }
 
-  // Upload single image
+  // ============================================================
+  // HELPERS
+  // ============================================================
+
+  /// Content-Type à partir de l'extension
+  String _contentTypeForExtension(String ext) {
+    final e = ext.toLowerCase().replaceAll('.', '');
+    switch (e) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'heic':
+        return 'image/heic';
+      case 'bmp':
+        return 'image/bmp';
+      default:
+        return 'image/jpeg';
+    }
+  }
+
+  /// Supprime un fichier R2 ou legacy Supabase Storage à partir de son URL
+  Future<bool> _deleteFromUrl(String url) async {
+    try {
+      final uri = Uri.parse(url);
+
+      if (url.contains('r2.dev')) {
+        // URL publique R2 : https://pub-xxx.r2.dev/<bucket>/<path>
+        final fullPath = uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
+        final parts = fullPath.split('/');
+        if (parts.length < 2) return false;
+
+        await StorageService.instance.remove(
+          bucket: parts.first,
+          path: parts.skip(1).join('/'),
+        );
+        return true;
+      }
+
+      if (url.contains('/storage/v1/object/public/')) {
+        // Legacy Supabase Storage
+        final p = uri.path.replaceFirst('/storage/v1/object/public/', '');
+        final bucket = p.split('/').first;
+        final filePath = p.replaceFirst('$bucket/', '');
+        await _supabase.storage.from(bucket).remove([filePath]);
+        return true;
+      }
+
+      return false;
+    } catch (e) {
+      debugPrint('[ImageUploadService] deleteFromUrl error: $e');
+      return false;
+    }
+  }
+
+  // ============================================================
+  // UPLOAD
+  // ============================================================
+
+  /// Upload une image vers Cloudflare R2 (via StorageService → upload-proxy).
+  ///
+  /// Retourne l'URL publique R2 :
+  /// `https://pub-xxx.r2.dev/<bucket>/<path>`
   Future<String?> uploadImage({
     required File image,
     required String bucket,
     String? folder,
   }) async {
     try {
-      final fileExt = path.extension(image.path);
+      final fileExt = path.extension(image.path); // ".jpg", ".png", ...
       final fileName = '${_uuid.v4()}$fileExt';
       final filePath = folder != null ? '$folder/$fileName' : fileName;
 
-      await _supabase.storage.from(bucket).upload(filePath, image);
-      final publicUrl = _supabase.storage.from(bucket).getPublicUrl(filePath);
-      return publicUrl;
+      final bytes = await image.readAsBytes();
+
+      final url = await StorageService.instance.upload(
+        bucket: bucket,
+        path: filePath,
+        bytes: bytes,
+        contentType: _contentTypeForExtension(fileExt),
+      );
+
+      return url;
     } catch (e) {
+      debugPrint('[ImageUploadService] uploadImage: $e');
       return null;
     }
   }
 
-  // Upload multiple images
   Future<List<String>> uploadMultipleImages({
     required List<File> images,
     required String bucket,
@@ -74,7 +158,6 @@ class ImageUploadService {
     return urls;
   }
 
-  // Upload product images
   Future<List<String>> uploadProductImages(List<File> images) async {
     return uploadMultipleImages(
       images: images,
@@ -83,7 +166,6 @@ class ImageUploadService {
     );
   }
 
-  // Upload shop logo/cover
   Future<String?> uploadShopImage(File image, {bool isLogo = true}) async {
     return uploadImage(
       image: image,
@@ -92,7 +174,7 @@ class ImageUploadService {
     );
   }
 
-  // Upload avatar
+  /// Avatar → path `<uid>/<uuid>.jpg` (respecte `OWNER_ANY` côté upload-proxy)
   Future<String?> uploadAvatar(File image) async {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null) return null;
@@ -103,7 +185,6 @@ class ImageUploadService {
     );
   }
 
-  // Upload live thumbnail
   Future<String?> uploadLiveThumbnail(File image) async {
     return uploadImage(
       image: image,
@@ -112,7 +193,6 @@ class ImageUploadService {
     );
   }
 
-  // Upload message image
   Future<String?> uploadMessageImage(File image) async {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null) return null;
@@ -123,31 +203,29 @@ class ImageUploadService {
     );
   }
 
-  // Delete image
+  // ============================================================
+  // DELETE
+  // ============================================================
+
+  /// Supprime un fichier R2 (ou legacy Supabase Storage) à partir de son URL.
+  ///
+  /// [bucket] est conservé pour compatibilité : il n'est plus utilisé pour
+  /// extraire le chemin (l'URL R2 contient déjà `<bucket>/<path>`).
   Future<bool> deleteImage(String url, String bucket) async {
-    try {
-      // Extract path from URL
-      final uri = Uri.parse(url);
-      final pathSegments = uri.pathSegments;
-      final filePath = pathSegments.sublist(pathSegments.indexOf(bucket) + 1).join('/');
-      await _supabase.storage.from(bucket).remove([filePath]);
-      return true;
-    } catch (e) {
-      return false;
-    }
+    return _deleteFromUrl(url);
   }
 
-  // Compress image (using image package - simplified version)
+  // ============================================================
+  // COMPRESSION / DIMENSIONS (inchangés)
+  // ============================================================
+
   Future<File> compressImage(File image, {int quality = 85}) async {
-    // In production, use flutter_image_compress package
-    // For now, return original file
+    // En prod : utiliser flutter_image_compress
     return image;
   }
 
-  // Get image dimensions
   Future<ImageDimensions> getImageDimensions(File image) async {
-    // In production, use image package to get width/height
-    // For now, return default
+    // En prod : utiliser package:image
     return const ImageDimensions(0, 0);
   }
 }
