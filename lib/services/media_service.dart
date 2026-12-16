@@ -1,10 +1,7 @@
 /// Media Service (Production Enterprise)
-/// ✅ Singleton injectable + dispose pour tests
-/// ✅ Race-condition-safe batch analytics (mutex + idempotent retry)
-/// ✅ Timeouts sur tous les appels Supabase
-/// ✅ Validation UUID stricte + MIME detection complète
-/// ✅ Retry exponentiel sur uploads + rollback atomique
-/// ✅ Logs structurés uniformes
+/// ✅ Upload vers Cloudflare R2 via StorageService (upload-proxy + r2-sign)
+/// ✅ Cleanup R2 + fallback legacy Supabase Storage
+/// ✅ Race-condition-safe batch analytics
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -16,6 +13,7 @@ import 'package:uuid/uuid.dart';
 import 'package:video_thumbnail/video_thumbnail.dart';
 
 import 'package:thix_id/models/media_content.dart';
+import 'package:thix_id/services/storage_service.dart'; // ✅ R2 via upload-proxy
 
 // ============================================================================
 // TYPES & CALLBACKS
@@ -731,9 +729,10 @@ class MediaService {
   }
 
   // ============================================================================
-  // UPLOAD WITH RETRY
+  // ✅ UPLOAD VERS CLOUDFLARE R2 (via StorageService → upload-proxy)
   // ============================================================================
 
+  /// Upload un fichier vers R2 avec retry. Retourne l'URL publique R2.
   Future<String> _uploadWithRetry(
     Uint8List bytes,
     String path,
@@ -744,19 +743,15 @@ class MediaService {
     while (true) {
       attempt++;
       try {
-        await _client.storage
-            .from('media')
-            .uploadBinary(
-              path,
-              bytes,
-              fileOptions: FileOptions(
-                cacheControl: '31536000',
-                upsert: false,
-                contentType: contentType,
-              ),
+        final url = await StorageService.instance
+            .upload(
+              bucket: 'media',
+              path: path,
+              bytes: bytes,
+              contentType: contentType,
             )
             .timeout(_uploadTimeout);
-        return _client.storage.from('media').getPublicUrl(path);
+        return url;
       } catch (e) {
         if (attempt >= maxAttempts) {
           throw MediaUploadException(
@@ -820,18 +815,45 @@ class MediaService {
   }
 
   // ============================================================================
-  // CLEANUP
+  // ✅ CLEANUP — supprime depuis R2 (via r2-sign) ou legacy Supabase Storage
   // ============================================================================
 
-  Future<void> _cleanupFiles(List<String> paths) async {
-    final validPaths = paths.where((p) => p.isNotEmpty).toList();
-    if (validPaths.isEmpty) return;
+  /// Supprime (best-effort) une liste d'URLs (R2 publique ou legacy Supabase).
+  Future<void> _cleanupFiles(List<String> urls) async {
+    final validUrls = urls.where((u) => u.isNotEmpty).toList();
+    if (validUrls.isEmpty) return;
+
+    for (final url in validUrls) {
+      await _deleteMediaFromUrl(url);
+    }
+
+    _MediaLogger.info('Cleaned up orphaned files', {'count': validUrls.length});
+  }
+
+  /// Supprime un fichier à partir de son URL (R2 ou legacy Supabase Storage).
+  Future<void> _deleteMediaFromUrl(String url) async {
     try {
-      await _client.storage.from('media').remove(validPaths);
-      _MediaLogger.info('Cleaned up orphaned files',
-          {'count': validPaths.length});
+      final uri = Uri.parse(url);
+
+      if (url.contains('r2.dev')) {
+        // URL publique R2 : https://pub-xxx.r2.dev/<bucket>/<path>
+        final fullPath = uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
+        final parts = fullPath.split('/');
+        if (parts.length >= 2) {
+          await StorageService.instance.remove(
+            bucket: parts.first,
+            path: parts.skip(1).join('/'),
+          );
+        }
+      } else if (url.contains('/storage/v1/object/public/')) {
+        // Legacy Supabase Storage
+        final p = uri.path.replaceFirst('/storage/v1/object/public/', '');
+        final bucket = p.split('/').first;
+        final filePath = p.replaceFirst('$bucket/', '');
+        await _client.storage.from(bucket).remove([filePath]);
+      }
     } catch (e) {
-      _MediaLogger.warn('Cleanup failed (non-critical)', {'error': '$e'});
+      _MediaLogger.warn('Cleanup failed', {'url': url, 'error': '$e'});
     }
   }
 
@@ -857,7 +879,7 @@ class MediaService {
     }
 
     final nid = _uuid.v4();
-    final uploadedPaths = <String>[];
+    final uploadedUrls = <String>[];
 
     final totalSteps = 1 + (episodeFiles?.length ?? 0) + 1 + 1;
     var doneSteps = 0;
@@ -873,8 +895,7 @@ class MediaService {
       if (videoFile != null) {
         videoUrl =
             await _uploadFile(videoFile, 'thix_media/$nid/videos', 'video');
-        uploadedPaths.add(
-            'thix_media/$nid/videos/${_MediaValidators.extractFileName(videoUrl)}');
+        uploadedUrls.add(videoUrl);
       }
       bump();
 
@@ -883,8 +904,7 @@ class MediaService {
           final url =
               await _uploadFile(ep, 'thix_media/$nid/episodes', 'video');
           episodeUrls.add(url);
-          uploadedPaths.add(
-              'thix_media/$nid/episodes/${_MediaValidators.extractFileName(url)}');
+          uploadedUrls.add(url);
           bump();
         }
       }
@@ -892,15 +912,13 @@ class MediaService {
       if (coverFile != null) {
         coverUrl =
             await _uploadFile(coverFile, 'thix_media/$nid/covers', 'image');
-        uploadedPaths.add(
-            'thix_media/$nid/covers/${_MediaValidators.extractFileName(coverUrl)}');
+        uploadedUrls.add(coverUrl);
       } else if (videoFile != null) {
         final thumb = await _generateThumbnail(videoFile);
         if (thumb != null) {
           coverUrl =
               await _uploadBytes(thumb, 'thix_media/$nid/covers', '.jpg');
-          uploadedPaths.add(
-              'thix_media/$nid/covers/${_MediaValidators.extractFileName(coverUrl)}');
+          uploadedUrls.add(coverUrl);
         }
       }
       bump();
@@ -934,10 +952,10 @@ class MediaService {
       _MediaLogger.info('Media created', {'id': nid});
       return MediaContent.fromJson(Map<String, dynamic>.from(res as Map));
     } catch (e, stack) {
-      await _cleanupFiles(uploadedPaths);
+      await _cleanupFiles(uploadedUrls);
       _MediaLogger.error('insertWithFiles failed with details', {
         'id': nid,
-        'rolledBack': uploadedPaths.length,
+        'rolledBack': uploadedUrls.length,
         'error': e.toString(),
         'stack': stack.toString(),
       });
@@ -966,7 +984,7 @@ class MediaService {
     _MediaValidators.requireValidUuid(ex.id, 'mediaId');
     await _checkPermissions(ex.id);
 
-    final uploadedPaths = <String>[];
+    final uploadedUrls = <String>[];
     final totalSteps = 1 + (newEpisodeFiles?.length ?? 0) + 1 + 1;
     var doneSteps = 0;
     void bump() {
@@ -982,8 +1000,7 @@ class MediaService {
       if (newVideoFile != null) {
         videoUrl = await _uploadFile(
             newVideoFile, 'thix_media/${ex.id}/videos', 'video');
-        uploadedPaths.add(
-            'thix_media/${ex.id}/videos/${_MediaValidators.extractFileName(videoUrl)}');
+        uploadedUrls.add(videoUrl);
       }
       bump();
 
@@ -992,8 +1009,7 @@ class MediaService {
           final url =
               await _uploadFile(ep, 'thix_media/${ex.id}/episodes', 'video');
           episodeUrls.add(url);
-          uploadedPaths.add(
-              'thix_media/${ex.id}/episodes/${_MediaValidators.extractFileName(url)}');
+          uploadedUrls.add(url);
           bump();
         }
       }
@@ -1001,16 +1017,14 @@ class MediaService {
       if (newCoverFile != null) {
         coverUrl = await _uploadFile(
             newCoverFile, 'thix_media/${ex.id}/covers', 'image');
-        uploadedPaths.add(
-            'thix_media/${ex.id}/covers/${_MediaValidators.extractFileName(coverUrl)}');
+        uploadedUrls.add(coverUrl);
       } else if (newVideoFile != null &&
           (coverUrl == null || coverUrl.isEmpty)) {
         final thumb = await _generateThumbnail(newVideoFile);
         if (thumb != null) {
           coverUrl =
               await _uploadBytes(thumb, 'thix_media/${ex.id}/covers', '.jpg');
-          uploadedPaths.add(
-              'thix_media/${ex.id}/covers/${_MediaValidators.extractFileName(coverUrl)}');
+          uploadedUrls.add(coverUrl);
         }
       }
       bump();
@@ -1039,7 +1053,7 @@ class MediaService {
       _MediaLogger.info('Media updated', {'id': ex.id});
       return updated;
     } catch (e, stack) {
-      await _cleanupFiles(uploadedPaths);
+      await _cleanupFiles(uploadedUrls);
       _MediaLogger.error('updateWithFiles failed with details', {
         'id': ex.id,
         'error': e.toString(),
@@ -1072,46 +1086,34 @@ class MediaService {
   }
 
   // ============================================================================
-  // DELETE
+  // DELETE  ✅ supprime aussi les fichiers R2
   // ============================================================================
 
   Future<void> deleteMedia(MediaContent item) async {
     _MediaValidators.requireValidUuid(item.id, 'mediaId');
     await _checkPermissions(item.id);
 
-    final filesToDelete = <String>[];
-    if (item.videoUrl.isNotEmpty) {
-      final name = _MediaValidators.extractFileName(item.videoUrl);
-      if (name.isNotEmpty) {
-        filesToDelete.add('thix_media/${item.id}/videos/$name');
-      }
-    }
-    if (item.coverUrl.isNotEmpty) {
-      final name = _MediaValidators.extractFileName(item.coverUrl);
-      if (name.isNotEmpty) {
-        filesToDelete.add('thix_media/${item.id}/covers/$name');
-      }
-    }
-    for (final epUrl in item.episodesUrls) {
-      if (epUrl.isNotEmpty) {
-        final name = _MediaValidators.extractFileName(epUrl);
-        if (name.isNotEmpty) {
-          filesToDelete.add('thix_media/${item.id}/episodes/$name');
-        }
-      }
-    }
+    // 1) Récupère les URLs média (R2 ou legacy)
+    final urlsToDelete = <String>[];
+    if (item.videoUrl.isNotEmpty) urlsToDelete.add(item.videoUrl);
+    if (item.coverUrl.isNotEmpty) urlsToDelete.add(item.coverUrl);
+    urlsToDelete.addAll(item.episodesUrls.where((u) => u.isNotEmpty));
 
     try {
-      if (filesToDelete.isNotEmpty) {
-        await _cleanupFiles(filesToDelete);
+      // 2) Supprime les fichiers (R2 + fallback legacy) — best-effort
+      if (urlsToDelete.isNotEmpty) {
+        await _cleanupFiles(urlsToDelete);
       }
+
+      // 3) Supprime la ligne
       await _client
           .from('media_content')
           .delete()
           .eq('id', item.id)
           .timeout(_supabaseTimeout);
+
       _MediaLogger.info('Media deleted',
-          {'id': item.id, 'files': filesToDelete.length});
+          {'id': item.id, 'files': urlsToDelete.length});
     } catch (e) {
       _MediaLogger.error('deleteMedia failed',
           {'id': item.id, 'error': '$e'});
