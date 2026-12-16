@@ -1,29 +1,13 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Point d'entree unique pour tous les fichiers (Cloudflare R2).
-/// Les URL signees sont emises par l'Edge Function `r2-sign`.
 class StorageService {
   StorageService._();
   static final StorageService instance = StorageService._();
 
   SupabaseClient get _client => Supabase.instance.client;
-
-  Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
-    final res = await _client.functions
-        .invoke('r2-sign', body: body)
-        .timeout(const Duration(seconds: 15));
-
-    final data = res.data;
-
-    if (res.status != 200 || data is! Map || data['error'] != null) {
-      throw Exception('r2-sign ${res.status}: $data');
-    }
-    return Map<String, dynamic>.from(data);
-  }
 
   Future<String> upload({
     required String bucket,
@@ -31,44 +15,49 @@ class StorageService {
     required Uint8List bytes,
     required String contentType,
   }) async {
-    final sign = await _call({
-      'action': 'upload',
-      'bucket': bucket,
-      'path': path,
-      'contentType': contentType,
-      'size': bytes.length,
-    });
+    final session = _client.auth.currentSession;
+    if (session == null) throw Exception('Not authenticated');
 
-    final uploadUrl = sign['uploadUrl'] as String;
+    final uri = Uri.parse('${_client.functionsUrl}/upload-proxy');
+    final req = http.MultipartRequest('POST', uri)
+      ..headers['Authorization'] = 'Bearer ${session.accessToken}'
+      ..headers['apikey'] = _client.supabaseKey
+      ..fields['bucket'] = bucket
+      ..fields['path'] = path
+      ..files.add(http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: path.split('/').last,
+        contentType: http.MediaType.parse(contentType),
+      ));
 
-    http.Response put;
-    try {
-      put = await http
-          .put(
-            Uri.parse(uploadUrl),
-            headers: {'Content-Type': contentType},
-            body: bytes,
-          )
-          .timeout(const Duration(minutes: 10));
-    } catch (e) {
-      debugPrint('StorageService: PUT exception = $e');
-      rethrow;
+    final streamed = await req.send().timeout(const Duration(minutes: 10));
+    final body = await streamed.stream.bytesToString();
+
+    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+      throw Exception('upload-proxy ${streamed.statusCode}: $body');
     }
 
-    if (put.statusCode < 200 || put.statusCode >= 300) {
-      debugPrint('StorageService: PUT failed ${put.statusCode} ${put.body}');
-      throw Exception('Upload failed (${put.statusCode})');
-    }
+    // La réponse est du JSON { "publicUrl": "...", "key": "..." }
+    final match = RegExp(r'"publicUrl"\s*:\s*"([^"]+)"').firstMatch(body);
+    if (match != null) return match.group(1)!;
 
-    return (sign['publicUrl'] as String?) ?? (sign['key'] as String);
+    final keyMatch = RegExp(r'"key"\s*:\s*"([^"]+)"').firstMatch(body);
+    if (keyMatch != null) return keyMatch.group(1)!;
+
+    throw Exception('upload-proxy: invalid response $body');
   }
 
   Future<String> urlFor({required String bucket, required String path}) async {
-    final r = await _call({'action': 'read', 'bucket': bucket, 'path': path});
-    return r['url'] as String;
+    final res = await _client.functions.invoke('r2-sign', body: {
+      'action': 'read', 'bucket': bucket, 'path': path,
+    });
+    return (res.data as Map)['url'] as String;
   }
 
   Future<void> remove({required String bucket, required String path}) async {
-    await _call({'action': 'delete', 'bucket': bucket, 'path': path});
+    await _client.functions.invoke('r2-sign', body: {
+      'action': 'delete', 'bucket': bucket, 'path': path,
+    });
   }
 }
