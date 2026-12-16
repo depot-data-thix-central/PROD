@@ -1,17 +1,11 @@
 // lib/presentation/network/widgets/create_post_dialog.dart
 // ============================================================================
-// CRÉATION DE POST — PLEIN ÉCRAN (enterprise) v8
-// • 🎬 Vidéos : envoi DIRECT dans Storage (bucket "videos"), 50 Mo max,
-//     TOUS les formats vidéo, type MIME correct (plus d'erreur
-//     « Format image non supporté : mp4 »)
-// • 👥 Tag @ : dès que l'on tape « @ », les suggestions de personnes
-//     s'affichent directement (mes connexions d'abord), puis filtrage en direct
-// • 🏷️ 10 badges premium (URGENT battant, FLASH, IMPORTANT...) encadrés en tête
-// • 🌍 100% localisé FR / EN / SW / AR — traductions intégrées (clés cp_*)
-// • ¶ Paragraphes conservés (\n\n) — sanitize corrigé
-// • Suggestions @/# • Sondages • Challenges • Tiers/quotas • Rollback
-// • ➕ Brouillon anti-perte, compteur anneau, emojis rapides,
-//   taille médias (Mo), compte à rebours challenge + autofocus
+// CRÉATION DE POST — PLEIN ÉCRAN (enterprise) v9
+// • 🎬 Vidéos : envoi vers Cloudflare R2 (bucket logique "videos")
+// • 🖼️ Images : envoi vers R2 (bucket logique "post_images")
+// • 🎙️ Audio : envoi vers R2 (bucket logique "audio_uploads")
+// • 🧹 Cleanup R2 + fallback legacy Supabase Storage
+// • 📝 Erreurs complètes (non tronquées) + log complet
 // ============================================================================
 import 'dart:async';
 import 'dart:math' as math;
@@ -39,13 +33,12 @@ import 'package:thix_id/features/network/presentation/providers/feed_provider.da
 import 'package:thix_id/presentation/certification/certification_tiers_page.dart';
 import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
+import 'package:thix_id/services/storage_service.dart'; // ✅ AJOUTÉ
 
 // ============================================================================
 // 🌍 TRADUCTIONS INTÉGRÉES : FR / EN / SW / AR
-// Placeholders : {0}, {1}...  |  Pluriel : clé_one / clé_other
 // ============================================================================
 const Map<String, Map<String, String>> _kCp = {
-  // ───────────────────────────── FRANÇAIS ─────────────────────────────
   'fr': {
     'common_cancel': "Annuler",
     'cp_me': "Moi",
@@ -149,8 +142,6 @@ const Map<String, Map<String, String>> _kCp = {
     'cp_camera': "Caméra",
     'cp_audio': "Audio",
   },
-
-  // ───────────────────────────── ENGLISH ─────────────────────────────
   'en': {
     'common_cancel': "Cancel",
     'cp_me': "Me",
@@ -254,8 +245,6 @@ const Map<String, Map<String, String>> _kCp = {
     'cp_camera': "Camera",
     'cp_audio': "Audio",
   },
-
-  // ───────────────────────────── KISWAHILI ─────────────────────────────
   'sw': {
     'common_cancel': "Ghairi",
     'cp_me': "Mimi",
@@ -359,8 +348,6 @@ const Map<String, Map<String, String>> _kCp = {
     'cp_camera': "Kamera",
     'cp_audio': "Sauti",
   },
-
-  // ───────────────────────────── العربية ─────────────────────────────
   'ar': {
     'common_cancel': "إلغاء",
     'cp_me': "أنا",
@@ -472,7 +459,6 @@ const Map<String, Map<String, String>> _kCp = {
 class _PostValidators {
   _PostValidators._();
 
-  /// ✅ CORRECTIF PARAGRAPHES : conserve \n, normalise \n\n
   static String sanitizeText(String? input, {int maxLength = 5000}) {
     if (input == null || input.trim().isEmpty) return '';
     final document = html_parser.parse(input);
@@ -664,7 +650,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   Timer? _suggestDebounce;
   final Set<String> _mentionedIds = {};
 
-  /// ✅ Suggestions @ par défaut (affichées dès que l'on tape « @ »)
   List<Map<String, dynamic>>? _defaultMentions;
 
   String? _authorName;
@@ -698,9 +683,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   String _userTier = 'gratuit';
   int _audioPostsToday = 0;
 
-  // ──────────────────────────────────────────────────────────────────────
-  // 🌍 LOCALISATION : langue système → FR/EN/SW/AR (repli FR → AppLocalizations)
-  // ──────────────────────────────────────────────────────────────────────
   AppLocalizations get _loc => AppLocalizations.of(context);
 
   String get _lang {
@@ -749,16 +731,12 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   static const int _freeAudioDailyLimit = 3;
 
   static const int _maxImageSizeMB = 10;
-
-  /// ✅ Vidéos : 50 Mo max, tous formats acceptés (plus de liste d'extensions)
   static const int _maxVideoSizeMB = 50;
   static const int _maxAudioSizeMB = 20;
   static const Set<String> _allowedImageExts = {'jpg', 'jpeg', 'png', 'webp', 'heic'};
   static const Set<String> _allowedAudioExts = {'m4a', 'mp3', 'wav', 'aac'};
   static const int _maxPollOptionLength = 100;
   static const Duration _uploadTimeout = Duration(seconds: 30);
-
-  /// ✅ 50 Mo en 30 s était trop court → 5 minutes pour les vidéos
   static const Duration _videoUploadTimeout = Duration(minutes: 5);
   static const Duration _suggestTimeout = Duration(seconds: 8);
 
@@ -792,7 +770,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       if (mounted) _contentFocusNode.requestFocus();
     });
 
-    // Précharge les suggestions @ pour qu'elles apparaissent instantanément
     _loadDefaultMentions();
   }
 
@@ -930,9 +907,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     if (mounted) setState(() {});
   }
 
-  /// ✅ Détecte @ / # (lettres accentuées incluses) juste avant le curseur.
-  /// Dès que l'on tape « @ » seul, le token mention a une requête vide
-  /// → les suggestions par défaut s'affichent immédiatement.
   void _updateToken() {
     final text = _contentController.text;
     final sel = _contentController.selection;
@@ -969,7 +943,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
     setState(() => _loadingSuggestions = true);
 
-    // « @ » seul → affichage immédiat (aucun délai)
     final instant = token.type == _TokenType.mention && token.query.isEmpty;
 
     _suggestDebounce = Timer(instant ? Duration.zero : const Duration(milliseconds: 250), () async {
@@ -1005,8 +978,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     });
   }
 
-  /// ✅ Personnes proposées quand on tape « @ » : mes connexions d'abord,
-  /// complétées par d'autres profils si besoin. Mis en cache.
   Future<List<Map<String, dynamic>>> _loadDefaultMentions() async {
     if (_defaultMentions != null) return _defaultMentions!;
     final db = Supabase.instance.client;
@@ -1101,8 +1072,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     return list;
   }
 
-  /// Handle de mention sans espaces (ex. « landry_yumba »), compatible avec
-  /// la détection @mention du PostCard.
   String _handleOf(Map<String, dynamic> u) {
     final raw = (u['thix_chat'] ?? u['username'] ?? '').toString().replaceAll('@', '').trim();
     final base = raw.isNotEmpty ? raw : (u['display_name'] ?? u['full_name'] ?? '').toString().trim();
@@ -1435,8 +1404,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     }
   }
 
-  /// ✅ Vidéos : tous les formats (le sélecteur FileType.video ne propose que
-  /// des vidéos), limite 50 Mo. Plus de liste d'extensions.
   Future<void> _pickVideos() async {
     if (_isUploading) return;
     if (!_canPostVideo) {
@@ -1503,10 +1470,8 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // 🎬 ENVOI VIDÉO DIRECT (bucket "videos") — tous formats
+  // 🎬 ENVOI VIDÉO → R2 (bucket logique "videos")
   // ════════════════════════════════════════════════════════════════════════
-
-  /// Type MIME vidéo selon l'extension (n'importe quel format accepté)
   String _videoMime(String ext) {
     switch (ext) {
       case 'mov':
@@ -1528,28 +1493,24 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     }
   }
 
-  /// Envoi direct dans le bucket "videos" (contourne la vérification
-  /// « image » de uploadImageBytes → plus d'erreur « Format image non supporté »)
+  /// ✅ Envoi vers Cloudflare R2 via StorageService (bucket logique "videos")
   Future<String?> _uploadVideo(_MediaItem item) async {
-    final db = Supabase.instance.client;
-    final uid = db.auth.currentUser?.id ?? 'anon';
+    final uid = Supabase.instance.client.auth.currentUser?.id ?? 'anon';
     final ext = item.name.contains('.') ? item.name.split('.').last.toLowerCase() : 'mp4';
     final path = '$uid/${DateTime.now().millisecondsSinceEpoch}_${math.Random().nextInt(99999)}.$ext';
 
-    await db.storage
-        .from('videos')
-        .uploadBinary(
-          path,
-          item.bytes,
-          fileOptions: FileOptions(contentType: _videoMime(ext), upsert: false),
+    return await StorageService.instance
+        .upload(
+          bucket: 'videos',
+          path: path,
+          bytes: item.bytes,
+          contentType: _videoMime(ext),
         )
         .timeout(_videoUploadTimeout);
-
-    return db.storage.from('videos').getPublicUrl(path);
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // PUBLICATION — postBadge inclus, vidéos : envoi direct Storage
+  // PUBLICATION
   // ════════════════════════════════════════════════════════════════════════
   Future<void> _publishPost() async {
     if (_isUploading || _isRecording) return;
@@ -1590,6 +1551,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     final ns = ref.read(networkServiceProvider);
 
     try {
+      // ── Audio ──
       if (_audioBytes != null) {
         try {
           final url = await ns.uploadAudioBytes(_audioBytes!).timeout(_uploadTimeout);
@@ -1600,10 +1562,13 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         }
       }
 
+      // ── Images ──
       for (final item in _images) {
         try {
           final compressed = await _compressImageBytes(item.bytes);
-          final url = await ns.uploadImageBytes(compressed, fileExtension: item.name.split('.').last, bucket: 'post_images').timeout(_uploadTimeout);
+          final url = await ns
+              .uploadImageBytes(compressed, fileExtension: item.name.split('.').last, bucket: 'post_images')
+              .timeout(_uploadTimeout);
           if (url != null && url.isNotEmpty) uploadedUrls.add(url);
         } catch (e) {
           debugPrint('[Upload] Image error: $e');
@@ -1611,6 +1576,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         }
       }
 
+      // ── Vidéos (via R2) ──
       for (final item in _videos) {
         try {
           final url = await _uploadVideo(item);
@@ -1628,7 +1594,11 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       String? authorAvatar = _authorAvatar;
       String? authorTitle;
       try {
-        final pr = await Supabase.instance.client.from('profiles').select('display_name, avatar_url, profession').eq('id', user.id).maybeSingle();
+        final pr = await Supabase.instance.client
+            .from('profiles')
+            .select('display_name, avatar_url, profession')
+            .eq('id', user.id)
+            .maybeSingle();
         if (pr != null) {
           authorName = pr['display_name']?.toString() ?? authorName;
           authorAvatar = pr['avatar_url']?.toString();
@@ -1647,8 +1617,8 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         'user_id': user.id,
         'content': sanitizedContent,
         'is_public': _isPublic,
-        'image_urls': uploadedUrls.where((u) => u.contains('post_images')).toList(),
-        'video_urls': uploadedUrls.where((u) => u.contains('videos')).toList(),
+        'image_urls': uploadedUrls.where((u) => u.contains('/post_images/')).toList(),
+        'video_urls': uploadedUrls.where((u) => u.contains('/videos/')).toList(),
         'media_urls': uploadedUrls,
         'media_url': uploadedUrls.isNotEmpty ? uploadedUrls.first : null,
         'community_id': widget.communityId,
@@ -1659,11 +1629,18 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         if (_audioBytes != null) 'audio_duration_seconds': _recordDuration,
       };
 
-      if (_postTypeMode == 0 && _audioBytes != null && _images.isEmpty && _videos.isEmpty) payload['post_type'] = 'audio';
-      if (_canHaveBgColor && _hasBgColor) payload['bg_color'] = _colorToHex(_selectedBgColor);
+      if (_postTypeMode == 0 && _audioBytes != null && _images.isEmpty && _videos.isEmpty) {
+        payload['post_type'] = 'audio';
+      }
+      if (_canHaveBgColor && _hasBgColor) {
+        payload['bg_color'] = _colorToHex(_selectedBgColor);
+      }
 
       if (_postTypeMode == 1) {
-        final options = _pollOptionControllers.map((c) => _PostValidators.sanitizeText(c.text.trim(), maxLength: _maxPollOptionLength)).where((t) => t.isNotEmpty).toList();
+        final options = _pollOptionControllers
+            .map((c) => _PostValidators.sanitizeText(c.text.trim(), maxLength: _maxPollOptionLength))
+            .where((t) => t.isNotEmpty)
+            .toList();
         payload['post_type'] = 'poll';
         payload['poll_data'] = {
           'options': options.map((o) => {'text': o, 'votes': []}).toList(),
@@ -1724,14 +1701,28 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     } catch (e) {
       debugPrint('[Publish] Error: $e');
 
+      // ✅ Cleanup compatible R2 (pub-xxx.r2.dev) + fallback legacy Supabase Storage
       if (uploadedUrls.isNotEmpty) {
         for (final url in uploadedUrls) {
           try {
             final uri = Uri.parse(url);
-            final path = uri.path.replaceFirst('/storage/v1/object/public/', '');
-            final bucket = path.split('/').first;
-            final filePath = path.replaceFirst('$bucket/', '');
-            await Supabase.instance.client.storage.from(bucket).remove([filePath]);
+            if (url.contains('r2.dev')) {
+              // URL publique R2 : https://pub-xxx.r2.dev/<bucket>/<path>
+              final fullPath = uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
+              final parts = fullPath.split('/');
+              if (parts.length >= 2) {
+                await StorageService.instance.remove(
+                  bucket: parts.first,
+                  path: parts.skip(1).join('/'),
+                );
+              }
+            } else if (url.contains('/storage/v1/object/public/')) {
+              // Legacy Supabase Storage URL
+              final path = uri.path.replaceFirst('/storage/v1/object/public/', '');
+              final bucket = path.split('/').first;
+              final filePath = path.replaceFirst('$bucket/', '');
+              await Supabase.instance.client.storage.from(bucket).remove([filePath]);
+            }
           } catch (cleanupError) {
             debugPrint('[Cleanup] Error: $cleanupError');
           }
@@ -1740,7 +1731,14 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
       if (mounted) {
         setState(() {
-          _errorMessage = _t('cp_err_publish', args: [e.toString().replaceFirst('Exception: ', '').split('\n').first]);
+          // ✅ Affiche l'erreur COMPLÈTE (pas de split('\n').first)
+          final full = e
+              .toString()
+              .replaceFirst('Exception: ', '')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+          debugPrint('[Publish][FULL ERROR] $full');
+          _errorMessage = _t('cp_err_publish', args: [full]);
           _isUploading = false;
         });
       }
@@ -1932,7 +1930,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     );
   }
 
-  /// ✅ Panneau de suggestions : s'ouvre dès « @ » (spinner pendant le chargement)
   Widget _suggestionPanel() {
     if (_token == null || !(_showSuggestions || _loadingSuggestions)) return const SizedBox.shrink();
 
@@ -1997,9 +1994,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     );
   }
 
-  // ════════════════════════════════════════════════════════════════════════
-  // BUILD
-  // ════════════════════════════════════════════════════════════════════════
   @override
   Widget build(BuildContext context) {
     final textLen = _contentController.text.length;
@@ -2118,10 +2112,16 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                 decoration: BoxDecoration(color: ThixPolicy.danger.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(ThixPolicy.rSm), border: Border.all(color: ThixPolicy.danger.withOpacity(0.15))),
                                 child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     const Icon(Icons.error_outline_rounded, size: 16, color: ThixPolicy.danger),
                                     const SizedBox(width: 8),
-                                    Expanded(child: Text(_errorMessage!, style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.danger))),
+                                    Expanded(
+                                      child: SelectableText(
+                                        _errorMessage!,
+                                        style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.danger),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
