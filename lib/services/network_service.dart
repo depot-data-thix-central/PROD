@@ -16,7 +16,8 @@ import '../models/network_message.dart';
 import '../models/network_notification.dart';
 import '../models/network_story.dart';
 import '../models/comment.dart';
-import 'package:thix_id/services/module_notifications.dart';
+import 'module_notifications.dart';
+import 'storage_service.dart'; // ✅ AJOUTÉ — upload R2 via Edge Function r2-sign
 
 // ============================================================================
 // LOGGING
@@ -1508,30 +1509,54 @@ class NetworkService extends ChangeNotifier {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // UPLOAD
+  // UPLOAD  ✅ R2 via Edge Function r2-sign
   // ─────────────────────────────────────────────────────────────
 
-  Future<String?> uploadImageBytes(Uint8List bytes, {required String fileExtension, String bucket = 'post_images'}) async {
+  /// Upload image (ou vidéo selon l'extension) vers Cloudflare R2.
+  /// Retourne l'URL publique R2 (ex: https://pub-...r2.dev/post_images/<uid>/<ts>.jpg).
+  Future<String?> uploadImageBytes(
+    Uint8List bytes, {
+    required String fileExtension,
+    String bucket = 'post_images',
+  }) async {
     if (currentUserId.isEmpty) throw Exception('Non authentifié');
-    if (!_NetworkValidators.validateFileSize(bytes.length, maxSizeMB: _maxImageSizeMB)) throw Exception('Image trop volumineuse (max ${_maxImageSizeMB}MB)');
-    if (!_NetworkValidators.validateFileExtension(fileExtension, _allowedImageExts)) throw Exception('Format image non supporté : $fileExtension');
+    if (!_NetworkValidators.validateFileSize(bytes.length, maxSizeMB: _maxImageSizeMB)) {
+      throw Exception('Image trop volumineuse (max ${_maxImageSizeMB}MB)');
+    }
+    if (!_NetworkValidators.validateFileExtension(fileExtension, _allowedImageExts)) {
+      throw Exception('Format image non supporté : $fileExtension');
+    }
 
     try {
-      final name = '${DateTime.now().millisecondsSinceEpoch}.$fileExtension';
+      final ext = fileExtension.toLowerCase().replaceAll('.', '');
+      final name = '${DateTime.now().millisecondsSinceEpoch}.$ext';
       final path = '$currentUserId/$name';
-      Uint8List finalBytes = bytes;
 
-      if (!kIsWeb) {
+      Uint8List finalBytes = bytes;
+      final isVideo = _allowedVideoExts.contains(ext);
+      final isAudio = _allowedAudioExts.contains(ext);
+
+      if (!kIsWeb && !isVideo && !isAudio) {
         try {
-          finalBytes = await _compressImageAsync(bytes, fileExtension);
+          finalBytes = await _compressImageAsync(bytes, ext);
         } catch (_) {}
       }
 
-      final isVideo = ['mp4', 'mov', 'avi', 'mkv'].contains(fileExtension.toLowerCase());
-      final mimeType = isVideo ? 'video/$fileExtension' : 'image/$fileExtension';
+      final contentType = isVideo
+          ? 'video/$ext'
+          : isAudio
+              ? 'audio/$ext'
+              : 'image/$ext';
 
-      await _supabase.storage.from(bucket).uploadBinary(path, finalBytes, fileOptions: FileOptions(contentType: mimeType, upsert: true)).timeout(const Duration(seconds: 30));
-      return _supabase.storage.from(bucket).getPublicUrl(path);
+      // ✅ Upload direct vers Cloudflare R2 via StorageService → Edge Function r2-sign
+      final url = await StorageService.instance.upload(
+        bucket: bucket,
+        path: path,
+        bytes: finalBytes,
+        contentType: contentType,
+      );
+
+      return url;
     } catch (e) {
       throw Exception(e.toString());
     }
@@ -1549,7 +1574,11 @@ class NetworkService extends ChangeNotifier {
     return await FlutterImageCompress.compressWithList(bytes, minWidth: 1080, minHeight: 1080, quality: 80, format: format);
   }
 
-  Future<String?> uploadAudioBytes(Uint8List bytes, {String bucket = 'audio_uploads'}) async {
+  /// Upload audio vers Cloudflare R2 (bucket `audio_uploads`).
+  Future<String?> uploadAudioBytes(
+    Uint8List bytes, {
+    String bucket = 'audio_uploads',
+  }) async {
     if (currentUserId.isEmpty) throw Exception('Non authentifié');
     if (!_NetworkValidators.validateFileSize(bytes.length, maxSizeMB: _maxAudioSizeMB)) {
       throw Exception('Audio trop volumineux (max ${_maxAudioSizeMB}MB)');
@@ -1558,17 +1587,15 @@ class NetworkService extends ChangeNotifier {
       final name = '${DateTime.now().millisecondsSinceEpoch}.m4a';
       final path = '$currentUserId/$name';
 
-      await _supabase.storage.from(bucket).uploadBinary(
-        path,
-        bytes,
-        fileOptions: const FileOptions(
-          contentType: 'audio/mp4',
-          upsert: true,
-          cacheControl: '31536000',
-        ),
-      ).timeout(const Duration(seconds: 30));
+      // ✅ Upload direct vers Cloudflare R2
+      final url = await StorageService.instance.upload(
+        bucket: bucket,
+        path: path,
+        bytes: bytes,
+        contentType: 'audio/mp4',
+      );
 
-      return _supabase.storage.from(bucket).getPublicUrl(path);
+      return url;
     } catch (e) {
       throw Exception('Upload audio failed: ${e.toString()}');
     }
