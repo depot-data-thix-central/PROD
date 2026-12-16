@@ -2,57 +2,56 @@ import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Lightweight upload helper used by the Network module.
-///
-/// This keeps the compilation green and provides real uploads when the
-/// corresponding Supabase Storage buckets exist.
-///
-/// Buckets expected (public):
-/// - [avatarBucket] for profile avatars
-/// - [storyBucket] for stories
+import 'storage_service.dart';
+
+/// Upload helper du module Network, maintenant sur Cloudflare R2.
 class UploadService {
   static const String avatarBucket = 'avatars';
   static const String storyBucket = 'stories';
 
   final SupabaseClient _client;
-  UploadService({SupabaseClient? client}) : _client = client ?? Supabase.instance.client;
+  UploadService({SupabaseClient? client})
+      : _client = client ?? Supabase.instance.client;
 
   Future<String> uploadAvatar(PlatformFile file, String userId) async {
     final ext = _extOf(file.name);
-    final path = 'avatars/$userId/${DateTime.now().toIso8601String().replaceAll(':', '-')}$ext';
+    final path = 'avatars/$userId/${_stamp()}$ext';
     return _uploadPublic(bucket: avatarBucket, file: file, objectPath: path);
   }
 
   Future<String> uploadStoryImage(PlatformFile file) async {
-    final uid = _client.auth.currentUser?.id ?? 'anon';
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw Exception('Utilisateur non connecte.');
     final ext = _extOf(file.name);
-    final path = 'stories/$uid/${DateTime.now().toIso8601String().replaceAll(':', '-')}$ext';
+    final path = 'stories/$uid/${_stamp()}$ext';
     return _uploadPublic(bucket: storyBucket, file: file, objectPath: path);
   }
 
-  Future<String> _uploadPublic({required String bucket, required PlatformFile file, required String objectPath}) async {
+  Future<String> _uploadPublic({
+    required String bucket,
+    required PlatformFile file,
+    required String objectPath,
+  }) async {
     try {
       final bytes = file.bytes;
       if (bytes == null) {
         throw Exception('Fichier sans bytes: active withData=true dans FilePicker.');
       }
-      await _client.storage.from(bucket).uploadBinary(
-            objectPath,
-            bytes,
-            fileOptions: FileOptions(upsert: true, cacheControl: '3600', contentType: _contentTypeForPath(file.name)),
-          );
-      final url = _client.storage.from(bucket).getPublicUrl(objectPath);
-      if (url.trim().isEmpty) throw Exception('Storage: getPublicUrl returned empty.');
+      final url = await StorageService.instance.upload(
+        bucket: bucket,
+        path: objectPath,
+        bytes: bytes,
+        contentType: _contentTypeForPath(file.name),
+      );
+      if (url.trim().isEmpty) throw Exception('Storage: URL vide.');
       return url;
     } catch (e) {
       debugPrint('UploadService: upload failed bucket=$bucket path=$objectPath err=$e');
-      final msg = e.toString();
-      if (msg.contains('Bucket') && msg.contains('not found')) {
-        throw Exception("Bucket Supabase Storage introuvable: '$bucket'. Crée-le (public) dans Supabase → Storage.");
-      }
       rethrow;
     }
   }
+
+  String _stamp() => DateTime.now().toIso8601String().replaceAll(':', '-');
 
   String _extOf(String filename) {
     final dot = filename.lastIndexOf('.');
