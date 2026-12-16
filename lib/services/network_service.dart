@@ -17,7 +17,7 @@ import '../models/network_notification.dart';
 import '../models/network_story.dart';
 import '../models/comment.dart';
 import 'module_notifications.dart';
-import 'storage_service.dart'; // ✅ AJOUTÉ — upload R2 via Edge Function r2-sign
+import 'storage_service.dart'; // ✅ upload R2 via upload-proxy + r2-sign
 
 // ============================================================================
 // LOGGING
@@ -40,7 +40,6 @@ class _NetworkServiceLogger {
 class _NetworkValidators {
   _NetworkValidators._();
 
-  /// Conserve \n (0x0A), normalise \n\n
   static String sanitizeText(String? input, {int maxLength = 5000}) {
     if (input == null || input.trim().isEmpty) return '';
 
@@ -156,6 +155,46 @@ class NetworkService extends ChangeNotifier {
   static const int _smartFeedWindowHours = 720; // 30 jours
 
   // ════════════════════════════════════════════════════════════════════
+  // HELPER — Suppression des fichiers R2 à partir d'URLs
+  // ════════════════════════════════════════════════════════════════════
+
+  /// Supprime (best-effort) les fichiers R2 référencés par une liste d'URLs.
+  /// • URLs publiques R2 : https://pub-xxx.r2.dev/<bucket>/<path>
+  /// • URLs legacy Supabase Storage : https://xxx.supabase.co/storage/v1/object/public/<bucket>/<path>
+  ///
+  /// Ne lève jamais : log l'erreur et continue.
+  Future<void> _deleteMediaFilesFromUrls(Iterable<String> urls) async {
+    for (final url in urls.toSet()) {
+      if (url.isEmpty) continue;
+      try {
+        final uri = Uri.parse(url);
+
+        if (url.contains('r2.dev')) {
+          // URL publique R2 : https://pub-xxx.r2.dev/<bucket>/<path>
+          final fullPath =
+              uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
+          final parts = fullPath.split('/');
+          if (parts.length >= 2) {
+            await StorageService.instance.remove(
+              bucket: parts.first,
+              path: parts.skip(1).join('/'),
+            );
+          }
+        } else if (url.contains('/storage/v1/object/public/')) {
+          // Legacy Supabase Storage URL
+          final path =
+              uri.path.replaceFirst('/storage/v1/object/public/', '');
+          final bucket = path.split('/').first;
+          final filePath = path.replaceFirst('$bucket/', '');
+          await _supabase.storage.from(bucket).remove([filePath]);
+        }
+      } catch (e) {
+        debugPrint('[DeleteMedia] R2 remove error for $url: $e');
+      }
+    }
+  }
+
+  // ════════════════════════════════════════════════════════════════════
   // FEED
   // ════════════════════════════════════════════════════════════════════
 
@@ -224,8 +263,6 @@ class NetworkService extends ChangeNotifier {
     }
   }
 
-  /// SMART FEED : appelle get_smart_feed_v2 (classement + mix réseau/populaire/découverte),
-  /// puis recharge les posts COMPLETS depuis posts_view dans le même ordre.
   Future<List<NetworkPost>> _fetchSmartFeed({
     required String uid,
     required int limit,
@@ -259,7 +296,6 @@ class NetworkService extends ChangeNotifier {
         if (res == null) throw Exception('RPC returned null');
         if (res is! List) throw Exception('RPC returned invalid type: ${res.runtimeType}');
 
-        // Fin de pagination : le RPC n'a plus rien à donner (pas de fallback ici)
         if (res.isEmpty) {
           _NetworkServiceLogger.info('Smart feed empty page', {'offset': offset, 'seed': seed});
           return [];
@@ -278,8 +314,6 @@ class NetworkService extends ChangeNotifier {
         List<NetworkPost> posts;
         try {
           posts = await _hydratePostsInOrder(ids);
-          // Si la réhydratation ne renvoie rien alors que le RPC a des lignes,
-          // on parse les lignes brutes du RPC en dernier recours.
           if (posts.isEmpty) {
             _NetworkServiceLogger.warn('Hydration empty, parsing raw RPC rows', {'ids': ids.length});
             posts = _parsePostsSafely(rows);
@@ -309,8 +343,6 @@ class NetworkService extends ChangeNotifier {
     return await _fetchRecentFeed(limit: limit, offset: offset);
   }
 
-  /// Recharge les posts complets (post_badge, hashtags, poll_data, is_liked, etc.)
-  /// depuis posts_view et conserve l'ordre calculé par le RPC.
   Future<List<NetworkPost>> _hydratePostsInOrder(List<String> ids) async {
     if (ids.isEmpty) return [];
 
@@ -337,7 +369,6 @@ class NetworkService extends ChangeNotifier {
     return _parsePostsSafely(ordered);
   }
 
-  /// Répartition par pool (network / popular / discovery / pinned) pour les logs
   Map<String, int> _countPools(List<Map<String, dynamic>> rows) {
     final counts = <String, int>{};
     for (final r in rows) {
@@ -612,10 +643,51 @@ class NetworkService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// ✅ Supprime le post ET ses fichiers médias sur Cloudflare R2.
   Future<void> deletePost(String id) async {
     if (currentUserId.isEmpty) throw Exception('Non authentifié');
     await _verifyPostOwnership(id);
+
+    // 1) Récupérer les URLs média AVANT de supprimer la ligne
+    final List<String> mediaUrls = [];
+    try {
+      final post = await _supabase
+          .from('posts')
+          .select('image_urls, video_urls, media_urls, media_url, audio_url')
+          .eq('id', id)
+          .maybeSingle()
+          .timeout(_requestTimeout);
+
+      if (post != null) {
+        void addList(dynamic v) {
+          if (v is List) {
+            for (final e in v) {
+              final s = e?.toString() ?? '';
+              if (s.isNotEmpty) mediaUrls.add(s);
+            }
+          } else if (v is String && v.isNotEmpty) {
+            mediaUrls.add(v);
+          }
+        }
+
+        addList(post['image_urls']);
+        addList(post['video_urls']);
+        addList(post['media_urls']);
+        addList(post['media_url']);
+        addList(post['audio_url']);
+      }
+    } catch (e) {
+      debugPrint('[DeletePost] fetch media error: $e');
+    }
+
+    // 2) Supprimer la ligne posts
     await _supabase.from('posts').delete().eq('id', id).timeout(_requestTimeout);
+
+    // 3) Supprimer les fichiers R2 correspondants (best-effort)
+    if (mediaUrls.isNotEmpty) {
+      await _deleteMediaFilesFromUrls(mediaUrls);
+    }
+
     notifyListeners();
   }
 
@@ -855,7 +927,6 @@ class NetworkService extends ChangeNotifier {
 
       notifyListeners();
 
-      // Notification au propriétaire du post original
       final originalOwner = await _getPostOwnerId(originalPostId);
       unawaited(_notifyRepost(toUid: originalOwner, postId: originalPostId));
 
@@ -872,7 +943,6 @@ class NetworkService extends ChangeNotifier {
         }).timeout(_requestTimeout);
         notifyListeners();
 
-        // Notification aussi dans le fallback
         final originalOwner = await _getPostOwnerId(originalPostId);
         unawaited(_notifyRepost(toUid: originalOwner, postId: originalPostId));
 
@@ -947,7 +1017,6 @@ class NetworkService extends ChangeNotifier {
       'image_url': _NetworkValidators.sanitizeUrl(imageUrl),
     }).select('*, profiles!user_id(display_name, avatar_url)').single().timeout(_requestTimeout);
 
-    // ─── Notification ───────────────────────────────────────
     final ownerId = await _getPostOwnerId(postId);
     if (parentId != null && parentId.isNotEmpty) {
       try {
@@ -1014,11 +1083,32 @@ class NetworkService extends ChangeNotifier {
     }
   }
 
+  /// ✅ Supprime le commentaire ET ses médias R2 (audio_url, image_url).
   Future<bool> deleteComment(String commentId) async {
     try {
-      final comment = await _supabase.from('comments').select('user_id').eq('id', commentId).maybeSingle().timeout(_requestTimeout);
-      if (comment == null || comment['user_id'] != currentUserId) throw Exception('Permission refusée');
+      final comment = await _supabase
+          .from('comments')
+          .select('user_id, audio_url, image_url')
+          .eq('id', commentId)
+          .maybeSingle()
+          .timeout(_requestTimeout);
+
+      if (comment == null || comment['user_id'] != currentUserId) {
+        throw Exception('Permission refusée');
+      }
+
+      final List<String> mediaUrls = [];
+      final audio = comment['audio_url']?.toString() ?? '';
+      final image = comment['image_url']?.toString() ?? '';
+      if (audio.isNotEmpty) mediaUrls.add(audio);
+      if (image.isNotEmpty) mediaUrls.add(image);
+
       await _supabase.from('comments').delete().eq('id', commentId).timeout(_requestTimeout);
+
+      if (mediaUrls.isNotEmpty) {
+        await _deleteMediaFilesFromUrls(mediaUrls);
+      }
+
       notifyListeners();
       return true;
     } catch (e) {
@@ -1161,9 +1251,33 @@ class NetworkService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// ✅ Supprime la story ET son fichier R2 associé.
   Future<void> deleteStory(String storyId) async {
     if (currentUserId.isEmpty) return;
+
+    final List<String> mediaUrls = [];
+    try {
+      final row = await _supabase
+          .from('stories')
+          .select('media_url, image_url')
+          .eq('id', storyId)
+          .maybeSingle()
+          .timeout(_requestTimeout);
+
+      final media = row?['media_url']?.toString() ?? '';
+      final image = row?['image_url']?.toString() ?? '';
+      if (media.isNotEmpty) mediaUrls.add(media);
+      if (image.isNotEmpty && image != media) mediaUrls.add(image);
+    } catch (e) {
+      debugPrint('[DeleteStory] fetch media error: $e');
+    }
+
     await _supabase.from('stories').delete().eq('id', storyId).eq('user_id', currentUserId).timeout(_requestTimeout);
+
+    if (mediaUrls.isNotEmpty) {
+      await _deleteMediaFilesFromUrls(mediaUrls);
+    }
+
     notifyListeners();
   }
 
@@ -1509,7 +1623,7 @@ class NetworkService extends ChangeNotifier {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // UPLOAD  ✅ R2 via Edge Function r2-sign
+  // UPLOAD  ✅ R2 via upload-proxy (JSON + base64)
   // ─────────────────────────────────────────────────────────────
 
   /// Upload image (ou vidéo selon l'extension) vers Cloudflare R2.
@@ -1548,7 +1662,6 @@ class NetworkService extends ChangeNotifier {
               ? 'audio/$ext'
               : 'image/$ext';
 
-      // ✅ Upload direct vers Cloudflare R2 via StorageService → Edge Function r2-sign
       final url = await StorageService.instance.upload(
         bucket: bucket,
         path: path,
@@ -1587,7 +1700,6 @@ class NetworkService extends ChangeNotifier {
       final name = '${DateTime.now().millisecondsSinceEpoch}.m4a';
       final path = '$currentUserId/$name';
 
-      // ✅ Upload direct vers Cloudflare R2
       final url = await StorageService.instance.upload(
         bucket: bucket,
         path: path,
