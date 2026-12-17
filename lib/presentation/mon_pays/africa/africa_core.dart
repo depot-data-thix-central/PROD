@@ -1,38 +1,315 @@
 // lib/presentation/mon_pays/africa/africa_core.dart
 //
-// AFRICA DÉCOUVERTE — Noyau : pays, thèmes (couleurs/emblème par pays),
-// modèle de contenu dynamique, providers.
+// AFRICA DÉCOUVERTE / THIX HUB : modèles, pays, thèmes, providers.
+// Aucun module market, aucun transfert d'argent dans ce périmètre.
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:thix_id/core/theme/thix_design_policy.dart';
-
-const String kUploadBucket = 'banners';
 const String kDrcCode = 'CD';
 
-// ============================================================================
-// COULEURS COMMUNES
-// ============================================================================
-class Af {
-  Af._();
-  static const Color red = Color(0xFFCE1126);
-  static const Color green = Color(0xFF0B7A43);
-  static const Color night = Color(0xFF0A1A12);
-  static const Color gold = ThixPolicy.gold;
-  static const Color ink = Color(0xFF0F172A);
-  static const Color terracotta = Color(0xFFC2410C);
+SupabaseClient get _db => Supabase.instance.client;
 
-  static const List<List<Color>> palettes = [
-    [Color(0xFF0B7A43), Color(0xFF071A10)],
-    [Color(0xFFC2410C), Color(0xFF2A0F06)],
-    [Color(0xFFB8860B), Color(0xFF1F1606)],
-    [Color(0xFF1E3A8A), Color(0xFF0A1226)],
-    [Color(0xFF7C2D12), Color(0xFF1C0A05)],
-  ];
+// ============================================================================
+// MODES DU HUB
+// ============================================================================
+enum HubMode {
+  decouvrir,
+  voyager,
+  business,
+  etudier,
+  diaspora,
 }
+
+extension HubModeX on HubMode {
+  String get label {
+    switch (this) {
+      case HubMode.decouvrir:
+        return 'Découvrir';
+      case HubMode.voyager:
+        return 'Voyager';
+      case HubMode.business:
+        return 'Business';
+      case HubMode.etudier:
+        return 'Étudier';
+      case HubMode.diaspora:
+        return 'Diaspora';
+    }
+  }
+
+  String get description {
+    switch (this) {
+      case HubMode.decouvrir:
+        return 'Cultures, événements et merveilles';
+      case HubMode.voyager:
+        return 'Visa, ambassades, urgences et transport';
+      case HubMode.business:
+        return 'Opportunités, entreprises et investissement';
+      case HubMode.etudier:
+        return 'Bourses, universités et langues';
+      case HubMode.diaspora:
+        return 'Retour, événements et opportunités au pays';
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case HubMode.decouvrir:
+        return Icons.public_rounded;
+      case HubMode.voyager:
+        return Icons.flight_takeoff_rounded;
+      case HubMode.business:
+        return Icons.business_center_rounded;
+      case HubMode.etudier:
+        return Icons.school_rounded;
+      case HubMode.diaspora:
+        return Icons.groups_rounded;
+    }
+  }
+}
+
+// ============================================================================
+// TYPES DE CONTENU
+// ============================================================================
+class AfricaKindDef {
+  final String kind;
+  final String label;
+  final IconData icon;
+  final bool countryRequired;
+
+  const AfricaKindDef({
+    required this.kind,
+    required this.label,
+    required this.icon,
+    this.countryRequired = false,
+  });
+}
+
+const List<AfricaKindDef> kAfricaKinds = [
+  AfricaKindDef(
+    kind: 'hero',
+    label: 'Bannière principale',
+    icon: Icons.view_carousel_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'profile',
+    label: 'Profil du pays',
+    icon: Icons.flag_rounded,
+    countryRequired: true,
+  ),
+  AfricaKindDef(
+    kind: 'authority',
+    label: 'Autorité',
+    icon: Icons.account_balance_rounded,
+    countryRequired: true,
+  ),
+  AfricaKindDef(
+    kind: 'news',
+    label: 'Actualité',
+    icon: Icons.newspaper_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'province',
+    label: 'Province / Région',
+    icon: Icons.map_rounded,
+    countryRequired: true,
+  ),
+  AfricaKindDef(
+    kind: 'citizen',
+    label: 'Citoyen remarquable',
+    icon: Icons.person_rounded,
+    countryRequired: true,
+  ),
+  AfricaKindDef(
+    kind: 'historical',
+    label: 'Figure historique',
+    icon: Icons.history_edu_rounded,
+    countryRequired: true,
+  ),
+  AfricaKindDef(
+    kind: 'moment',
+    label: 'Temps fort',
+    icon: Icons.emoji_events_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'video',
+    label: 'Vidéo / Reportage',
+    icon: Icons.play_circle_fill_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'wonder',
+    label: 'Merveille / Destination',
+    icon: Icons.landscape_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'culture',
+    label: 'Culture / Tradition',
+    icon: Icons.music_note_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'language',
+    label: 'Langue',
+    icon: Icons.translate_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'people',
+    label: 'Peuple / Communauté',
+    icon: Icons.diversity_3_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'figure',
+    label: 'Figure emblématique',
+    icon: Icons.star_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'event',
+    label: 'Événement',
+    icon: Icons.event_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'opportunity',
+    label: 'Opportunité',
+    icon: Icons.work_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'scholarship',
+    label: 'Bourse / Formation',
+    icon: Icons.school_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'business',
+    label: 'Entreprise / Partenaire',
+    icon: Icons.business_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'embassy',
+    label: 'Ambassade / Consulat',
+    icon: Icons.apartment_rounded,
+    countryRequired: true,
+  ),
+  AfricaKindDef(
+    kind: 'visa',
+    label: 'Information visa',
+    icon: Icons.badge_rounded,
+    countryRequired: true,
+  ),
+  AfricaKindDef(
+    kind: 'university',
+    label: 'Université / École',
+    icon: Icons.account_balance_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'hospital',
+    label: 'Hôpital / Clinique',
+    icon: Icons.local_hospital_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'festival',
+    label: 'Festival',
+    icon: Icons.celebration_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'recipe',
+    label: 'Plat / Recette',
+    icon: Icons.restaurant_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'artist',
+    label: 'Artiste / Créateur',
+    icon: Icons.palette_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'language_lesson',
+    label: 'Leçon de langue',
+    icon: Icons.record_voice_over_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'proverb',
+    label: 'Proverbe',
+    icon: Icons.format_quote_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'transport',
+    label: 'Transport',
+    icon: Icons.directions_bus_rounded,
+  ),
+  AfricaKindDef(
+    kind: 'emergency',
+    label: 'Urgence / Assistance',
+    icon: Icons.emergency_rounded,
+    countryRequired: true,
+  ),
+  AfricaKindDef(
+    kind: 'investment',
+    label: 'Projet d’investissement',
+    icon: Icons.trending_up_rounded,
+  ),
+];
+
+AfricaKindDef kindDefFor(String kind) {
+  for (final def in kAfricaKinds) {
+    if (def.kind == kind) return def;
+  }
+  return AfricaKindDef(
+    kind: kind,
+    label: kind,
+    icon: Icons.article_rounded,
+  );
+}
+
+const Map<HubMode, List<String>> kHubKindsByMode = {
+  HubMode.decouvrir: [
+    'event',
+    'festival',
+    'recipe',
+    'artist',
+    'proverb',
+    'language_lesson',
+    'wonder',
+    'culture',
+  ],
+  HubMode.voyager: [
+    'visa',
+    'embassy',
+    'emergency',
+    'transport',
+    'event',
+    'hospital',
+    'wonder',
+    'festival',
+  ],
+  HubMode.business: [
+    'opportunity',
+    'business',
+    'investment',
+    'event',
+    'embassy',
+    'transport',
+    'university',
+    'news',
+  ],
+  HubMode.etudier: [
+    'scholarship',
+    'university',
+    'language_lesson',
+    'opportunity',
+    'language',
+    'event',
+    'embassy',
+    'visa',
+  ],
+  HubMode.diaspora: [
+    'event',
+    'opportunity',
+    'investment',
+    'embassy',
+    'festival',
+    'artist',
+    'recipe',
+    'news',
+  ],
+};
 
 // ============================================================================
 // PAYS
@@ -42,197 +319,312 @@ class Country {
   final String name;
   final String capital;
   final String region;
-  const Country(this.code, this.name, this.capital, this.region);
 
-  String get flag =>
-      String.fromCharCodes(code.codeUnits.map((c) => 0x1F1E6 + c - 0x41));
+  const Country({
+    required this.code,
+    required this.name,
+    required this.capital,
+    required this.region,
+  });
+
+  String get flag {
+    return code
+        .toUpperCase()
+        .codeUnits
+        .map((unit) => String.fromCharCode(unit + 127397))
+        .join();
+  }
 }
 
-const List<String> kRegions = ['Tous', 'Nord', 'Ouest', 'Centre', 'Est', 'Sud'];
+const List<String> kRegions = [
+  'Tous',
+  'Nord',
+  'Ouest',
+  'Centre',
+  'Est',
+  'Sud',
+];
 
 const List<Country> kCountries = [
-  Country('DZ', 'Algérie', 'Alger', 'Nord'),
-  Country('EG', 'Égypte', 'Le Caire', 'Nord'),
-  Country('LY', 'Libye', 'Tripoli', 'Nord'),
-  Country('MA', 'Maroc', 'Rabat', 'Nord'),
-  Country('TN', 'Tunisie', 'Tunis', 'Nord'),
-  Country('BJ', 'Bénin', 'Porto-Novo', 'Ouest'),
-  Country('BF', 'Burkina Faso', 'Ouagadougou', 'Ouest'),
-  Country('CV', 'Cap-Vert', 'Praia', 'Ouest'),
-  Country('CI', "Côte d'Ivoire", 'Yamoussoukro', 'Ouest'),
-  Country('GM', 'Gambie', 'Banjul', 'Ouest'),
-  Country('GH', 'Ghana', 'Accra', 'Ouest'),
-  Country('GN', 'Guinée', 'Conakry', 'Ouest'),
-  Country('GW', 'Guinée-Bissau', 'Bissau', 'Ouest'),
-  Country('LR', 'Libéria', 'Monrovia', 'Ouest'),
-  Country('ML', 'Mali', 'Bamako', 'Ouest'),
-  Country('MR', 'Mauritanie', 'Nouakchott', 'Ouest'),
-  Country('NE', 'Niger', 'Niamey', 'Ouest'),
-  Country('NG', 'Nigéria', 'Abuja', 'Ouest'),
-  Country('SN', 'Sénégal', 'Dakar', 'Ouest'),
-  Country('SL', 'Sierra Leone', 'Freetown', 'Ouest'),
-  Country('TG', 'Togo', 'Lomé', 'Ouest'),
-  Country('CM', 'Cameroun', 'Yaoundé', 'Centre'),
-  Country('CF', 'Centrafrique', 'Bangui', 'Centre'),
-  Country('TD', 'Tchad', "N'Djamena", 'Centre'),
-  Country('CG', 'Congo', 'Brazzaville', 'Centre'),
-  Country('CD', 'RD Congo', 'Kinshasa', 'Centre'),
-  Country('GQ', 'Guinée équatoriale', 'Malabo', 'Centre'),
-  Country('GA', 'Gabon', 'Libreville', 'Centre'),
-  Country('ST', 'Sao Tomé-et-Principe', 'São Tomé', 'Centre'),
-  Country('BI', 'Burundi', 'Gitega', 'Est'),
-  Country('KM', 'Comores', 'Moroni', 'Est'),
-  Country('DJ', 'Djibouti', 'Djibouti', 'Est'),
-  Country('ER', 'Érythrée', 'Asmara', 'Est'),
-  Country('ET', 'Éthiopie', 'Addis-Abeba', 'Est'),
-  Country('KE', 'Kenya', 'Nairobi', 'Est'),
-  Country('MG', 'Madagascar', 'Antananarivo', 'Est'),
-  Country('MW', 'Malawi', 'Lilongwe', 'Est'),
-  Country('MU', 'Maurice', 'Port-Louis', 'Est'),
-  Country('MZ', 'Mozambique', 'Maputo', 'Est'),
-  Country('RW', 'Rwanda', 'Kigali', 'Est'),
-  Country('SC', 'Seychelles', 'Victoria', 'Est'),
-  Country('SO', 'Somalie', 'Mogadiscio', 'Est'),
-  Country('SS', 'Soudan du Sud', 'Djouba', 'Est'),
-  Country('SD', 'Soudan', 'Khartoum', 'Est'),
-  Country('TZ', 'Tanzanie', 'Dodoma', 'Est'),
-  Country('UG', 'Ouganda', 'Kampala', 'Est'),
-  Country('ZM', 'Zambie', 'Lusaka', 'Est'),
-  Country('ZW', 'Zimbabwe', 'Harare', 'Est'),
-  Country('AO', 'Angola', 'Luanda', 'Sud'),
-  Country('BW', 'Botswana', 'Gaborone', 'Sud'),
-  Country('SZ', 'Eswatini', 'Mbabane', 'Sud'),
-  Country('LS', 'Lesotho', 'Maseru', 'Sud'),
-  Country('NA', 'Namibie', 'Windhoek', 'Sud'),
-  Country('ZA', 'Afrique du Sud', 'Pretoria', 'Sud'),
+  Country(code: 'DZ', name: 'Algérie', capital: 'Alger', region: 'Nord'),
+  Country(code: 'AO', name: 'Angola', capital: 'Luanda', region: 'Centre'),
+  Country(code: 'BJ', name: 'Bénin', capital: 'Porto-Novo', region: 'Ouest'),
+  Country(code: 'BW', name: 'Botswana', capital: 'Gaborone', region: 'Sud'),
+  Country(
+    code: 'BF',
+    name: 'Burkina Faso',
+    capital: 'Ouagadougou',
+    region: 'Ouest',
+  ),
+  Country(code: 'BI', name: 'Burundi', capital: 'Gitega', region: 'Est'),
+  Country(code: 'CV', name: 'Cap-Vert', capital: 'Praia', region: 'Ouest'),
+  Country(code: 'CM', name: 'Cameroun', capital: 'Yaoundé', region: 'Centre'),
+  Country(
+    code: 'CF',
+    name: 'Centrafrique',
+    capital: 'Bangui',
+    region: 'Centre',
+  ),
+  Country(code: 'TD', name: 'Tchad', capital: 'N’Djamena', region: 'Centre'),
+  Country(code: 'KM', name: 'Comores', capital: 'Moroni', region: 'Est'),
+  Country(code: 'CG', name: 'Congo', capital: 'Brazzaville', region: 'Centre'),
+  Country(
+    code: 'CD',
+    name: 'République démocratique du Congo',
+    capital: 'Kinshasa',
+    region: 'Centre',
+  ),
+  Country(code: 'DJ', name: 'Djibouti', capital: 'Djibouti', region: 'Est'),
+  Country(code: 'EG', name: 'Égypte', capital: 'Le Caire', region: 'Nord'),
+  Country(
+    code: 'GQ',
+    name: 'Guinée équatoriale',
+    capital: 'Malabo',
+    region: 'Centre',
+  ),
+  Country(code: 'ER', name: 'Érythrée', capital: 'Asmara', region: 'Est'),
+  Country(code: 'SZ', name: 'Eswatini', capital: 'Mbabane', region: 'Sud'),
+  Country(
+    code: 'ET',
+    name: 'Éthiopie',
+    capital: 'Addis-Abeba',
+    region: 'Est',
+  ),
+  Country(code: 'GA', name: 'Gabon', capital: 'Libreville', region: 'Centre'),
+  Country(code: 'GM', name: 'Gambie', capital: 'Banjul', region: 'Ouest'),
+  Country(code: 'GH', name: 'Ghana', capital: 'Accra', region: 'Ouest'),
+  Country(code: 'GN', name: 'Guinée', capital: 'Conakry', region: 'Ouest'),
+  Country(
+    code: 'GW',
+    name: 'Guinée-Bissau',
+    capital: 'Bissau',
+    region: 'Ouest',
+  ),
+  Country(
+    code: 'CI',
+    name: 'Côte d’Ivoire',
+    capital: 'Yamoussoukro',
+    region: 'Ouest',
+  ),
+  Country(code: 'KE', name: 'Kenya', capital: 'Nairobi', region: 'Est'),
+  Country(code: 'LS', name: 'Lesotho', capital: 'Maseru', region: 'Sud'),
+  Country(code: 'LR', name: 'Liberia', capital: 'Monrovia', region: 'Ouest'),
+  Country(code: 'LY', name: 'Libye', capital: 'Tripoli', region: 'Nord'),
+  Country(
+    code: 'MG',
+    name: 'Madagascar',
+    capital: 'Antananarivo',
+    region: 'Est',
+  ),
+  Country(code: 'MW', name: 'Malawi', capital: 'Lilongwe', region: 'Est'),
+  Country(code: 'ML', name: 'Mali', capital: 'Bamako', region: 'Ouest'),
+  Country(
+    code: 'MR',
+    name: 'Mauritanie',
+    capital: 'Nouakchott',
+    region: 'Ouest',
+  ),
+  Country(code: 'MU', name: 'Maurice', capital: 'Port-Louis', region: 'Est'),
+  Country(code: 'MA', name: 'Maroc', capital: 'Rabat', region: 'Nord'),
+  Country(code: 'MZ', name: 'Mozambique', capital: 'Maputo', region: 'Est'),
+  Country(code: 'NA', name: 'Namibie', capital: 'Windhoek', region: 'Sud'),
+  Country(code: 'NE', name: 'Niger', capital: 'Niamey', region: 'Ouest'),
+  Country(code: 'NG', name: 'Nigeria', capital: 'Abuja', region: 'Ouest'),
+  Country(code: 'RW', name: 'Rwanda', capital: 'Kigali', region: 'Est'),
+  Country(
+    code: 'ST',
+    name: 'Sao Tomé-et-Principe',
+    capital: 'Sao Tomé',
+    region: 'Centre',
+  ),
+  Country(code: 'SN', name: 'Sénégal', capital: 'Dakar', region: 'Ouest'),
+  Country(code: 'SC', name: 'Seychelles', capital: 'Victoria', region: 'Est'),
+  Country(
+    code: 'SL',
+    name: 'Sierra Leone',
+    capital: 'Freetown',
+    region: 'Ouest',
+  ),
+  Country(code: 'SO', name: 'Somalie', capital: 'Mogadiscio', region: 'Est'),
+  Country(
+    code: 'ZA',
+    name: 'Afrique du Sud',
+    capital: 'Pretoria',
+    region: 'Sud',
+  ),
+  Country(
+    code: 'SS',
+    name: 'Soudan du Sud',
+    capital: 'Djouba',
+    region: 'Est',
+  ),
+  Country(code: 'SD', name: 'Soudan', capital: 'Khartoum', region: 'Nord'),
+  Country(code: 'TZ', name: 'Tanzanie', capital: 'Dodoma', region: 'Est'),
+  Country(code: 'TG', name: 'Togo', capital: 'Lomé', region: 'Ouest'),
+  Country(code: 'TN', name: 'Tunisie', capital: 'Tunis', region: 'Nord'),
+  Country(code: 'UG', name: 'Ouganda', capital: 'Kampala', region: 'Est'),
+  Country(code: 'ZM', name: 'Zambie', capital: 'Lusaka', region: 'Est'),
+  Country(code: 'ZW', name: 'Zimbabwe', capital: 'Harare', region: 'Est'),
 ];
 
 Country? countryByCode(String? code) {
-  if (code == null) return null;
-  for (final c in kCountries) {
-    if (c.code == code) return c;
+  if (code == null || code.trim().isEmpty) return null;
+  final normalized = code.trim().toUpperCase();
+  for (final country in kCountries) {
+    if (country.code == normalized) return country;
   }
   return null;
 }
 
 // ============================================================================
-// THÈME PAR PAYS (couleurs du drapeau par défaut, modifiable par l'admin)
+// THÈMES
 // ============================================================================
+class Af {
+  static const Color navy = Color(0xFF062A5E);
+  static const Color night = Color(0xFF071A33);
+  static const Color gold = Color(0xFFF2B705);
+  static const Color red = Color(0xFFD92323);
+
+  static const List<List<Color>> palettes = [
+    [Color(0xFF062A5E), Color(0xFF0A3D91)],
+    [Color(0xFF065F46), Color(0xFF047857)],
+    [Color(0xFF7C2D12), Color(0xFFC2410C)],
+    [Color(0xFF581C87), Color(0xFF7C3AED)],
+    [Color(0xFF831843), Color(0xFFDB2777)],
+    [Color(0xFF164E63), Color(0xFF0891B2)],
+  ];
+}
+
 class CountryTheme {
   final Color primary;
+  final Color secondary;
   final Color accent;
+  final Color onAccent;
   final Color night;
-  final String? emblemUrl;
+  final List<Color> gradient;
   final String? motto;
+  final String? emblemUrl;
+
   const CountryTheme({
     required this.primary,
+    required this.secondary,
     required this.accent,
-    required this.night,
-    this.emblemUrl,
+    this.onAccent = const Color(0xFF062A5E),
+    this.night = Af.night,
+    required this.gradient,
     this.motto,
+    this.emblemUrl,
   });
-
-  List<Color> get gradient => [primary, night];
-  Color get onAccent => accent.computeLuminance() > 0.5 ? Af.ink : Colors.white;
 }
 
-const CountryTheme kPanTheme =
-    CountryTheme(primary: Af.green, accent: Af.gold, night: Af.night);
+const CountryTheme kPanTheme = CountryTheme(
+  primary: Af.navy,
+  secondary: Color(0xFF0A3D91),
+  accent: Af.gold,
+  gradient: [Af.navy, Color(0xFF0A3D91)],
+);
 
-// [couleur principale, couleur d'accent] inspirées des drapeaux
-const Map<String, List<int>> _kFlagColors = {
-  'DZ': [0xFF006233, 0xFFD21034],
-  'EG': [0xFFCE1126, 0xFFC09300],
-  'LY': [0xFF239E46, 0xFFE70013],
-  'MA': [0xFFC1272D, 0xFF006233],
-  'TN': [0xFFE70013, 0xFFFFFFFF],
-  'BJ': [0xFF008751, 0xFFFCD116],
-  'BF': [0xFFEF2B2D, 0xFFFCD116],
-  'CV': [0xFF003893, 0xFFF7D116],
-  'CI': [0xFFF77F00, 0xFF009E60],
-  'GM': [0xFF3A7728, 0xFF0C1C8C],
-  'GH': [0xFF006B3F, 0xFFFCD116],
-  'GN': [0xFFCE1126, 0xFFFCD116],
-  'GW': [0xFF009E49, 0xFFFCD116],
-  'LR': [0xFFBF0A30, 0xFF002868],
-  'ML': [0xFF14B53A, 0xFFFCD116],
-  'MR': [0xFF006233, 0xFFFFC400],
-  'NE': [0xFFE05206, 0xFF0DB02B],
-  'NG': [0xFF008751, 0xFFFFFFFF],
-  'SN': [0xFF00853F, 0xFFFDEF42],
-  'SL': [0xFF1EB53A, 0xFF0072C6],
-  'TG': [0xFF006A4E, 0xFFFFCE00],
-  'CM': [0xFF007A5E, 0xFFFCD116],
-  'CF': [0xFF003082, 0xFFFFCE00],
-  'TD': [0xFF002664, 0xFFFECB00],
-  'CG': [0xFF009543, 0xFFFBDE4A],
-  'CD': [0xFF0052A5, 0xFFF7D618],
-  'GQ': [0xFF3E9A00, 0xFFE32118],
-  'GA': [0xFF009E60, 0xFFFCD116],
-  'ST': [0xFF12AD2B, 0xFFFFCE00],
-  'BI': [0xFFCE1126, 0xFF1EB53A],
-  'KM': [0xFF3D8E33, 0xFFFFC61E],
-  'DJ': [0xFF3E8FCB, 0xFF12AD2B],
-  'ER': [0xFF4189DD, 0xFFEA0437],
-  'ET': [0xFF009A44, 0xFFFEDD00],
-  'KE': [0xFFBB0000, 0xFF006600],
-  'MG': [0xFFFC3D32, 0xFF007E3A],
-  'MW': [0xFFCE1126, 0xFF339E35],
-  'MU': [0xFF1A206D, 0xFFEA2839],
-  'MZ': [0xFF007168, 0xFFFCE100],
-  'RW': [0xFF20603D, 0xFFFAD201],
-  'SC': [0xFF003F87, 0xFFD62828],
-  'SO': [0xFF4189DD, 0xFFFFFFFF],
-  'SS': [0xFF078930, 0xFFFCDD09],
-  'SD': [0xFFD21034, 0xFF007229],
-  'TZ': [0xFF1EB53A, 0xFFFCD116],
-  'UG': [0xFFD90000, 0xFFFCDC04],
-  'ZM': [0xFF198A00, 0xFFEF7D00],
-  'ZW': [0xFF319208, 0xFFFFD200],
-  'AO': [0xFFCC092F, 0xFFFFCB00],
-  'BW': [0xFF4A90D9, 0xFF111111],
-  'SZ': [0xFF3E5EB9, 0xFFFFD900],
-  'LS': [0xFF00209F, 0xFF009543],
-  'NA': [0xFF003580, 0xFFD21034],
-  'ZA': [0xFF007749, 0xFFFFB81C],
-};
-
-Color? parseHex(String? s) {
-  if (s == null) return null;
-  var t = s.trim().replaceAll('#', '');
-  if (t.length != 6) return null;
-  final v = int.tryParse(t, radix: 16);
-  if (v == null) return null;
-  return Color(0xFF000000 | v);
+Color? _parseHexColor(Object? value) {
+  final raw = value?.toString().trim().replaceAll('#', '');
+  if (raw == null || raw.length != 6) return null;
+  final parsed = int.tryParse(raw, radix: 16);
+  if (parsed == null) return null;
+  return Color(0xFF000000 | parsed);
 }
 
-CountryTheme themeFor(String? code, Map<String, AfricaItem> profiles) {
-  if (code == null) return kPanTheme;
-  final base = _kFlagColors[code];
-  var primary = base != null ? Color(base[0]) : Af.green;
-  var accent = base != null ? Color(base[1]) : Af.gold;
-  String? emblem;
-  String? motto;
-  final p = profiles[code];
-  if (p != null) {
-    primary = parseHex(p.metadata['primary']?.toString()) ?? primary;
-    accent = parseHex(p.metadata['accent']?.toString()) ?? accent;
-    emblem = p.imageUrl;
-    motto = p.subtitle;
+CountryTheme _themeForRegion(String region) {
+  switch (region) {
+    case 'Nord':
+      return const CountryTheme(
+        primary: Color(0xFF92400E),
+        secondary: Color(0xFF0F766E),
+        accent: Color(0xFFF59E0B),
+        gradient: [Color(0xFF78350F), Color(0xFF0F766E)],
+      );
+    case 'Ouest':
+      return const CountryTheme(
+        primary: Color(0xFF065F46),
+        secondary: Color(0xFFB45309),
+        accent: Af.gold,
+        gradient: [Color(0xFF064E3B), Color(0xFFB45309)],
+      );
+    case 'Centre':
+      return const CountryTheme(
+        primary: Color(0xFF075985),
+        secondary: Color(0xFFB91C1C),
+        accent: Af.gold,
+        gradient: [Color(0xFF075985), Color(0xFF7F1D1D)],
+      );
+    case 'Est':
+      return const CountryTheme(
+        primary: Color(0xFF14532D),
+        secondary: Color(0xFF991B1B),
+        accent: Color(0xFFFACC15),
+        gradient: [Color(0xFF14532D), Color(0xFF111827)],
+      );
+    case 'Sud':
+      return const CountryTheme(
+        primary: Color(0xFF1E3A8A),
+        secondary: Color(0xFF047857),
+        accent: Af.gold,
+        gradient: [Color(0xFF1E3A8A), Color(0xFF065F46)],
+      );
+    default:
+      return kPanTheme;
   }
+}
+
+CountryTheme themeFor(
+  String? code,
+  Map<String, AfricaItem> profiles,
+) {
+  final country = countryByCode(code);
+  if (country == null) return kPanTheme;
+
+  var base = _themeForRegion(country.region);
+  if (country.code == kDrcCode) {
+    base = const CountryTheme(
+      primary: Color(0xFF007FFF),
+      secondary: Color(0xFFCE1021),
+      accent: Color(0xFFF7D618),
+      gradient: [Color(0xFF0057B8), Color(0xFFCE1021)],
+    );
+  }
+  if (country.code == 'NE') {
+    base = const CountryTheme(
+      primary: Color(0xFFE05206),
+      secondary: Color(0xFF0DB02B),
+      accent: Af.gold,
+      gradient: [Color(0xFFE05206), Color(0xFF0B7A24)],
+    );
+  }
+
+  final profile = profiles[country.code];
+  if (profile == null) return base;
+
+  final primary =
+      _parseHexColor(profile.metadata['primary_color']) ?? base.primary;
+  final secondary =
+      _parseHexColor(profile.metadata['secondary_color']) ?? base.secondary;
+  final accent =
+      _parseHexColor(profile.metadata['accent_color']) ?? base.accent;
+  final motto = profile.metadata['motto']?.toString().trim();
+  final emblem = profile.metadata['emblem_url']?.toString().trim();
+
   return CountryTheme(
     primary: primary,
+    secondary: secondary,
     accent: accent,
-    night: Color.lerp(primary, Colors.black, 0.75)!,
-    emblemUrl: emblem,
-    motto: motto,
+    gradient: [primary, secondary],
+    motto: (motto == null || motto.isEmpty) ? base.motto : motto,
+    emblemUrl: (emblem == null || emblem.isEmpty)
+        ? profile.imageUrl
+        : emblem,
   );
 }
 
 // ============================================================================
-// MODÈLE DE CONTENU
-// kinds : hero, profile, authority, news, province, citizen, historical,
-//         moment, video, wonder, culture, language, people, figure
+// CONTENU AFRICA
 // ============================================================================
 class AfricaItem {
   final String id;
@@ -240,160 +632,580 @@ class AfricaItem {
   final String? countryCode;
   final String title;
   final String? subtitle;
-  final String? tag;
   final String? body;
+  final String? tag;
   final String? imageUrl;
+  final String? thumbnailUrl;
   final String? videoUrl;
-  final String mediaType;
-  final List<String> mediaUrls;
+  final List<String> photos;
   final Map<String, dynamic> metadata;
   final DateTime? createdAt;
-  final int sortOrder;
 
   const AfricaItem({
     required this.id,
     required this.kind,
+    required this.countryCode,
     required this.title,
-    this.countryCode,
     this.subtitle,
-    this.tag,
     this.body,
+    this.tag,
     this.imageUrl,
+    this.thumbnailUrl,
     this.videoUrl,
-    this.mediaType = 'image',
-    this.mediaUrls = const [],
+    this.photos = const [],
     this.metadata = const {},
     this.createdAt,
-    this.sortOrder = 0,
   });
 
-  factory AfricaItem.fromMap(Map<String, dynamic> m) {
-    String? s(dynamic v) {
-      final t = v?.toString().trim();
-      return (t == null || t.isEmpty) ? null : t;
-    }
-
-    List<String> list(dynamic v) {
-      if (v is List) {
-        return v.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
-      }
-      return const [];
-    }
-
-    final vid = s(m['video_url']);
-    return AfricaItem(
-      id: m['id']?.toString() ?? '',
-      kind: m['kind']?.toString() ?? 'moment',
-      countryCode: s(m['country_code']),
-      title: m['title']?.toString() ?? '',
-      subtitle: s(m['subtitle']),
-      tag: s(m['tag']),
-      body: s(m['body']),
-      imageUrl: s(m['image_url']),
-      videoUrl: vid,
-      mediaType: s(m['media_type']) ?? (vid != null ? 'video' : 'image'),
-      mediaUrls: list(m['media_urls']),
-      metadata: m['metadata'] is Map ? Map<String, dynamic>.from(m['metadata'] as Map) : const {},
-      createdAt: DateTime.tryParse(m['created_at']?.toString() ?? ''),
-      sortOrder: (m['sort_order'] is num) ? (m['sort_order'] as num).toInt() : 0,
-    );
-  }
-
   bool get hasVideo => (videoUrl ?? '').trim().isNotEmpty;
-  bool get hasImage => (imageUrl ?? '').trim().isNotEmpty;
 
   List<String> get allPhotos {
-    final set = <String>{};
-    if (hasImage) set.add(imageUrl!);
-    for (final u in mediaUrls) {
-      if (!u.contains('youtube.com') && !u.contains('youtu.be')) set.add(u);
+    final values = <String>[];
+    for (final value in [imageUrl, thumbnailUrl, ...photos]) {
+      final clean = value?.trim();
+      if (clean != null && clean.isNotEmpty && !values.contains(clean)) {
+        values.add(clean);
+      }
     }
-    return set.toList();
+    return values;
   }
 
-  String? get thumbnailUrl {
-    if (hasImage) return imageUrl;
-    final photos = allPhotos;
-    if (photos.isNotEmpty) return photos.first;
-    final yt = youtubeId(videoUrl);
-    if (yt != null) return 'https://img.youtube.com/vi/$yt/hqdefault.jpg';
-    return null;
+  String? meta(String key) {
+    final value = metadata[key]?.toString().trim();
+    return (value == null || value.isEmpty) ? null : value;
   }
-}
 
-// ============================================================================
-// HELPERS
-// ============================================================================
-String? youtubeId(String? url) {
-  if (url == null || url.isEmpty) return null;
-  final re = RegExp(
-    r'(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})',
-    caseSensitive: false,
-  );
-  return re.firstMatch(url)?.group(1);
+  factory AfricaItem.fromJson(Map<String, dynamic> json) {
+    String? text(List<String> keys) {
+      for (final key in keys) {
+        final value = json[key]?.toString().trim();
+        if (value != null && value.isNotEmpty) return value;
+      }
+      return null;
+    }
+
+    final rawMetadata = json['metadata'];
+    final metadata = rawMetadata is Map
+        ? Map<String, dynamic>.from(rawMetadata)
+        : <String, dynamic>{};
+
+    final rawPhotos = json['photos'] ?? metadata['photos'];
+    final photos = rawPhotos is List
+        ? rawPhotos
+            .map((value) => value.toString().trim())
+            .where((value) => value.isNotEmpty)
+            .toList()
+        : <String>[];
+
+    final country = text(['country_code', 'countryCode', 'country']);
+    final image = text(['image_url', 'imageUrl', 'cover_url']);
+    final thumbnail = text(['thumbnail_url', 'thumbnailUrl']) ?? image;
+
+    return AfricaItem(
+      id: json['id']?.toString() ?? '',
+      kind: text(['kind', 'type']) ?? 'news',
+      countryCode: country?.toUpperCase(),
+      title: text(['title', 'name']) ?? '',
+      subtitle: text(['subtitle', 'summary']),
+      body: text(['body', 'content', 'description']),
+      tag: text(['tag', 'category']),
+      imageUrl: image,
+      thumbnailUrl: thumbnail,
+      videoUrl: text(['video_url', 'videoUrl']),
+      photos: photos,
+      metadata: metadata,
+      createdAt: DateTime.tryParse(
+        json['created_at']?.toString() ?? '',
+      ),
+    );
+  }
 }
 
 String initialsOf(String name) {
-  final parts = name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+  final parts = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty)
+      .toList();
   if (parts.isEmpty) return '?';
-  if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
-  return (parts.first.substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
 }
 
 IconData iconForTag(String? tag) {
-  final t = (tag ?? '').toUpperCase();
-  if (t.contains('SPORT') || t.contains('CAN')) return Icons.sports_soccer_rounded;
-  if (t.contains('ÉCON') || t.contains('ECON')) return Icons.trending_up_rounded;
-  if (t.contains('CULT') || t.contains('MUSIQ') || t.contains('ART')) return Icons.palette_rounded;
-  if (t.contains('HIST')) return Icons.history_edu_rounded;
-  if (t.contains('JEUN') || t.contains('INNOV')) return Icons.rocket_launch_rounded;
-  if (t.contains('POLIT')) return Icons.account_balance_rounded;
-  if (t.contains('VIDÉO') || t.contains('VIDEO') || t.contains('DOC')) return Icons.movie_rounded;
-  if (t.contains('NATURE') || t.contains('VOYAGE') || t.contains('MERVEILLE')) return Icons.landscape_rounded;
-  if (t.contains('LANGUE')) return Icons.translate_rounded;
-  return Icons.bolt_rounded;
+  final value = (tag ?? '').toLowerCase();
+  if (value.contains('foot') ||
+      value.contains('can') ||
+      value.contains('afcon') ||
+      value.contains('sport')) {
+    return Icons.sports_soccer_rounded;
+  }
+  if (value.contains('musique') || value.contains('concert')) {
+    return Icons.music_note_rounded;
+  }
+  if (value.contains('cinéma') || value.contains('cinema')) {
+    return Icons.movie_rounded;
+  }
+  if (value.contains('business') || value.contains('économie')) {
+    return Icons.trending_up_rounded;
+  }
+  if (value.contains('santé') || value.contains('sante')) {
+    return Icons.local_hospital_rounded;
+  }
+  if (value.contains('éducation') || value.contains('education')) {
+    return Icons.school_rounded;
+  }
+  if (value.contains('culture') || value.contains('festival')) {
+    return Icons.celebration_rounded;
+  }
+  if (value.contains('tourisme') || value.contains('voyage')) {
+    return Icons.flight_takeoff_rounded;
+  }
+  return Icons.public_rounded;
 }
 
 // ============================================================================
-// PROVIDERS
+// FICHE PRATIQUE / COMPARATEUR
 // ============================================================================
-final africaContentProvider = FutureProvider<List<AfricaItem>>((ref) async {
-  try {
-    final res = await Supabase.instance.client
+class CountryPracticalInfo {
+  final Country country;
+  final String? population;
+  final String? languages;
+  final String? area;
+  final String? currency;
+  final String? dialCode;
+  final String? timezone;
+  final String? motto;
+  final String? drivingSide;
+  final String? plugType;
+  final String? emergencyNumbers;
+
+  const CountryPracticalInfo({
+    required this.country,
+    this.population,
+    this.languages,
+    this.area,
+    this.currency,
+    this.dialCode,
+    this.timezone,
+    this.motto,
+    this.drivingSide,
+    this.plugType,
+    this.emergencyNumbers,
+  });
+
+  factory CountryPracticalInfo.fromProfile(
+    Country country,
+    AfricaItem? profile,
+  ) {
+    return CountryPracticalInfo(
+      country: country,
+      population: profile?.meta('population'),
+      languages: profile?.meta('languages'),
+      area: profile?.meta('area'),
+      currency: profile?.meta('currency'),
+      dialCode: profile?.meta('dial_code'),
+      timezone: profile?.meta('timezone'),
+      motto: profile?.meta('motto'),
+      drivingSide: profile?.meta('driving_side'),
+      plugType: profile?.meta('plug_type'),
+      emergencyNumbers: profile?.meta('emergency_numbers'),
+    );
+  }
+}
+
+// ============================================================================
+// RECHERCHE
+// ============================================================================
+String normalizeAfricaSearch(String value) {
+  var result = value.toLowerCase().trim();
+  const replacements = {
+    'à': 'a',
+    'á': 'a',
+    'â': 'a',
+    'ä': 'a',
+    'è': 'e',
+    'é': 'e',
+    'ê': 'e',
+    'ë': 'e',
+    'ì': 'i',
+    'í': 'i',
+    'î': 'i',
+    'ï': 'i',
+    'ò': 'o',
+    'ó': 'o',
+    'ô': 'o',
+    'ö': 'o',
+    'ù': 'u',
+    'ú': 'u',
+    'û': 'u',
+    'ü': 'u',
+    'ç': 'c',
+    'ñ': 'n',
+    '’': "'",
+  };
+  replacements.forEach((from, to) {
+    result = result.replaceAll(from, to);
+  });
+  return result;
+}
+
+List<AfricaItem> searchAfricaItems(
+  List<AfricaItem> items,
+  String query,
+) {
+  final normalized = normalizeAfricaSearch(query);
+  if (normalized.isEmpty) return const [];
+
+  return items.where((item) {
+    final country = countryByCode(item.countryCode);
+    final haystack = normalizeAfricaSearch(
+      [
+        item.title,
+        item.subtitle ?? '',
+        item.body ?? '',
+        item.tag ?? '',
+        kindDefFor(item.kind).label,
+        country?.name ?? '',
+        country?.capital ?? '',
+      ].join(' '),
+    );
+    return haystack.contains(normalized);
+  }).toList();
+}
+
+// ============================================================================
+// PROVIDERS CONTENU / ADMIN
+// ============================================================================
+final africaContentProvider =
+    FutureProvider<List<AfricaItem>>((ref) async {
+  const pageSize = 500;
+  const maxItems = 5000;
+  final items = <AfricaItem>[];
+
+  for (var offset = 0; offset < maxItems; offset += pageSize) {
+    final rows = await _db
         .from('africa_content')
         .select()
-        .eq('is_active', true)
-        .order('sort_order')
+        .eq('is_published', true)
         .order('created_at', ascending: false)
-        .limit(1000);
-    return (res as List)
-        .map((e) => AfricaItem.fromMap(Map<String, dynamic>.from(e as Map)))
+        .range(offset, offset + pageSize - 1);
+
+    final page = (rows as List)
+        .whereType<Map>()
+        .map(
+          (row) => AfricaItem.fromJson(
+            Map<String, dynamic>.from(row),
+          ),
+        )
+        .where((item) => item.title.isNotEmpty)
         .toList();
-  } catch (e) {
-    if (kDebugMode) debugPrint('[Africa] content load failed: $e');
-    return const <AfricaItem>[];
+
+    items.addAll(page);
+    if (page.length < pageSize) break;
   }
+
+  return items;
 });
 
 final isAdminProvider = FutureProvider<bool>((ref) async {
-  final user = Supabase.instance.client.auth.currentUser;
+  final user = _db.auth.currentUser;
   if (user == null) return false;
 
-  final metaRole = (user.appMetadata['role'] ?? user.userMetadata?['role'] ?? '')
-      .toString()
-      .toLowerCase();
-  if (metaRole == 'admin' || metaRole == 'super_admin') return true;
+  final metadataRole =
+      user.appMetadata['role']?.toString() ??
+          user.userMetadata?['role']?.toString();
+  if (metadataRole == 'admin' || metadataRole == 'super_admin') {
+    return true;
+  }
 
   try {
-    final res = await Supabase.instance.client
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
+    final row = await _db
+        .from('africa_admins')
+        .select('user_id')
+        .eq('user_id', user.id)
         .maybeSingle();
-    final role = (res?['role'] ?? '').toString().toLowerCase();
-    return role == 'admin' || role == 'super_admin';
-  } catch (e) {
-    if (kDebugMode) debugPrint('[Africa] Admin check failed: $e');
+    return row != null;
+  } catch (_) {
     return false;
   }
 });
+
+// ============================================================================
+// SUIVIS / FAVORIS / PASSEPORT
+// ============================================================================
+User _requireUser() {
+  final user = _db.auth.currentUser;
+  if (user == null) {
+    throw StateError('Connectez-vous pour utiliser cette fonction.');
+  }
+  return user;
+}
+
+final followedCountriesProvider =
+    FutureProvider<Set<String>>((ref) async {
+  final user = _db.auth.currentUser;
+  if (user == null) return <String>{};
+
+  try {
+    final rows = await _db
+        .from('africa_country_follows')
+        .select('country_code')
+        .eq('user_id', user.id);
+    return (rows as List)
+        .whereType<Map>()
+        .map((row) => row['country_code'].toString())
+        .toSet();
+  } catch (_) {
+    return <String>{};
+  }
+});
+
+final favoriteItemIdsProvider =
+    FutureProvider<Set<String>>((ref) async {
+  final user = _db.auth.currentUser;
+  if (user == null) return <String>{};
+
+  try {
+    final rows = await _db
+        .from('africa_favorites')
+        .select('item_id')
+        .eq('user_id', user.id);
+    return (rows as List)
+        .whereType<Map>()
+        .map((row) => row['item_id'].toString())
+        .toSet();
+  } catch (_) {
+    return <String>{};
+  }
+});
+
+final passportStampsProvider =
+    FutureProvider<Set<String>>((ref) async {
+  final user = _db.auth.currentUser;
+  if (user == null) return <String>{};
+
+  try {
+    final rows = await _db
+        .from('africa_passport_stamps')
+        .select('country_code')
+        .eq('user_id', user.id);
+    return (rows as List)
+        .whereType<Map>()
+        .map((row) => row['country_code'].toString())
+        .toSet();
+  } catch (_) {
+    return <String>{};
+  }
+});
+
+Future<void> toggleAfricaCountryFollow(
+  String countryCode,
+  bool follow,
+) async {
+  final user = _requireUser();
+  if (follow) {
+    await _db.from('africa_country_follows').upsert({
+      'user_id': user.id,
+      'country_code': countryCode,
+    });
+  } else {
+    await _db
+        .from('africa_country_follows')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('country_code', countryCode);
+  }
+}
+
+Future<void> toggleAfricaFavorite(
+  String itemId,
+  bool favorite,
+) async {
+  final user = _requireUser();
+  if (favorite) {
+    await _db.from('africa_favorites').upsert({
+      'user_id': user.id,
+      'item_id': itemId,
+    });
+  } else {
+    await _db
+        .from('africa_favorites')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('item_id', itemId);
+  }
+}
+
+Future<void> addAfricaPassportStamp(String countryCode) async {
+  final user = _requireUser();
+  await _db.from('africa_passport_stamps').upsert({
+    'user_id': user.id,
+    'country_code': countryCode,
+    'source': 'discovery',
+  });
+}
+
+// ============================================================================
+// ASSISTANT SUPABASE EDGE FUNCTION : TAVILY + MISTRAL
+// ============================================================================
+class AfricaAssistantSource {
+  final String title;
+  final String url;
+
+  const AfricaAssistantSource({
+    required this.title,
+    required this.url,
+  });
+
+  factory AfricaAssistantSource.fromJson(Map<String, dynamic> json) {
+    return AfricaAssistantSource(
+      title: json['title']?.toString() ?? 'Source',
+      url: json['url']?.toString() ?? '',
+    );
+  }
+}
+
+class AfricaAssistantResult {
+  final String summary;
+  final String answer;
+  final List<String> requirements;
+  final List<String> steps;
+  final List<String> warnings;
+  final String? estimatedProcessingTime;
+  final String? estimatedFee;
+  final List<AfricaAssistantSource> sources;
+  final String? confidence;
+  final DateTime? checkedAt;
+  final bool cached;
+
+  const AfricaAssistantResult({
+    required this.summary,
+    required this.answer,
+    this.requirements = const [],
+    this.steps = const [],
+    this.warnings = const [],
+    this.estimatedProcessingTime,
+    this.estimatedFee,
+    this.sources = const [],
+    this.confidence,
+    this.checkedAt,
+    this.cached = false,
+  });
+
+  factory AfricaAssistantResult.fromJson(Map<String, dynamic> json) {
+    List<String> strings(String key) {
+      final value = json[key];
+      if (value is! List) return const [];
+      return value
+          .map((item) => item.toString().trim())
+          .where((item) => item.isNotEmpty)
+          .toList();
+    }
+
+    final rawSources = json['sources'] ?? json['official_links'];
+    final sources = rawSources is List
+        ? rawSources
+            .whereType<Map>()
+            .map(
+              (source) => AfricaAssistantSource.fromJson(
+                Map<String, dynamic>.from(source),
+              ),
+            )
+            .where((source) => source.url.startsWith('http'))
+            .toList()
+        : <AfricaAssistantSource>[];
+
+    return AfricaAssistantResult(
+      summary: json['summary']?.toString() ?? '',
+      answer: json['answer']?.toString() ?? '',
+      requirements: strings('requirements'),
+      steps: strings('steps'),
+      warnings: strings('warnings'),
+      estimatedProcessingTime:
+          json['estimated_processing_time']?.toString(),
+      estimatedFee: json['estimated_fee']?.toString(),
+      sources: sources,
+      confidence: json['confidence']?.toString(),
+      checkedAt: DateTime.tryParse(
+        json['checked_at']?.toString() ?? '',
+      ),
+      cached: json['cached'] == true,
+    );
+  }
+}
+
+class AfricaAssistantService {
+  const AfricaAssistantService._();
+
+  static Future<AfricaAssistantResult> ask({
+    required String type,
+    String? fromCountryCode,
+    String? toCountryCode,
+    String? purpose,
+    int? durationDays,
+    String? passportType,
+    String? question,
+    String language = 'fr',
+  }) async {
+    _requireUser();
+
+    try {
+      final response = await _db.functions.invoke(
+        'africa-assistant',
+        body: {
+          'type': type,
+          'from_country_code': fromCountryCode,
+          'from_country_name':
+              countryByCode(fromCountryCode)?.name,
+          'to_country_code': toCountryCode,
+          'to_country_name': countryByCode(toCountryCode)?.name,
+          'purpose': purpose,
+          'duration_days': durationDays,
+          'passport_type': passportType,
+          'question': question,
+          'language': language,
+        },
+      );
+
+      final raw = response.data;
+      if (raw is Map) {
+        final map = Map<String, dynamic>.from(raw);
+        final data = map['data'];
+        if (data is Map) {
+          return AfricaAssistantResult.fromJson(
+            Map<String, dynamic>.from(data),
+          );
+        }
+        return AfricaAssistantResult.fromJson(map);
+      }
+
+      throw StateError('Réponse invalide du service Africa.');
+    } on FunctionsException catch (error) {
+      final details = error.details;
+      if (details is Map && details['error'] != null) {
+        throw StateError(details['error'].toString());
+      }
+      throw StateError(
+        'Service de vérification indisponible (${error.status}).',
+      );
+    }
+  }
+
+  static Future<AfricaAssistantResult> checkVisa({
+    required String fromCountryCode,
+    required String toCountryCode,
+    required String purpose,
+    required int durationDays,
+    required String passportType,
+  }) {
+    return ask(
+      type: 'visa_check',
+      fromCountryCode: fromCountryCode,
+      toCountryCode: toCountryCode,
+      purpose: purpose,
+      durationDays: durationDays,
+      passportType: passportType,
+    );
+  }
+}
