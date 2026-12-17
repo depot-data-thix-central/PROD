@@ -1181,7 +1181,7 @@ class AfricaAssistantService {
       }
 
       throw StateError('Réponse invalide du service Africa.');
-    } on FunctionsException catch (error) {
+    } on FunctionException catch (error) {
       final details = error.details;
       if (details is Map && details['error'] != null) {
         throw StateError(details['error'].toString());
