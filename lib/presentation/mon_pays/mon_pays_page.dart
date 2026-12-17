@@ -57,14 +57,7 @@ class _Af {
   static const Color gold = ThixPolicy.gold;
   static const Color obsidian = Color(0xFF07120C);
   static const Color sand = Color(0xFFF7F3E8);
-
-  static const List<List<Color>> palettes = [
-    [Color(0xFF0B7A43), Color(0xFF071A10)],
-    [Color(0xFFC2410C), Color(0xFF2A0F06)],
-    [Color(0xFFB8860B), Color(0xFF1F1606)],
-    [Color(0xFF1E3A8A), Color(0xFF0A1226)],
-    [Color(0xFF7C2D12), Color(0xFF1C0A05)],
-  ];
+  static const Color inkDeep = Color(0xFF0F172A);
 }
 
 class _Compact {
@@ -2188,7 +2181,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
               SizedBox(
                 height: 108,
                 child: ListView.separated(
-                  scrollDirection: BoxOrientation.horizontal,
+                  scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
                   itemCount: peoples.length,
                   separatorBuilder: (_, __) => const SizedBox(width: ThixPolicy.s10),
