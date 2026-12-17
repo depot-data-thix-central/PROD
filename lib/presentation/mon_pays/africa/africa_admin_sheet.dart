@@ -1,824 +1,580 @@
 // lib/presentation/mon_pays/africa/africa_admin_sheet.dart
 //
-// Administration Africa Découverte / THIX HUB.
-// Publication directe dans public.africa_content via Supabase.
+// AFRICA DÉCOUVERTE v5 — Espace admin : publier / supprimer tous les types
+// de contenu (voir kKindSpecs dans africa_core.dart).
 
-import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:typed_data';
+import 'dart:math' as math;
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:thix_id/core/theme/thix_design_policy.dart';
+import 'package:thix_id/services/storage_service.dart';
 import 'africa_core.dart';
-
-const Color _kNavy = Color(0xFF062A5E);
-const Color _kNavy2 = Color(0xFF0A3D91);
-const Color _kGold = Color(0xFFF2B705);
-const Color _kBg = Color(0xFFF4F7FC);
-const Color _kBorder = Color(0xFFE6ECF5);
-const Color _kMuted = Color(0xFF64748B);
-
-class _MetaField {
-  final String key;
-  final String label;
-  final IconData icon;
-  final TextInputType keyboardType;
-  final int maxLines;
-
-  const _MetaField(
-    this.key,
-    this.label,
-    this.icon, {
-    this.keyboardType = TextInputType.text,
-    this.maxLines = 1,
-  });
-}
-
-const Map<String, List<_MetaField>> _kMetaFields = {
-  'hero': [
-    _MetaField('cta_label', 'Texte du bouton', Icons.touch_app_rounded),
-    _MetaField('source_url', 'Lien source', Icons.link_rounded),
-  ],
-  'profile': [
-    _MetaField('population', 'Population', Icons.groups_rounded),
-    _MetaField('languages', 'Langues', Icons.translate_rounded),
-    _MetaField('area', 'Superficie', Icons.square_foot_rounded),
-    _MetaField('currency', 'Monnaie', Icons.payments_rounded),
-    _MetaField('dial_code', 'Indicatif téléphonique', Icons.phone_rounded),
-    _MetaField('timezone', 'Fuseau horaire', Icons.schedule_rounded),
-    _MetaField('motto', 'Devise du pays', Icons.format_quote_rounded),
-    _MetaField(
-      'emblem_url',
-      'URL emblème / armoiries',
-      Icons.shield_rounded,
-      keyboardType: TextInputType.url,
-    ),
-    _MetaField(
-      'driving_side',
-      'Conduite à gauche ou à droite',
-      Icons.directions_car_rounded,
-    ),
-    _MetaField(
-      'plug_type',
-      'Type de prise électrique',
-      Icons.electrical_services_rounded,
-    ),
-    _MetaField(
-      'emergency_numbers',
-      'Numéros d’urgence',
-      Icons.emergency_rounded,
-      maxLines: 2,
-    ),
-    _MetaField('primary_color', 'Couleur principale #RRGGBB', Icons.palette_rounded),
-    _MetaField('secondary_color', 'Couleur secondaire #RRGGBB', Icons.palette_rounded),
-    _MetaField('accent_color', 'Couleur accent #RRGGBB', Icons.palette_rounded),
-  ],
-  'authority': [
-    _MetaField('role', 'Fonction', Icons.work_rounded),
-    _MetaField('mandate', 'Mandat', Icons.date_range_rounded),
-    _MetaField('official_url', 'Site officiel', Icons.link_rounded),
-  ],
-  'news': [
-    _MetaField('source_name', 'Nom de la source', Icons.newspaper_rounded),
-    _MetaField('source_url', 'Lien de la source', Icons.link_rounded),
-    _MetaField('published_label', 'Date affichée', Icons.schedule_rounded),
-  ],
-  'province': [
-    _MetaField('capital', 'Chef-lieu', Icons.location_city_rounded),
-    _MetaField('population', 'Population', Icons.groups_rounded),
-    _MetaField('governor', 'Gouverneur / responsable', Icons.person_rounded),
-  ],
-  'citizen': [
-    _MetaField('role', 'Domaine / rôle', Icons.work_rounded),
-    _MetaField('birth', 'Naissance', Icons.cake_rounded),
-    _MetaField('nationality', 'Nationalité', Icons.flag_rounded),
-  ],
-  'historical': [
-    _MetaField('role', 'Rôle historique', Icons.history_edu_rounded),
-    _MetaField('birth', 'Naissance', Icons.cake_rounded),
-    _MetaField('death', 'Décès', Icons.event_rounded),
-    _MetaField('nationality', 'Nationalité', Icons.flag_rounded),
-  ],
-  'figure': [
-    _MetaField('role', 'Domaine / rôle', Icons.star_rounded),
-    _MetaField('birth', 'Naissance', Icons.cake_rounded),
-    _MetaField('nationality', 'Nationalité', Icons.flag_rounded),
-  ],
-  'artist': [
-    _MetaField('role', 'Art / style', Icons.palette_rounded),
-    _MetaField('birth', 'Naissance', Icons.cake_rounded),
-    _MetaField('nationality', 'Nationalité', Icons.flag_rounded),
-    _MetaField('official_url', 'Site officiel', Icons.link_rounded),
-  ],
-  'moment': [
-    _MetaField('date_label', 'Date affichée', Icons.event_rounded),
-    _MetaField('location', 'Lieu', Icons.place_rounded),
-    _MetaField('competition', 'Compétition / contexte', Icons.emoji_events_rounded),
-  ],
-  'video': [
-    _MetaField('duration', 'Durée affichée', Icons.schedule_rounded),
-    _MetaField('source_name', 'Nom de la source', Icons.movie_rounded),
-    _MetaField('source_url', 'Lien de la source', Icons.link_rounded),
-  ],
-  'wonder': [
-    _MetaField('location', 'Localisation', Icons.place_rounded),
-    _MetaField('best_period', 'Meilleure période', Icons.calendar_month_rounded),
-    _MetaField('official_url', 'Site officiel', Icons.link_rounded),
-  ],
-  'culture': [
-    _MetaField('region_origin', 'Région d’origine', Icons.map_rounded),
-    _MetaField('greeting', 'Salutation', Icons.record_voice_over_rounded),
-    _MetaField('translation', 'Traduction', Icons.translate_rounded),
-  ],
-  'people': [
-    _MetaField('region_origin', 'Région d’origine', Icons.map_rounded),
-    _MetaField('languages', 'Langues', Icons.translate_rounded),
-    _MetaField('population', 'Population estimée', Icons.groups_rounded),
-  ],
-  'language': [
-    _MetaField('speakers', 'Nombre de locuteurs', Icons.groups_rounded),
-    _MetaField('greeting', 'Salutation', Icons.record_voice_over_rounded),
-    _MetaField('translation', 'Traduction', Icons.translate_rounded),
-  ],
-  'event': [
-    _MetaField('start_date', 'Date de début', Icons.event_rounded),
-    _MetaField('end_date', 'Date de fin', Icons.event_available_rounded),
-    _MetaField('city', 'Ville', Icons.location_city_rounded),
-    _MetaField('venue', 'Lieu', Icons.place_rounded),
-    _MetaField('organizer', 'Organisateur', Icons.groups_rounded),
-    _MetaField('registration_url', 'Lien d’inscription', Icons.link_rounded),
-  ],
-  'festival': [
-    _MetaField('start_date', 'Date de début', Icons.event_rounded),
-    _MetaField('end_date', 'Date de fin', Icons.event_available_rounded),
-    _MetaField('city', 'Ville', Icons.location_city_rounded),
-    _MetaField('venue', 'Lieu', Icons.place_rounded),
-    _MetaField('organizer', 'Organisateur', Icons.groups_rounded),
-    _MetaField('registration_url', 'Lien officiel', Icons.link_rounded),
-  ],
-  'opportunity': [
-    _MetaField('organization', 'Organisation', Icons.business_rounded),
-    _MetaField('location', 'Lieu / télétravail', Icons.place_rounded),
-    _MetaField('contract_type', 'Type de contrat', Icons.description_rounded),
-    _MetaField('deadline', 'Date limite', Icons.schedule_rounded),
-    _MetaField('application_url', 'Lien de candidature', Icons.link_rounded),
-  ],
-  'scholarship': [
-    _MetaField('organization', 'Organisation', Icons.school_rounded),
-    _MetaField('level', 'Niveau concerné', Icons.grade_rounded),
-    _MetaField('amount', 'Montant / avantages', Icons.payments_rounded),
-    _MetaField('deadline', 'Date limite', Icons.schedule_rounded),
-    _MetaField('application_url', 'Lien de candidature', Icons.link_rounded),
-  ],
-  'business': [
-    _MetaField('sector', 'Secteur', Icons.category_rounded),
-    _MetaField('city', 'Ville', Icons.location_city_rounded),
-    _MetaField('address', 'Adresse', Icons.place_rounded),
-    _MetaField('phone', 'Téléphone', Icons.phone_rounded),
-    _MetaField('email', 'Email', Icons.email_rounded),
-    _MetaField('website', 'Site web', Icons.language_rounded),
-    _MetaField('verified_label', 'Mention de vérification', Icons.verified_rounded),
-  ],
-  'embassy': [
-    _MetaField(
-      'represented_country',
-      'Pays représenté',
-      Icons.flag_rounded,
-    ),
-    _MetaField('address', 'Adresse complète', Icons.place_rounded, maxLines: 2),
-    _MetaField('phone', 'Téléphone', Icons.phone_rounded),
-    _MetaField('email', 'Email', Icons.email_rounded),
-    _MetaField('website', 'Site officiel', Icons.language_rounded),
-    _MetaField('opening_hours', 'Horaires', Icons.schedule_rounded),
-  ],
-  'visa': [
-    _MetaField('official_url', 'Site officiel visa', Icons.link_rounded),
-    _MetaField('processing_time', 'Délai indicatif', Icons.schedule_rounded),
-    _MetaField('fee', 'Frais indicatifs', Icons.payments_rounded),
-    _MetaField('validity', 'Validité / séjour', Icons.date_range_rounded),
-    _MetaField(
-      'application_center',
-      'Centre de demande',
-      Icons.apartment_rounded,
-    ),
-  ],
-  'university': [
-    _MetaField('city', 'Ville', Icons.location_city_rounded),
-    _MetaField('address', 'Adresse', Icons.place_rounded, maxLines: 2),
-    _MetaField('phone', 'Téléphone', Icons.phone_rounded),
-    _MetaField('email', 'Email', Icons.email_rounded),
-    _MetaField('website', 'Site officiel', Icons.language_rounded),
-    _MetaField('programs', 'Filières principales', Icons.school_rounded, maxLines: 2),
-  ],
-  'hospital': [
-    _MetaField('city', 'Ville', Icons.location_city_rounded),
-    _MetaField('address', 'Adresse', Icons.place_rounded, maxLines: 2),
-    _MetaField('phone', 'Téléphone', Icons.phone_rounded),
-    _MetaField('email', 'Email', Icons.email_rounded),
-    _MetaField('website', 'Site officiel', Icons.language_rounded),
-    _MetaField('services', 'Services', Icons.medical_services_rounded, maxLines: 2),
-  ],
-  'recipe': [
-    _MetaField('origin', 'Origine', Icons.place_rounded),
-    _MetaField('ingredients', 'Ingrédients', Icons.shopping_basket_rounded, maxLines: 3),
-    _MetaField('preparation_time', 'Temps de préparation', Icons.schedule_rounded),
-  ],
-  'language_lesson': [
-    _MetaField('language', 'Langue', Icons.translate_rounded),
-    _MetaField('level', 'Niveau', Icons.grade_rounded),
-    _MetaField('phrase', 'Phrase à apprendre', Icons.record_voice_over_rounded),
-    _MetaField('translation', 'Traduction', Icons.translate_rounded),
-    _MetaField('pronunciation', 'Prononciation', Icons.hearing_rounded),
-    _MetaField('audio_url', 'URL audio', Icons.audiotrack_rounded),
-  ],
-  'proverb': [
-    _MetaField('language', 'Langue', Icons.translate_rounded),
-    _MetaField('translation', 'Traduction', Icons.translate_rounded, maxLines: 2),
-    _MetaField('meaning', 'Signification', Icons.lightbulb_rounded, maxLines: 3),
-  ],
-  'transport': [
-    _MetaField('provider', 'Compagnie / prestataire', Icons.business_rounded),
-    _MetaField('departure', 'Départ', Icons.flight_takeoff_rounded),
-    _MetaField('arrival', 'Arrivée', Icons.flight_land_rounded),
-    _MetaField('schedule', 'Horaires', Icons.schedule_rounded),
-    _MetaField('price_label', 'Prix indicatif', Icons.payments_rounded),
-    _MetaField('booking_url', 'Lien officiel', Icons.link_rounded),
-  ],
-  'emergency': [
-    _MetaField('service_type', 'Type de service', Icons.emergency_rounded),
-    _MetaField('phone', 'Numéro d’urgence', Icons.phone_rounded),
-    _MetaField('address', 'Adresse', Icons.place_rounded, maxLines: 2),
-    _MetaField('opening_hours', 'Disponibilité', Icons.schedule_rounded),
-  ],
-  'investment': [
-    _MetaField('organization', 'Porteur du projet', Icons.business_rounded),
-    _MetaField('sector', 'Secteur', Icons.category_rounded),
-    _MetaField('location', 'Localisation', Icons.place_rounded),
-    _MetaField('amount', 'Montant recherché', Icons.payments_rounded),
-    _MetaField('deadline', 'Date limite', Icons.schedule_rounded),
-    _MetaField('contact_url', 'Lien de contact', Icons.link_rounded),
-  ],
-};
 
 class AdminSheet extends ConsumerStatefulWidget {
   final String initialKind;
   final String? initialCountry;
-
-  const AdminSheet({
-    super.key,
-    required this.initialKind,
-    required this.initialCountry,
-  });
+  const AdminSheet({super.key, required this.initialKind, this.initialCountry});
 
   @override
   ConsumerState<AdminSheet> createState() => _AdminSheetState();
 }
 
+class _PickedMedia {
+  final Uint8List bytes;
+  final String name;
+  _PickedMedia(this.bytes, this.name);
+}
+
 class _AdminSheetState extends ConsumerState<AdminSheet> {
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-
-  final TextEditingController _titleController =
-      TextEditingController();
-  final TextEditingController _subtitleController =
-      TextEditingController();
-  final TextEditingController _bodyController =
-      TextEditingController();
-  final TextEditingController _tagController =
-      TextEditingController();
-  final TextEditingController _imageController =
-      TextEditingController();
-  final TextEditingController _thumbnailController =
-      TextEditingController();
-  final TextEditingController _videoController =
-      TextEditingController();
-  final TextEditingController _photosController =
-      TextEditingController();
-
-  final Map<String, TextEditingController> _metaControllers = {};
-
   late String _kind;
-  String? _countryCode;
-  bool _isPublished = true;
+  String? _country;
+
+  final _title = TextEditingController();
+  final _subtitle = TextEditingController();
+  final _tag = TextEditingController();
+  final _body = TextEditingController();
+  final _location = TextEditingController();
+  final _videoUrl = TextEditingController();
+  final _order = TextEditingController(text: '0');
+  final _primary = TextEditingController();
+  final _accent = TextEditingController();
+  final _population = TextEditingController();
+  final _languages = TextEditingController();
+  final _phone = TextEditingController();
+  final _link = TextEditingController();
+
+  final List<_PickedMedia> _gallery = [];
+  Uint8List? _videoBytes;
+  String? _videoName;
   bool _saving = false;
+  String? _error;
+
+  KindSpec get _spec => kindSpec(_kind);
 
   @override
   void initState() {
     super.initState();
     _kind = widget.initialKind;
-    _countryCode = widget.initialCountry;
-
-    final keys = <String>{};
-    for (final fields in _kMetaFields.values) {
-      for (final field in fields) {
-        keys.add(field.key);
-      }
-    }
-    for (final key in keys) {
-      _metaControllers[key] = TextEditingController();
-    }
+    _country = widget.initialCountry;
   }
 
   @override
   void dispose() {
-    _titleController.dispose();
-    _subtitleController.dispose();
-    _bodyController.dispose();
-    _tagController.dispose();
-    _imageController.dispose();
-    _thumbnailController.dispose();
-    _videoController.dispose();
-    _photosController.dispose();
-    for (final controller in _metaControllers.values) {
-      controller.dispose();
+    for (final c in [
+      _title, _subtitle, _tag, _body, _location, _videoUrl, _order,
+      _primary, _accent, _population, _languages, _phone, _link,
+    ]) {
+      c.dispose();
     }
     super.dispose();
   }
 
-  String? _clean(TextEditingController controller) {
-    final value = controller.text.trim();
-    return value.isEmpty ? null : value;
+  bool get _isDrcManaged =>
+      _country == kDrcCode && (_kind == 'authority' || _kind == 'news' || _kind == 'province');
+
+  InputDecoration _dec(String label) => InputDecoration(
+        labelText: label,
+        filled: true,
+        fillColor: ThixPolicy.surfaceSoft,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+          borderSide: BorderSide.none,
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      );
+
+  String _mime(String name) {
+    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : 'jpg';
+    switch (ext) {
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'mp4':
+        return 'video/mp4';
+      case 'webm':
+        return 'video/webm';
+      case 'mov':
+        return 'video/quicktime';
+      default:
+        return 'image/jpeg';
+    }
   }
 
-  bool _isValidUrl(String? value) {
-    if (value == null) return true;
-    final uri = Uri.tryParse(value);
-    return uri != null &&
-        (uri.scheme == 'https' || uri.scheme == 'http');
+  Future<void> _pickImages() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+        allowMultiple: _kind != 'profile',
+      );
+      if (res == null) return;
+      for (final f in res.files) {
+        if (f.bytes == null) continue;
+        if (f.bytes!.length > 12 * 1024 * 1024) {
+          setState(() => _error = 'Image trop volumineuse : ${f.name} (max 12 Mo).');
+          continue;
+        }
+        setState(() {
+          if (_kind == 'profile') _gallery.clear();
+          _gallery.add(_PickedMedia(f.bytes!, f.name));
+          _error = null;
+        });
+      }
+    } catch (e) {
+      setState(() => _error = 'Sélection images impossible : $e');
+    }
+  }
+
+  Future<void> _pickVideo() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(type: FileType.video, withData: true);
+      if (res == null || res.files.isEmpty) return;
+      final f = res.files.first;
+      if (f.bytes == null) return;
+      if (f.bytes!.length > 60 * 1024 * 1024) {
+        setState(() => _error = 'Vidéo trop volumineuse (max 60 Mo). Utilisez un lien YouTube/URL.');
+        return;
+      }
+      setState(() {
+        _videoBytes = f.bytes;
+        _videoName = f.name;
+        _error = null;
+      });
+    } catch (e) {
+      setState(() => _error = 'Sélection vidéo impossible : $e');
+    }
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-
-    final def = kindDefFor(_kind);
-    if (def.countryRequired && _countryCode == null) {
-      _showMessage('Choisissez le pays concerné.');
+    if (_title.text.trim().isEmpty) {
+      setState(() => _error = '${_spec.titleLabel} obligatoire.');
       return;
     }
-
-    final imageUrl = _clean(_imageController);
-    final thumbnailUrl =
-        _clean(_thumbnailController) ?? imageUrl;
-    final videoUrl = _clean(_videoController);
-
-    if (!_isValidUrl(imageUrl) ||
-        !_isValidUrl(thumbnailUrl) ||
-        !_isValidUrl(videoUrl)) {
-      _showMessage('Vérifiez les URL image, miniature et vidéo.');
+    if (_spec.countryScoped && _country == null) {
+      setState(() => _error = 'Choisissez un pays pour ce type de contenu.');
       return;
     }
-
-    final metadata = <String, dynamic>{};
-    for (final field in _kMetaFields[_kind] ?? const <_MetaField>[]) {
-      final controller = _metaControllers[field.key];
-      final value = controller == null ? null : _clean(controller);
-      if (value != null) {
-        metadata[field.key] = value;
+    if (_kind == 'profile') {
+      if (_primary.text.trim().isNotEmpty && parseHex(_primary.text) == null) {
+        setState(() => _error = 'Couleur principale invalide (format #RRGGBB).');
+        return;
+      }
+      if (_accent.text.trim().isNotEmpty && parseHex(_accent.text) == null) {
+        setState(() => _error = "Couleur d'accent invalide (format #RRGGBB).");
+        return;
       }
     }
 
-    final photos = _photosController.text
-        .split(RegExp(r'[,\n]'))
-        .map((value) => value.trim())
-        .where((value) => value.startsWith('http'))
-        .toList();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
 
-    final client = Supabase.instance.client;
-    final user = client.auth.currentUser;
-
-    final payload = <String, dynamic>{
-      'kind': _kind,
-      'country_code': _countryCode,
-      'title': _titleController.text.trim(),
-      'subtitle': _clean(_subtitleController),
-      'body': _clean(_bodyController),
-      'tag': _clean(_tagController),
-      'image_url': imageUrl,
-      'thumbnail_url': thumbnailUrl,
-      'video_url': videoUrl,
-      'photos': photos,
-      'metadata': metadata,
-      'is_published': _isPublished,
-      'created_by': user?.id,
-      'updated_at': DateTime.now().toUtc().toIso8601String(),
-    };
-
-    setState(() => _saving = true);
     try {
-      if (_kind == 'profile' && _countryCode != null) {
-        final existing = await client
-            .from('africa_content')
-            .select('id')
-            .eq('kind', 'profile')
-            .eq('country_code', _countryCode!)
-            .maybeSingle();
+      final uid = Supabase.instance.client.auth.currentUser?.id ?? 'admin';
+      final stamp = DateTime.now().millisecondsSinceEpoch;
 
-        if (existing != null) {
-          await client
-              .from('africa_content')
-              .update(payload)
-              .eq('id', existing['id']);
-        } else {
-          await client.from('africa_content').insert(payload);
-        }
-      } else {
-        await client.from('africa_content').insert(payload);
+      final photos = <String>[];
+      for (var i = 0; i < _gallery.length; i++) {
+        final m = _gallery[i];
+        final ext = m.name.contains('.') ? m.name.split('.').last.toLowerCase() : 'jpg';
+        final url = await StorageService.instance
+            .upload(
+              bucket: kUploadBucket,
+              path: 'africa/$uid/${stamp}_${math.Random().nextInt(9999)}_$i.$ext',
+              bytes: m.bytes,
+              contentType: _mime(m.name),
+            )
+            .timeout(const Duration(seconds: 60));
+        photos.add(url);
       }
+
+      String? videoUrl;
+      if (_videoBytes != null) {
+        final ext = (_videoName ?? 'video.mp4').contains('.')
+            ? _videoName!.split('.').last.toLowerCase()
+            : 'mp4';
+        videoUrl = await StorageService.instance
+            .upload(
+              bucket: kUploadBucket,
+              path: 'africa/$uid/${stamp}_video.$ext',
+              bytes: _videoBytes!,
+              contentType: _mime(_videoName ?? 'video.mp4'),
+            )
+            .timeout(const Duration(seconds: 120));
+      } else if (_videoUrl.text.trim().isNotEmpty) {
+        videoUrl = _videoUrl.text.trim();
+      }
+
+      String? clean(String v) => v.trim().isEmpty ? null : v.trim();
+
+      String mediaType = 'image';
+      if (videoUrl != null && photos.isNotEmpty) {
+        mediaType = 'mixed';
+      } else if (videoUrl != null) {
+        mediaType = 'video';
+      } else if (photos.length > 1) {
+        mediaType = 'gallery';
+      }
+
+      final meta = <String, dynamic>{
+        if (_location.text.trim().isNotEmpty) 'location': _location.text.trim(),
+        if (_spec.showContact && _phone.text.trim().isNotEmpty) 'phone': _phone.text.trim(),
+        if (_spec.showContact && _link.text.trim().isNotEmpty) 'url': _link.text.trim(),
+        if (_kind == 'profile' && _primary.text.trim().isNotEmpty) 'primary': _primary.text.trim(),
+        if (_kind == 'profile' && _accent.text.trim().isNotEmpty) 'accent': _accent.text.trim(),
+        if (_kind == 'profile' && _population.text.trim().isNotEmpty) 'population': _population.text.trim(),
+        if (_kind == 'profile' && _languages.text.trim().isNotEmpty) 'languages': _languages.text.trim(),
+      };
+
+      await Supabase.instance.client.from('africa_content').insert({
+        'kind': _kind,
+        'country_code': _country,
+        'title': _title.text.trim(),
+        'subtitle': clean(_subtitle.text),
+        'tag': _spec.showTag ? clean(_tag.text) : null,
+        'body': _spec.showBody ? clean(_body.text) : null,
+        'image_url': photos.isNotEmpty ? photos.first : null,
+        'video_url': videoUrl,
+        'media_type': mediaType,
+        'media_urls': photos.length > 1 ? photos.sublist(1) : <String>[],
+        'metadata': meta,
+        'is_active': true,
+        'sort_order': int.tryParse(_order.text.trim()) ?? 0,
+      });
 
       ref.invalidate(africaContentProvider);
+
       if (!mounted) return;
-      _showMessage('Contenu publié avec succès.');
-      Navigator.pop(context, true);
-    } on PostgrestException catch (error) {
-      if (mounted) {
-        _showMessage('Erreur Supabase : ${error.message}');
+      for (final c in [
+        _title, _subtitle, _tag, _body, _location, _videoUrl,
+        _primary, _accent, _population, _languages, _phone, _link,
+      ]) {
+        c.clear();
       }
-    } catch (error) {
+      _order.text = '0';
+      setState(() {
+        _gallery.clear();
+        _videoBytes = null;
+        _videoName = null;
+        _saving = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Publié ✓'), backgroundColor: Af.green),
+      );
+    } catch (e) {
+      debugPrint('[AfricaAdmin] save error: $e');
       if (mounted) {
-        _showMessage('Erreur : $error');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _saving = false);
+        setState(() {
+          _saving = false;
+          _error = 'Échec : ${e.toString().replaceAll('\n', ' ')}';
+        });
       }
     }
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: _kNavy,
-      ),
-    );
+  Future<void> _delete(AfricaItem it) async {
+    try {
+      await Supabase.instance.client.from('africa_content').delete().eq('id', it.id);
+      ref.invalidate(africaContentProvider);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Suppression impossible : $e');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.of(context).size.height * 0.94;
-    final imageUrl = _imageController.text.trim();
-    final metaFields = _kMetaFields[_kind] ?? const <_MetaField>[];
+    final spec = _spec;
+    final all = ref.watch(africaContentProvider).valueOrNull ?? const <AfricaItem>[];
+    final existing = all.where((i) {
+      if (i.kind != _kind) return false;
+      if (_country == null) return true;
+      return i.countryCode == _country;
+    }).toList();
 
     return Container(
-      height: height,
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.94),
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(26),
-        ),
+        color: ThixPolicy.card,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Column(
-        children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 42,
-            height: 4,
-            decoration: BoxDecoration(
-              color: _kBorder,
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Administration Africa',
-                        style: TextStyle(
-                          color: _kNavy,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      SizedBox(height: 3),
-                      Text(
-                        'Publier un contenu réel, lié à la base de données.',
-                        style: TextStyle(
-                          color: _kMuted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: ThixPolicy.border, borderRadius: BorderRadius.circular(2)),
                 ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                  color: _kNavy,
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Form(
-              key: _formKey,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              ),
+              const SizedBox(height: 14),
+              Row(
                 children: [
-                  DropdownButtonFormField<String>(
-                    value: _kind,
-                    isExpanded: true,
-                    decoration: _decoration(
-                      label: 'Type de contenu',
-                      icon: Icons.category_rounded,
-                    ),
-                    items: kAfricaKinds
-                        .map(
-                          (def) => DropdownMenuItem<String>(
-                            value: def.kind,
-                            child: Row(
-                              children: [
-                                Icon(def.icon, size: 19, color: _kNavy2),
-                                const SizedBox(width: 10),
-                                Text(def.label),
-                              ],
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _kind = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
-                    value: _countryCode,
-                    isExpanded: true,
-                    decoration: _decoration(
-                      label: 'Pays concerné',
-                      icon: Icons.flag_rounded,
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('🌍 Panafricain / Tous les pays'),
-                      ),
-                      ...kCountries.map(
-                        (country) => DropdownMenuItem<String?>(
-                          value: country.code,
-                          child: Text(
-                            '${country.flag} ${country.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      setState(() => _countryCode = value);
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  _sectionLabel('Contenu principal'),
-                  _field(
-                    controller: _titleController,
-                    label: 'Titre *',
-                    icon: Icons.title_rounded,
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Le titre est obligatoire.';
-                      }
-                      return null;
-                    },
-                  ),
-                  _field(
-                    controller: _subtitleController,
-                    label: 'Sous-titre',
-                    icon: Icons.short_text_rounded,
-                    maxLines: 2,
-                  ),
-                  _field(
-                    controller: _bodyController,
-                    label: 'Texte complet',
-                    icon: Icons.article_rounded,
-                    maxLines: 6,
-                  ),
-                  _field(
-                    controller: _tagController,
-                    label: 'Tag affiché, ex. CAN, CULTURE, BUSINESS',
-                    icon: Icons.sell_rounded,
-                  ),
-                  const SizedBox(height: 8),
-                  _sectionLabel('Médias'),
-                  _field(
-                    controller: _imageController,
-                    label: 'URL image principale',
-                    icon: Icons.image_rounded,
-                    keyboardType: TextInputType.url,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  if (imageUrl.startsWith('http')) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: CachedNetworkImage(
-                        imageUrl: imageUrl,
-                        height: 170,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        placeholder: (_, __) => Container(
-                          height: 170,
-                          color: _kBg,
-                          alignment: Alignment.center,
-                          child: const CircularProgressIndicator(),
-                        ),
-                        errorWidget: (_, __, ___) => Container(
-                          height: 110,
-                          color: _kBg,
-                          alignment: Alignment.center,
-                          child: const Text(
-                            'Image impossible à charger.',
-                            style: TextStyle(color: _kMuted),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  _field(
-                    controller: _thumbnailController,
-                    label: 'URL miniature, optionnel',
-                    icon: Icons.photo_size_select_small_rounded,
-                    keyboardType: TextInputType.url,
-                  ),
-                  _field(
-                    controller: _videoController,
-                    label: 'URL vidéo, optionnel',
-                    icon: Icons.play_circle_rounded,
-                    keyboardType: TextInputType.url,
-                  ),
-                  _field(
-                    controller: _photosController,
-                    label: 'Autres photos, URL séparées par virgule',
-                    icon: Icons.photo_library_rounded,
-                    keyboardType: TextInputType.url,
-                    maxLines: 3,
-                  ),
-                  if (metaFields.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    _sectionLabel(
-                      'Informations : ${kindDefFor(_kind).label}',
-                    ),
-                    for (final field in metaFields)
-                      _field(
-                        controller: _metaControllers[field.key]!,
-                        label: field.label,
-                        icon: field.icon,
-                        keyboardType: field.keyboardType,
-                        maxLines: field.maxLines,
-                      ),
-                  ],
-                  const SizedBox(height: 8),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: _kBg,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: _kBorder),
-                    ),
-                    child: SwitchListTile(
-                      value: _isPublished,
-                      onChanged: (value) {
-                        setState(() => _isPublished = value);
-                      },
-                      activeColor: _kNavy2,
-                      title: const Text(
-                        'Publier immédiatement',
-                        style: TextStyle(
-                          color: _kNavy,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'Désactivez pour enregistrer en brouillon.',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _saving ? null : _save,
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.publish_rounded),
-                      label: Text(
-                        _saving
-                            ? 'Publication en cours...'
-                            : _kind == 'profile'
-                                ? 'Enregistrer le profil du pays'
-                                : 'Publier dans Africa',
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _kNavy,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 16,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Pour un profil de pays, l’enregistrement met à jour '
-                    'le profil existant au lieu de créer un doublon.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: _kMuted, fontSize: 11.5),
-                  ),
-                  const SizedBox(height: 4),
-                  Container(
-                    height: 3,
-                    width: 54,
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: 120,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _kGold,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
+                  const Icon(Icons.admin_panel_settings_rounded, color: Af.red, size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Espace admin — Africa Découverte',
+                        style: ThixPolicy.titleStyle.copyWith(fontWeight: FontWeight.w900)),
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _kind,
+                isExpanded: true,
+                decoration: _dec('Type de contenu'),
+                items: [
+                  for (final k in kKindSpecs)
+                    DropdownMenuItem<String>(value: k.key, child: Text('${k.emoji}  ${k.label}')),
+                ],
+                onChanged: (v) => setState(() => _kind = v ?? _kind),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String?>(
+                value: _country,
+                isExpanded: true,
+                decoration: _dec(spec.countryScoped ? 'Pays (obligatoire)' : 'Destination'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('🌍  Toute l’Afrique')),
+                  for (final c in kCountries)
+                    DropdownMenuItem<String?>(value: c.code, child: Text('${c.flag}  ${c.name}')),
+                ],
+                onChanged: (v) => setState(() => _country = v),
+              ),
+              if (_isDrcManaged) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Af.gold.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Pour la RD Congo, ce contenu se gère dans l’espace admin RDC existant.',
+                          style: ThixPolicy.captionStyle.copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 8),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          final router = GoRouter.of(context);
+                          final route = _kind == 'authority'
+                              ? '/mon-pays/admin/authorities'
+                              : _kind == 'news'
+                                  ? '/mon-pays/admin/articles'
+                                  : '/mon-pays/admin/provinces';
+                          Navigator.pop(context);
+                          router.push(route);
+                        },
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: const Text('Ouvrir l’espace admin RDC'),
+                        style: ElevatedButton.styleFrom(backgroundColor: Af.navy, foregroundColor: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(controller: _title, decoration: _dec(spec.titleLabel)),
+              const SizedBox(height: 10),
+              TextField(controller: _subtitle, decoration: _dec(spec.subLabel)),
+              if (spec.showTag) ...[
+                const SizedBox(height: 10),
+                TextField(controller: _tag, decoration: _dec('Étiquette (ex : SPORT, CULTURE, NATURE)')),
+              ],
+              if (_kind == 'wonder' || _kind == 'people' || _kind == 'video' || _kind == 'event') ...[
+                const SizedBox(height: 10),
+                TextField(controller: _location, decoration: _dec('Lieu / source (optionnel)')),
+              ],
+              if (_kind == 'profile') ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: _primary, decoration: _dec('Couleur #RRGGBB'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: _accent, decoration: _dec('Accent #RRGGBB'))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: _population, decoration: _dec('Population (ex : ≈ 26,5 M) — optionnel')),
+                const SizedBox(height: 10),
+                TextField(controller: _languages, decoration: _dec('Langues (ex : Français, Haoussa) — optionnel')),
+                const SizedBox(height: 6),
+                Text('Vide = valeurs par défaut. L’image ajoutée devient l’emblème du pays.',
+                    style: ThixPolicy.microStyle),
+              ],
+              if (spec.showBody) ...[
+                const SizedBox(height: 10),
+                TextField(controller: _body, minLines: 3, maxLines: 6, decoration: _dec(spec.bodyLabel)),
+              ],
+              if (spec.showContact) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _phone,
+                        keyboardType: TextInputType.phone,
+                        decoration: _dec('Téléphone (optionnel)'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: _link, decoration: _dec('Lien source officielle'))),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(
+                controller: _order,
+                keyboardType: TextInputType.number,
+                decoration: _dec("Ordre d'affichage (0 = en premier)"),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                _kind == 'profile' ? 'Emblème / armoiries' : 'Photos (plusieurs possibles)',
+                style: ThixPolicy.labelStyle.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _saving ? null : _pickImages,
+                icon: const Icon(Icons.photo_library_rounded, size: 18),
+                label: Text(_gallery.isEmpty ? 'Ajouter' : 'Ajouter (${_gallery.length})'),
+              ),
+              if (_gallery.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 64,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _gallery.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) => Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.memory(_gallery[i].bytes, width: 72, height: 56, fit: BoxFit.cover),
+                        ),
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          child: GestureDetector(
+                            onTap: () => setState(() => _gallery.removeAt(i)),
+                            child: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                              child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              if (spec.showVideo) ...[
+                const SizedBox(height: 14),
+                Text('Vidéo (fichier ou lien YouTube / MP4)',
+                    style: ThixPolicy.labelStyle.copyWith(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _pickVideo,
+                      icon: const Icon(Icons.video_call_rounded, size: 18),
+                      label: Text(_videoBytes == null ? 'Choisir une vidéo' : 'Vidéo sélectionnée'),
+                    ),
+                    if (_videoBytes != null) ...[
+                      const SizedBox(width: 8),
+                      const Icon(Icons.check_circle_rounded, color: Af.green, size: 18),
+                      IconButton(
+                        onPressed: () => setState(() {
+                          _videoBytes = null;
+                          _videoName = null;
+                        }),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: _videoUrl, decoration: _dec('Ou lien vidéo (YouTube, MP4, WebM…)')),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: ThixPolicy.danger.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+                  ),
+                  child: SelectableText(_error!,
+                      style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.danger)),
+                ),
+              ],
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _save,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Af.navy,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rFull)),
+                  ),
+                  child: _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Publier', style: TextStyle(fontWeight: FontWeight.w900)),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text('Déjà publiés (${existing.length})',
+                  style: ThixPolicy.labelStyle.copyWith(fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              if (existing.isEmpty)
+                Text('Rien de publié pour cette catégorie.', style: ThixPolicy.microStyle)
+              else
+                for (final it in existing)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Text(countryByCode(it.countryCode)?.flag ?? '🌍',
+                        style: const TextStyle(fontSize: 22)),
+                    title: Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(
+                      '${countryByCode(it.countryCode)?.name ?? 'Toute l’Afrique'}'
+                      '${it.hasVideo ? ' • Vidéo' : ''}'
+                      '${it.allPhotos.length > 1 ? ' • ${it.allPhotos.length} photos' : ''}',
+                      style: ThixPolicy.microStyle,
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, color: ThixPolicy.danger, size: 20),
+                      onPressed: () => _delete(it),
+                    ),
+                  ),
+            ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sectionLabel(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Text(
-        text.toUpperCase(),
-        style: const TextStyle(
-          color: _kNavy,
-          fontSize: 11,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.7,
-        ),
-      ),
-    );
-  }
-
-  Widget _field({
-    required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    TextInputType keyboardType = TextInputType.text,
-    int maxLines = 1,
-    String? Function(String?)? validator,
-    ValueChanged<String>? onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextFormField(
-        controller: controller,
-        keyboardType: keyboardType,
-        maxLines: maxLines,
-        validator: validator,
-        onChanged: onChanged,
-        decoration: _decoration(label: label, icon: icon),
-      ),
-    );
-  }
-
-  InputDecoration _decoration({
-    required String label,
-    required IconData icon,
-  }) {
-    return InputDecoration(
-      labelText: label,
-      prefixIcon: Icon(icon, color: _kNavy2),
-      alignLabelWithHint: true,
-      filled: true,
-      fillColor: _kBg,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: _kBorder),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: _kBorder),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(
-          color: _kNavy2,
-          width: 1.5,
         ),
       ),
     );
