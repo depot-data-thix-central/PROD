@@ -1,15 +1,11 @@
 // lib/presentation/mon_pays/mon_pays_page.dart
 //
-// AFRICA DÉCOUVERTE — Portail panafricain (v2, refonte 100 %)
-// • Accueil Afrique : hero animé, stats animées, bandeau défilant,
-//   « Ce qui marque le temps », figures emblématiques, explorer par pays
-// • Sélecteur de pays (54) : un pays choisi => vue dédiée (comme Mon Pays)
-// • RD Congo : conserve les sections historiques (autorités, actualités,
-//   provinces, citoyens, figures historiques)
-// • Admin : bouton détecté par le rôle (admin / super_admin) pour charger
-//   bannières, figures et temps forts (table Supabase `africa_content`)
-//
-// ⚠️ La classe MonPaysPage est conservée => routeur inchangé.
+// AFRICA DÉCOUVERTE — Portail panafricain (v3, 100 % dynamique / Admin only)
+// • Aucun contenu mockup : tout est publié depuis l'Espace Admin (Supabase)
+// • Support Photos multiples, Vidéos (fichier ou YouTube), Textes enrichis
+// • Sections : Bannières, Temps forts, Vidéos, Merveilles, Cultures, Langues,
+//   Peuples, Figures emblématiques + sections historiques RDC conservées.
+// • RLS / Admin strict : seuls admin / super_admin peuvent publier.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -25,6 +21,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:video_player/video_player.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
@@ -44,10 +42,7 @@ import 'models/hero_banner.dart';
 // ============================================================================
 // CONFIG
 // ============================================================================
-/// Bucket logique utilisé pour l'envoi des images admin (StorageService / R2).
-/// Si l'envoi échoue, remplace par 'post_images'.
 const String _kUploadBucket = 'banners';
-
 const String _kDrcCode = 'CD';
 
 // ============================================================================
@@ -60,20 +55,23 @@ class _Af {
   static const Color night = Color(0xFF0A1A12);
   static const Color terracotta = Color(0xFFC2410C);
   static const Color gold = ThixPolicy.gold;
+  static const Color obsidian = Color(0xFF07120C);
+  static const Color sand = Color(0xFFF7F3E8);
 
   static const List<List<Color>> palettes = [
-    [Color(0xFF0B7A43), Color(0xFF0A1A12)],
+    [Color(0xFF0B7A43), Color(0xFF071A10)],
     [Color(0xFFC2410C), Color(0xFF2A0F06)],
     [Color(0xFFB8860B), Color(0xFF1F1606)],
     [Color(0xFF1E3A8A), Color(0xFF0A1226)],
+    [Color(0xFF7C2D12), Color(0xFF1C0A05)],
   ];
 }
 
 class _Compact {
   _Compact._();
-  static const double heroHeight = 210;
+  static const double heroHeight = 220;
   static const double cardPad = 16;
-  static const double sectionGap = 20;
+  static const double sectionGap = 22;
   static const double innerGap = 12;
   static const double newsHeight = 165;
   static const double newsCardWidth = 150;
@@ -175,17 +173,21 @@ _Country? _countryByCode(String? code) {
 }
 
 // ============================================================================
-// DONNÉES : CONTENU (admin via Supabase + contenu intégré)
+// DONNÉES : CONTENU DYNAMIQUE (Supabase uniquement)
 // ============================================================================
 class AfricaItem {
   final String id;
-  final String kind; // hero | figure | moment
+  final String kind; // hero | moment | video | wonder | culture | language | people | figure
   final String? countryCode;
   final String title;
   final String? subtitle;
   final String? tag;
   final String? body;
   final String? imageUrl;
+  final String? videoUrl;
+  final String mediaType; // image | video | gallery | mixed
+  final List<String> mediaUrls;
+  final Map<String, dynamic> metadata;
   final bool builtIn;
 
   const AfricaItem({
@@ -197,6 +199,10 @@ class AfricaItem {
     this.tag,
     this.body,
     this.imageUrl,
+    this.videoUrl,
+    this.mediaType = 'image',
+    this.mediaUrls = const [],
+    this.metadata = const {},
     this.builtIn = false,
   });
 
@@ -206,6 +212,23 @@ class AfricaItem {
       return (t == null || t.isEmpty) ? null : t;
     }
 
+    List<String> parseList(dynamic v) {
+      if (v == null) return const [];
+      if (v is List) {
+        return v.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+      }
+      return const [];
+    }
+
+    Map<String, dynamic> parseMap(dynamic v) {
+      if (v is Map) return Map<String, dynamic>.from(v);
+      return const {};
+    }
+
+    final img = s(m['image_url']);
+    final vid = s(m['video_url']);
+    final urls = parseList(m['media_urls']);
+
     return AfricaItem(
       id: m['id']?.toString() ?? '',
       kind: m['kind']?.toString() ?? 'moment',
@@ -214,186 +237,46 @@ class AfricaItem {
       subtitle: s(m['subtitle']),
       tag: s(m['tag']),
       body: s(m['body']),
-      imageUrl: s(m['image_url']),
+      imageUrl: img,
+      videoUrl: vid,
+      mediaType: s(m['media_type']) ?? (vid != null ? 'video' : 'image'),
+      mediaUrls: urls,
+      metadata: parseMap(m['metadata']),
     );
+  }
+
+  bool get hasVideo => (videoUrl ?? '').trim().isNotEmpty;
+  bool get hasImage => (imageUrl ?? '').trim().isNotEmpty;
+
+  List<String> get allPhotos {
+    final set = <String>{};
+    if (hasImage) set.add(imageUrl!);
+    for (final u in mediaUrls) {
+      if (!u.contains('youtube.com') && !u.contains('youtu.be')) {
+        set.add(u);
+      }
+    }
+    return set.toList();
+  }
+
+  String? get thumbnailUrl {
+    if (hasImage) return imageUrl;
+    final photos = allPhotos;
+    if (photos.isNotEmpty) return photos.first;
+    final yt = _youtubeId(videoUrl);
+    if (yt != null) return 'https://img.youtube.com/vi/$yt/hqdefault.jpg';
+    return null;
   }
 }
 
-const List<AfricaItem> _kBuiltInMoments = [
-  AfricaItem(
-    id: 'b_can2027',
-    kind: 'moment',
-    builtIn: true,
-    tag: 'SPORT',
-    title: 'CAN 2027',
-    subtitle: "Kenya, Ouganda et Tanzanie co-organisent la Coupe d'Afrique des Nations.",
-    body:
-        "La Coupe d'Afrique des Nations 2027 sera co-organisée par le Kenya, l'Ouganda et la Tanzanie, une première pour l'Afrique de l'Est. Retrouve toute l'actualité du tournoi dans le hub CAN.",
-  ),
-  AfricaItem(
-    id: 'b_zlecaf',
-    kind: 'moment',
-    builtIn: true,
-    tag: 'ÉCONOMIE',
-    title: 'ZLECAf',
-    subtitle: 'Un marché continental unique pour les échanges africains.',
-    body:
-        "La Zone de libre-échange continentale africaine (ZLECAf) vise à réunir les pays africains dans un vaste marché commun, pour faciliter le commerce entre eux et soutenir l'industrialisation.",
-  ),
-  AfricaItem(
-    id: 'b_agenda2063',
-    kind: 'moment',
-    builtIn: true,
-    tag: 'POLITIQUE',
-    title: 'Agenda 2063',
-    subtitle: "Le cadre stratégique de l'Union africaine pour transformer le continent.",
-    body:
-        "L'Agenda 2063 est le plan de développement de l'Union africaine : intégration, prospérité, paix, culture et gouvernance, avec une vision sur un demi-siècle.",
-  ),
-  AfricaItem(
-    id: 'b_africaday',
-    kind: 'moment',
-    builtIn: true,
-    tag: 'CULTURE',
-    title: "Journée de l'Afrique",
-    subtitle: "Chaque 25 mai, le continent célèbre son unité.",
-    body:
-        "Le 25 mai commémore la création de l'Organisation de l'unité africaine en 1963. C'est un moment de fête, de mémoire et de solidarité entre les peuples africains.",
-  ),
-  AfricaItem(
-    id: 'b_jeunesse',
-    kind: 'moment',
-    builtIn: true,
-    tag: 'JEUNESSE',
-    title: 'Génération connectée',
-    subtitle: 'Startups, créateurs, artistes : la jeunesse change les codes.',
-    body:
-        "Le continent africain a l'une des populations les plus jeunes du monde. Entrepreneurs, développeurs, musiciens et sportifs portent une nouvelle image de l'Afrique.",
-  ),
-];
-
-const List<AfricaItem> _kBuiltInFigures = [
-  AfricaItem(
-    id: 'f_mandela',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'ZA',
-    title: 'Nelson Mandela',
-    subtitle: 'Président & icône de la paix',
-    body:
-        "Militant anti-apartheid emprisonné pendant 27 ans, il devient en 1994 le premier président noir d'Afrique du Sud et reçoit le prix Nobel de la paix en 1993.",
-  ),
-  AfricaItem(
-    id: 'f_lumumba',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'CD',
-    title: 'Patrice Lumumba',
-    subtitle: 'Premier Premier ministre du Congo',
-    body:
-        "Figure de l'indépendance congolaise en 1960 et symbole du panafricanisme et de la dignité des peuples africains.",
-  ),
-  AfricaItem(
-    id: 'f_nkrumah',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'GH',
-    title: 'Kwame Nkrumah',
-    subtitle: "Père de l'indépendance du Ghana",
-    body:
-        "Premier dirigeant du Ghana indépendant (1957), il est l'un des grands artisans du panafricanisme.",
-  ),
-  AfricaItem(
-    id: 'f_sankara',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'BF',
-    title: 'Thomas Sankara',
-    subtitle: 'Capitaine & président',
-    body:
-        "Président du Burkina Faso de 1983 à 1987, il reste un symbole d'intégrité, d'autosuffisance et de fierté africaine pour toute une génération.",
-  ),
-  AfricaItem(
-    id: 'f_maathai',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'KE',
-    title: 'Wangari Maathai',
-    subtitle: 'Prix Nobel de la paix 2004',
-    body:
-        "Fondatrice du Green Belt Movement, elle a mobilisé des communautés entières pour planter des arbres et défendre l'environnement et les droits des femmes.",
-  ),
-  AfricaItem(
-    id: 'f_makeba',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'ZA',
-    title: 'Miriam Makeba',
-    subtitle: 'Mama Africa',
-    body:
-        "Chanteuse et militante, sa voix a porté la musique africaine et le combat contre l'apartheid sur les scènes du monde entier.",
-  ),
-  AfricaItem(
-    id: 'f_diop',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'SN',
-    title: 'Cheikh Anta Diop',
-    subtitle: 'Historien & scientifique',
-    body:
-        "Il a profondément marqué l'étude des civilisations africaines et de l'Égypte ancienne, et inspiré des générations de chercheurs.",
-  ),
-  AfricaItem(
-    id: 'f_senghor',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'SN',
-    title: 'Léopold Sédar Senghor',
-    subtitle: 'Poète & premier président',
-    body:
-        "Cofondateur du mouvement de la Négritude et premier président du Sénégal indépendant, il a lié poésie, culture et politique.",
-  ),
-  AfricaItem(
-    id: 'f_achebe',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'NG',
-    title: 'Chinua Achebe',
-    subtitle: 'Romancier',
-    body:
-        "Auteur de « Things Fall Apart » (1958), roman majeur de la littérature africaine lu dans le monde entier.",
-  ),
-  AfricaItem(
-    id: 'f_mansamoussa',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'ML',
-    title: 'Mansa Moussa',
-    subtitle: 'Empereur du Mali',
-    body:
-        "Au XIVe siècle, son pèlerinage à La Mecque (1324) a rendu l'empire du Mali célèbre dans le monde entier pour sa richesse.",
-  ),
-  AfricaItem(
-    id: 'f_okonjo',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'NG',
-    title: 'Ngozi Okonjo-Iweala',
-    subtitle: 'Économiste',
-    body:
-        "Première femme et première Africaine à la tête de l'Organisation mondiale du commerce (depuis 2021).",
-  ),
-  AfricaItem(
-    id: 'f_nyerere',
-    kind: 'figure',
-    builtIn: true,
-    countryCode: 'TZ',
-    title: 'Julius Nyerere',
-    subtitle: 'Père de la nation tanzanienne',
-    body:
-        "Premier président de la Tanzanie, surnommé Mwalimu (« l'enseignant »), grande figure de l'unité africaine.",
-  ),
-];
+String? _youtubeId(String? url) {
+  if (url == null || url.isEmpty) return null;
+  final regExp = RegExp(
+    r'(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})',
+    caseSensitive: false,
+  );
+  return regExp.firstMatch(url)?.group(1);
+}
 
 // ============================================================================
 // PROVIDERS
@@ -406,7 +289,7 @@ final africaContentProvider = FutureProvider<List<AfricaItem>>((ref) async {
         .eq('is_active', true)
         .order('sort_order')
         .order('created_at', ascending: false)
-        .limit(300);
+        .limit(400);
     return (res as List)
         .map((e) => AfricaItem.fromMap(Map<String, dynamic>.from(e as Map)))
         .toList();
@@ -419,6 +302,16 @@ final africaContentProvider = FutureProvider<List<AfricaItem>>((ref) async {
 final isAdminProvider = FutureProvider<bool>((ref) async {
   final user = Supabase.instance.client.auth.currentUser;
   if (user == null) return false;
+
+  // 1. Vérification via app_metadata / user_metadata si présent
+  final metaRole = (user.appMetadata['role'] ??
+          user.userMetadata?['role'] ??
+          '')
+      .toString()
+      .toLowerCase();
+  if (metaRole == 'admin' || metaRole == 'super_admin') return true;
+
+  // 2. Vérification via table profiles
   try {
     final res = await Supabase.instance.client
         .from('profiles')
@@ -434,10 +327,8 @@ final isAdminProvider = FutureProvider<bool>((ref) async {
 });
 
 // ============================================================================
-// WIDGETS D'ANIMATION
+// WIDGETS D'ANIMATION & DESIGN
 // ============================================================================
-
-/// Motif africain (losanges) animé.
 class _PatternPainter extends CustomPainter {
   final Animation<double> anim;
   final Color color;
@@ -474,7 +365,6 @@ class _PatternPainter extends CustomPainter {
   bool shouldRepaint(covariant _PatternPainter old) => old.color != color;
 }
 
-/// Zoom lent (Ken Burns) en boucle.
 class _KenBurns extends StatefulWidget {
   final Widget child;
   const _KenBurns({required this.child});
@@ -507,7 +397,6 @@ class _KenBurnsState extends State<_KenBurns> with SingleTickerProviderStateMixi
   }
 }
 
-/// Apparition en cascade (fade + glissement).
 class _Reveal extends StatefulWidget {
   final int index;
   final Widget child;
@@ -550,7 +439,6 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Bandeau défilant infini.
 class _Ticker extends StatefulWidget {
   final List<String> texts;
   const _Ticker({required this.texts});
@@ -611,7 +499,6 @@ class _TickerState extends State<_Ticker> {
   }
 }
 
-/// Compteur animé.
 class _AnimatedStat extends StatelessWidget {
   final double value;
   final int decimals;
@@ -662,20 +549,25 @@ class _AnimatedStat extends StatelessWidget {
 }
 
 // ============================================================================
-// SLIDE HERO
+// SLIDE HERO & HELPERS
 // ============================================================================
 class _Slide {
   final String tag;
   final String title;
   final String subtitle;
   final String? imageUrl;
+  final String? videoUrl;
   final String? flag;
+  final AfricaItem? item;
+
   const _Slide({
     required this.tag,
     required this.title,
     required this.subtitle,
     this.imageUrl,
+    this.videoUrl,
     this.flag,
+    this.item,
   });
 }
 
@@ -683,10 +575,13 @@ IconData _iconForTag(String? tag) {
   final t = (tag ?? '').toUpperCase();
   if (t.contains('SPORT') || t.contains('CAN')) return Icons.sports_soccer_rounded;
   if (t.contains('ÉCON') || t.contains('ECON')) return Icons.trending_up_rounded;
-  if (t.contains('CULT') || t.contains('MUSIQ')) return Icons.palette_rounded;
+  if (t.contains('CULT') || t.contains('MUSIQ') || t.contains('ART')) return Icons.palette_rounded;
   if (t.contains('HIST')) return Icons.history_edu_rounded;
   if (t.contains('JEUN') || t.contains('INNOV')) return Icons.rocket_launch_rounded;
   if (t.contains('POLIT')) return Icons.account_balance_rounded;
+  if (t.contains('VIDÉO') || t.contains('VIDEO') || t.contains('DOC')) return Icons.movie_rounded;
+  if (t.contains('NATURE') || t.contains('VOYAGE') || t.contains('MERVEILLE')) return Icons.landscape_rounded;
+  if (t.contains('LANGUE')) return Icons.translate_rounded;
   return Icons.bolt_rounded;
 }
 
@@ -697,8 +592,26 @@ String _initialsOf(String name) {
   return (parts.first.substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
 }
 
+class _AdminKind {
+  final String key;
+  final String label;
+  final IconData icon;
+  const _AdminKind(this.key, this.label, this.icon);
+}
+
+const List<_AdminKind> _kAdminKinds = [
+  _AdminKind('hero', 'Bannière', Icons.view_carousel_rounded),
+  _AdminKind('moment', 'Temps fort', Icons.bolt_rounded),
+  _AdminKind('video', 'Vidéo', Icons.play_circle_fill_rounded),
+  _AdminKind('wonder', 'Merveille', Icons.landscape_rounded),
+  _AdminKind('culture', 'Culture', Icons.palette_rounded),
+  _AdminKind('language', 'Langue', Icons.translate_rounded),
+  _AdminKind('people', 'Peuple', Icons.diversity_3_rounded),
+  _AdminKind('figure', 'Figure', Icons.person_rounded),
+];
+
 // ============================================================================
-// PAGE (wrapper conservé pour le routeur)
+// PAGE PRINCIPALE
 // ============================================================================
 class MonPaysPage extends StatelessWidget {
   const MonPaysPage({super.key});
@@ -860,20 +773,24 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
     return c.length >= 2 ? c.substring(0, 2) : c;
   }
 
-  // ─── Sélection de contenu ───────────────────────────────────────────────
+  // ─── Sélection de contenu (100 % DB) ────────────────────────────────────
   List<_Slide> _heroSlides(List<AfricaItem> all) {
     final slides = <_Slide>[];
     final country = _countryByCode(_country);
 
     final admin = all.where((i) =>
-        i.kind == 'hero' && (_country == null ? i.countryCode == null : i.countryCode == _country));
+        i.kind == 'hero' &&
+        (_country == null ? (i.countryCode == null || i.countryCode!.isEmpty) : i.countryCode == _country));
+
     for (final i in admin) {
       slides.add(_Slide(
         tag: i.tag ?? (country?.region ?? 'AFRIQUE'),
         title: i.title,
         subtitle: i.subtitle ?? '',
-        imageUrl: i.imageUrl,
+        imageUrl: i.thumbnailUrl,
+        videoUrl: i.videoUrl,
         flag: country?.flag,
+        item: i,
       ));
     }
 
@@ -890,58 +807,16 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
       }
     }
 
-    if (slides.isEmpty) {
-      if (country != null) {
-        slides.add(_Slide(
-          tag: country.region.toUpperCase(),
-          title: country.name,
-          subtitle: 'Capitale : ${country.capital}',
-          flag: country.flag,
-        ));
-      } else {
-        slides.addAll(const [
-          _Slide(
-            tag: 'UNITÉ',
-            title: 'Afrique Découverte',
-            subtitle: 'Un continent, 54 nations, une seule énergie',
-            flag: '🌍',
-          ),
-          _Slide(
-            tag: 'JEUNESSE',
-            title: 'La jeunesse qui bâtit demain',
-            subtitle: "Un continent jeune, créatif et connecté",
-          ),
-          _Slide(
-            tag: 'PATRIMOINE',
-            title: 'Mémoire & Héritage',
-            subtitle: "Des royaumes anciens aux icônes d'aujourd'hui",
-          ),
-          _Slide(
-            tag: 'INNOVATION',
-            title: 'Créer en Afrique',
-            subtitle: 'Tech, culture, sport : le continent s’exprime',
-          ),
-        ]);
-      }
-    }
     return slides;
   }
 
-  List<AfricaItem> _momentsFor(List<AfricaItem> all) {
-    final admin = all
-        .where((i) => i.kind == 'moment' && (_country == null ? true : i.countryCode == _country))
-        .toList();
-    return _country == null ? [...admin, ..._kBuiltInMoments] : admin;
-  }
-
-  List<AfricaItem> _figuresFor(List<AfricaItem> all) {
-    final admin = all
-        .where((i) => i.kind == 'figure' && (_country == null ? true : i.countryCode == _country))
-        .toList();
-    final builtIn = _kBuiltInFigures
-        .where((i) => _country == null ? true : i.countryCode == _country)
-        .toList();
-    return [...admin, ...builtIn];
+  List<AfricaItem> _itemsByKind(List<AfricaItem> all, String kind) {
+    final admin = all.where((i) {
+      if (i.kind != kind) return false;
+      if (_country == null) return true;
+      return i.countryCode == _country;
+    }).toList();
+    return admin;
   }
 
   // ─── BUILD ──────────────────────────────────────────────────────────────
@@ -957,16 +832,41 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
       if (_currentHero >= _slideCount) _currentHero = 0;
     }
 
-    final moments = _momentsFor(all);
-    final figures = _figuresFor(all);
+    final moments = _itemsByKind(all, 'moment');
+    final videos = _itemsByKind(all, 'video');
+    final wonders = _itemsByKind(all, 'wonder');
+    final cultures = _itemsByKind(all, 'culture');
+    final languages = _itemsByKind(all, 'language');
+    final peoples = _itemsByKind(all, 'people');
+    final figures = _itemsByKind(all, 'figure');
 
     final sections = <Widget>[
-      _buildHero(slides),
+      _buildHero(slides, isAdmin),
       if (country == null) ...[
         _buildExploreCard(),
         _buildStatsStrip(),
-        _buildMomentsSection(moments, isAdmin),
-        _buildFiguresSection(figures, isAdmin),
+        if (moments.isNotEmpty || isAdmin)
+          _buildMediaSection(
+            title: 'Ce qui marque le temps',
+            subtitle: "Les grands rendez-vous et mouvements qui font l'Afrique d'aujourd'hui.",
+            kind: 'moment',
+            items: moments,
+            isAdmin: isAdmin,
+            cardHeight: 160,
+            cardWidth: 225,
+          ),
+        if (videos.isNotEmpty || isAdmin)
+          _buildVideoSection(videos, isAdmin),
+        if (wonders.isNotEmpty || isAdmin)
+          _buildWonderSection(wonders, isAdmin),
+        if (cultures.isNotEmpty || isAdmin)
+          _buildCultureSection(cultures, isAdmin),
+        if (languages.isNotEmpty || isAdmin)
+          _buildLanguageSection(languages, isAdmin),
+        if (peoples.isNotEmpty || isAdmin)
+          _buildPeopleSection(peoples, isAdmin),
+        if (figures.isNotEmpty || isAdmin)
+          _buildFiguresSection(figures, isAdmin),
       ] else ...[
         _buildCountryProfile(country, isAdmin),
         if (country.code == _kDrcCode) ...[
@@ -975,8 +875,28 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
           _buildProvincesCarousel(isAdmin),
           _buildPrideSection(),
         ],
-        _buildMomentsSection(moments, isAdmin),
-        _buildFiguresSection(figures, isAdmin),
+        if (moments.isNotEmpty || isAdmin)
+          _buildMediaSection(
+            title: 'Temps forts',
+            subtitle: 'Les moments forts de ${country.name}.',
+            kind: 'moment',
+            items: moments,
+            isAdmin: isAdmin,
+            cardHeight: 160,
+            cardWidth: 225,
+          ),
+        if (videos.isNotEmpty || isAdmin)
+          _buildVideoSection(videos, isAdmin),
+        if (wonders.isNotEmpty || isAdmin)
+          _buildWonderSection(wonders, isAdmin),
+        if (cultures.isNotEmpty || isAdmin)
+          _buildCultureSection(cultures, isAdmin),
+        if (languages.isNotEmpty || isAdmin)
+          _buildLanguageSection(languages, isAdmin),
+        if (peoples.isNotEmpty || isAdmin)
+          _buildPeopleSection(peoples, isAdmin),
+        if (figures.isNotEmpty || isAdmin)
+          _buildFiguresSection(figures, isAdmin),
         if (country.code == _kDrcCode) ...[
           _buildAlertsRow(),
           _buildHistoricalFigures(),
@@ -988,6 +908,15 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
     return Scaffold(
       backgroundColor: ThixPolicy.surfaceSoft,
       extendBodyBehindAppBar: true,
+      floatingActionButton: isAdmin
+          ? FloatingActionButton.extended(
+              onPressed: () => _openAdmin(kind: 'hero'),
+              backgroundColor: _Af.green,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Publier', style: TextStyle(fontWeight: FontWeight.w900)),
+            )
+          : null,
       body: Stack(
         children: [
           Positioned(
@@ -1012,7 +941,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
                 child: KeyedSubtree(
                   key: ValueKey(_country ?? 'africa'),
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: 48),
+                    padding: const EdgeInsets.only(bottom: 96),
                     child: Column(
                       children: [
                         const SizedBox(height: ThixPolicy.s10),
@@ -1045,7 +974,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
             decoration: BoxDecoration(
-              color: ThixPolicy.card.withOpacity(0.85),
+              color: ThixPolicy.card.withOpacity(0.88),
               border: Border(
                 bottom: BorderSide(color: ThixPolicy.border.withOpacity(0.6), width: 1),
               ),
@@ -1172,7 +1101,65 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
   }
 
   // ─── HERO ──────────────────────────────────────────────────────────────
-  Widget _buildHero(List<_Slide> slides) {
+  Widget _buildHero(List<_Slide> slides, bool isAdmin) {
+    if (slides.isEmpty) {
+      return _padded(
+        ClipRRect(
+          borderRadius: BorderRadius.circular(ThixPolicy.rLg),
+          child: Container(
+            height: 160,
+            padding: const EdgeInsets.all(20),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [_Af.green, _Af.night],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  right: -10,
+                  bottom: -20,
+                  child: Icon(Icons.public_rounded, size: 130, color: _Af.gold.withOpacity(0.12)),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'AFRICA DÉCOUVERTE',
+                      style: ThixPolicy.captionStyle.copyWith(
+                        color: _Af.gold,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _countryByCode(_country)?.name ?? 'Un continent, 54 nations',
+                      style: ThixPolicy.h2Style.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 22,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      isAdmin
+                          ? 'Aucune bannière publiée. Utilisez le bouton Admin pour ajouter une bannière photo ou vidéo.'
+                          : 'Les bannières et vidéos publiées apparaîtront ici.',
+                      style: ThixPolicy.microStyle.copyWith(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return SizedBox(
       height: _Compact.heroHeight,
       child: PageView.builder(
@@ -1187,6 +1174,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
   Widget _heroCard(_Slide s, int index, int total) {
     final img = (s.imageUrl ?? '').trim();
     final hasImg = img.startsWith('http://') || img.startsWith('https://');
+    final hasVideo = (s.videoUrl ?? '').trim().isNotEmpty;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 6),
@@ -1211,16 +1199,28 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, _Af.night.withOpacity(0.92)],
-                  stops: const [0.3, 1.0],
+                  colors: [Colors.transparent, _Af.night.withOpacity(0.94)],
+                  stops: const [0.28, 1.0],
                 ),
               ),
             ),
+            if (hasVideo)
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withOpacity(0.55),
+                    border: Border.all(color: _Af.gold, width: 1.5),
+                  ),
+                  child: const Icon(Icons.play_arrow_rounded, color: _Af.gold, size: 32),
+                ),
+              ),
             if (s.flag != null)
               Positioned(
                 right: 18,
                 top: 14,
-                child: Text(s.flag!, style: const TextStyle(fontSize: 46)),
+                child: Text(s.flag!, style: const TextStyle(fontSize: 44)),
               ),
             Positioned(
               bottom: ThixPolicy.s16,
@@ -1230,21 +1230,43 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: _Af.gold,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      s.tag.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 8,
-                        fontWeight: FontWeight.w900,
-                        color: ThixPolicy.inkDeep,
-                        letterSpacing: 0.7,
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: _Af.gold,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          s.tag.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.w900,
+                            color: ThixPolicy.inkDeep,
+                            letterSpacing: 0.7,
+                          ),
+                        ),
                       ),
-                    ),
+                      if (hasVideo) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _Af.red,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.videocam_rounded, size: 10, color: Colors.white),
+                              SizedBox(width: 3),
+                              Text('VIDÉO', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: Colors.white)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: ThixPolicy.s8),
                   Text(
@@ -1287,6 +1309,15 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),
+                  ),
+                ),
+              ),
+            if (s.item != null)
+              Positioned.fill(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => _showItemDetail(s.item!),
                   ),
                 ),
               ),
@@ -1456,10 +1487,10 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
                   child: const _Ticker(
                     texts: [
                       "Journée de l'Afrique • 25 mai",
-                      'CAN 2027',
+                      '54 pays • 1 continent',
+                      '5 régions',
                       'ZLECAf',
                       'Agenda 2063',
-                      '54 pays • 1 continent',
                     ],
                   ),
                 ),
@@ -1482,38 +1513,42 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
     );
   }
 
-  // ─── CE QUI MARQUE LE TEMPS ────────────────────────────────────────────
-  Widget _buildMomentsSection(List<AfricaItem> moments, bool isAdmin) {
+  // ─── SECTIONS DYNAMIQUES ───────────────────────────────────────────────
+
+  Widget _buildMediaSection({
+    required String title,
+    required String subtitle,
+    required String kind,
+    required List<AfricaItem> items,
+    required bool isAdmin,
+    double cardHeight = 160,
+    double cardWidth = 225,
+  }) {
     return _padded(
       _card(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _sectionHeader(
-              'Ce qui marque le temps',
-              onAdd: isAdmin ? () => _openAdmin(kind: 'moment') : null,
+              title,
+              onAdd: isAdmin ? () => _openAdmin(kind: kind) : null,
             ),
             const SizedBox(height: 4),
-            Text(
-              _country == null
-                  ? "Les grands rendez-vous et les mouvements qui font l'Afrique d'aujourd'hui."
-                  : "Les moments forts de ce pays.",
-              style: ThixPolicy.microStyle,
-            ),
+            Text(subtitle, style: ThixPolicy.microStyle),
             const SizedBox(height: _Compact.innerGap),
-            if (moments.isEmpty)
+            if (items.isEmpty)
               _buildEmptyState(
-                isAdmin ? 'Aucun temps fort. Utilise + pour en ajouter.' : 'Aucun temps fort pour le moment',
+                isAdmin ? 'Aucun contenu. Utilisez + pour en ajouter.' : 'Aucun contenu pour le moment',
               )
             else
               SizedBox(
-                height: 150,
+                height: cardHeight,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
-                  itemCount: moments.length,
+                  itemCount: items.length,
                   separatorBuilder: (_, __) => const SizedBox(width: ThixPolicy.s10),
-                  itemBuilder: (_, i) => _momentCard(moments[i], i),
+                  itemBuilder: (_, i) => _mediaCard(items[i], i, width: cardWidth, height: cardHeight),
                 ),
               ),
           ],
@@ -1522,9 +1557,11 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
     );
   }
 
-  Widget _momentCard(AfricaItem m, int index) {
+  Widget _mediaCard(AfricaItem m, int index, {double width = 220, double height = 160}) {
     final p = _Af.palettes[index % _Af.palettes.length];
-    final hasImg = (m.imageUrl ?? '').startsWith('http');
+    final img = m.thumbnailUrl;
+    final hasImg = (img ?? '').startsWith('http');
+    final hasVideo = m.hasVideo;
 
     return Semantics(
       button: true,
@@ -1535,7 +1572,8 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
         child: ClipRRect(
           borderRadius: BorderRadius.circular(ThixPolicy.rMd),
           child: Container(
-            width: 220,
+            width: width,
+            height: height,
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [p[0], p[1]],
@@ -1548,7 +1586,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
               children: [
                 if (hasImg)
                   CachedNetworkImage(
-                    imageUrl: m.imageUrl!,
+                    imageUrl: img!,
                     fit: BoxFit.cover,
                     errorWidget: (_, __, ___) => const SizedBox.shrink(),
                   ),
@@ -1557,14 +1595,26 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Colors.black.withOpacity(0.05), Colors.black.withOpacity(0.7)],
+                      colors: [Colors.black.withOpacity(0.05), Colors.black.withOpacity(0.78)],
                     ),
                   ),
                 ),
+                if (hasVideo)
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.black.withOpacity(0.6),
+                        border: Border.all(color: _Af.gold, width: 1.5),
+                      ),
+                      child: const Icon(Icons.play_arrow_rounded, color: _Af.gold, size: 26),
+                    ),
+                  ),
                 Positioned(
                   right: -8,
                   top: -8,
-                  child: Icon(_iconForTag(m.tag), size: 80, color: Colors.white.withOpacity(0.12)),
+                  child: Icon(_iconForTag(m.tag), size: 76, color: Colors.white.withOpacity(0.12)),
                 ),
                 Padding(
                   padding: const EdgeInsets.all(ThixPolicy.s12),
@@ -1572,23 +1622,45 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      if (m.tag != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: _Af.gold,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            m.tag!.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w900,
-                              color: ThixPolicy.inkDeep,
-                              letterSpacing: 0.6,
+                      Row(
+                        children: [
+                          if (m.tag != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _Af.gold,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                m.tag!.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w900,
+                                  color: ThixPolicy.inkDeep,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
+                          if (m.allPhotos.length > 1) ...[
+                            const SizedBox(width: 5),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.photo_library_rounded, size: 10, color: Colors.white),
+                                  const SizedBox(width: 3),
+                                  Text('${m.allPhotos.length}', style: const TextStyle(fontSize: 8, color: Colors.white, fontWeight: FontWeight.w800)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       Text(
                         m.title,
@@ -1596,7 +1668,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
                         overflow: TextOverflow.ellipsis,
                         style: ThixPolicy.titleStyle.copyWith(
                           color: Colors.white,
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -1620,7 +1692,557 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
     );
   }
 
-  // ─── FIGURES EMBLÉMATIQUES ─────────────────────────────────────────────
+  Widget _buildVideoSection(List<AfricaItem> videos, bool isAdmin) {
+    return _padded(
+      _card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionHeader(
+              'Vidéos & Documentaires',
+              onAdd: isAdmin ? () => _openAdmin(kind: 'video') : null,
+            ),
+            const SizedBox(height: 4),
+            Text('Reportages, interviews et documentaires sur le continent.', style: ThixPolicy.microStyle),
+            const SizedBox(height: _Compact.innerGap),
+            if (videos.isEmpty)
+              _buildEmptyState(
+                isAdmin ? 'Aucune vidéo. Utilisez + pour en ajouter.' : 'Aucune vidéo pour le moment',
+              )
+            else
+              SizedBox(
+                height: 175,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: videos.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: ThixPolicy.s12),
+                  itemBuilder: (_, i) => _videoCard(videos[i], i),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _videoCard(AfricaItem v, int index) {
+    final thumb = v.thumbnailUrl;
+    final hasThumb = (thumb ?? '').startsWith('http');
+    final p = _Af.palettes[index % _Af.palettes.length];
+
+    return Semantics(
+      button: true,
+      label: 'Vidéo: ${v.title}',
+      child: InkWell(
+        onTap: () => _showItemDetail(v),
+        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+        child: Container(
+          width: 235,
+          decoration: BoxDecoration(
+            color: ThixPolicy.card,
+            borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+            border: Border.all(color: ThixPolicy.border),
+            boxShadow: ThixPolicy.shadowCard(opacity: 0.06),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
+                child: SizedBox(
+                  height: 110,
+                  width: double.infinity,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      hasThumb
+                          ? CachedNetworkImage(imageUrl: thumb!, fit: BoxFit.cover)
+                          : Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(colors: [p[0], p[1]]),
+                              ),
+                              child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 46),
+                            ),
+                      Container(color: Colors.black26),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _Af.red.withOpacity(0.92),
+                            boxShadow: const [
+                              BoxShadow(color: Colors.black38, blurRadius: 8, offset: Offset(0, 3)),
+                            ],
+                          ),
+                          child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 26),
+                        ),
+                      ),
+                      if (v.tag != null)
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: _Af.gold,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              v.tag!.toUpperCase(),
+                              style: const TextStyle(
+                                fontSize: 8,
+                                fontWeight: FontWeight.w900,
+                                color: _Af.inkDeep,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      v.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: ThixPolicy.captionStyle.copyWith(
+                        color: ThixPolicy.inkDeep,
+                        fontWeight: FontWeight.w900,
+                        height: 1.2,
+                      ),
+                    ),
+                    if (v.subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        v.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ThixPolicy.microStyle,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWonderSection(List<AfricaItem> wonders, bool isAdmin) {
+    return _padded(
+      _card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionHeader(
+              'Merveilles d’Afrique',
+              onAdd: isAdmin ? () => _openAdmin(kind: 'wonder') : null,
+            ),
+            const SizedBox(height: 4),
+            Text('Sites naturels, monuments et paysages légendaires.', style: ThixPolicy.microStyle),
+            const SizedBox(height: _Compact.innerGap),
+            if (wonders.isEmpty)
+              _buildEmptyState(
+                isAdmin ? 'Aucune merveille publiée. Utilisez + pour en ajouter.' : 'Aucune merveille pour le moment',
+              )
+            else
+              SizedBox(
+                height: 180,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: wonders.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: ThixPolicy.s12),
+                  itemBuilder: (_, i) => _wonderCard(wonders[i], i),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _wonderCard(AfricaItem w, int index) {
+    final img = w.thumbnailUrl;
+    final hasImg = (img ?? '').startsWith('http');
+    final c = _countryByCode(w.countryCode);
+    final location = w.metadata['location']?.toString() ?? c?.name;
+
+    return Semantics(
+      button: true,
+      label: w.title,
+      child: InkWell(
+        onTap: () => _showItemDetail(w),
+        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+          child: Container(
+            width: 190,
+            decoration: BoxDecoration(
+              color: _Af.night,
+              border: Border.all(color: _Af.gold.withOpacity(0.35)),
+              borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (hasImg)
+                  CachedNetworkImage(imageUrl: img!, fit: BoxFit.cover)
+                else
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(colors: _Af.palettes[index % _Af.palettes.length]),
+                    ),
+                    child: const Icon(Icons.landscape_rounded, color: Colors.white24, size: 54),
+                  ),
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black.withOpacity(0.85)],
+                      stops: const [0.35, 1.0],
+                    ),
+                  ),
+                ),
+                if (w.tag != null)
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: _Af.green,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        w.tag!.toUpperCase(),
+                        style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 12,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        w.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: ThixPolicy.titleStyle.copyWith(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      if (location != null && location.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            const Icon(Icons.location_on_rounded, size: 12, color: _Af.gold),
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: Text(
+                                location,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: ThixPolicy.microStyle.copyWith(color: _Af.gold),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCultureSection(List<AfricaItem> cultures, bool isAdmin) {
+    return _padded(
+      _card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionHeader(
+              'Cultures & Traditions',
+              onAdd: isAdmin ? () => _openAdmin(kind: 'culture') : null,
+            ),
+            const SizedBox(height: 4),
+            Text('Arts, musique, danse, tissus et patrimoine vivant.', style: ThixPolicy.microStyle),
+            const SizedBox(height: _Compact.innerGap),
+            if (cultures.isEmpty)
+              _buildEmptyState(
+                isAdmin ? 'Aucune culture publiée. Utilisez + pour en ajouter.' : 'Aucune culture pour le moment',
+              )
+            else
+              SizedBox(
+                height: 148,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: cultures.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: ThixPolicy.s10),
+                  itemBuilder: (_, i) => _cultureCard(cultures[i], i),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cultureCard(AfricaItem cItem, int index) {
+    final p = _Af.palettes[index % _Af.palettes.length];
+    final img = cItem.thumbnailUrl;
+    final hasImg = (img ?? '').startsWith('http');
+
+    return InkWell(
+      onTap: () => _showItemDetail(cItem),
+      borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+      child: Container(
+        width: 160,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: ThixPolicy.surfaceSoft,
+          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+          border: Border.all(color: p[0].withOpacity(0.3)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(colors: [p[0], p[1]]),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: hasImg
+                      ? CachedNetworkImage(imageUrl: img!, fit: BoxFit.cover)
+                      : Icon(_iconForTag(cItem.tag), color: _Af.gold, size: 20),
+                ),
+                const Spacer(),
+                if (cItem.tag != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: p[0].withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      cItem.tag!.toUpperCase(),
+                      style: TextStyle(fontSize: 7.5, fontWeight: FontWeight.w900, color: p[0]),
+                    ),
+                  ),
+              ],
+            ),
+            const Spacer(),
+            Text(
+              cItem.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: ThixPolicy.captionStyle.copyWith(
+                color: ThixPolicy.inkDeep,
+                fontWeight: FontWeight.w900,
+                height: 1.2,
+              ),
+            ),
+            if (cItem.subtitle != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                cItem.subtitle!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: ThixPolicy.microStyle,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLanguageSection(List<AfricaItem> languages, bool isAdmin) {
+    return _padded(
+      _card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionHeader(
+              'Langues d’Afrique',
+              onAdd: isAdmin ? () => _openAdmin(kind: 'language') : null,
+            ),
+            const SizedBox(height: 4),
+            Text('Familles linguistiques, langues majeures et expressions.', style: ThixPolicy.microStyle),
+            const SizedBox(height: _Compact.innerGap),
+            if (languages.isEmpty)
+              _buildEmptyState(
+                isAdmin ? 'Aucune langue publiée. Utilisez + pour en ajouter.' : 'Aucune langue pour le moment',
+              )
+            else
+              SizedBox(
+                height: 112,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: languages.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: ThixPolicy.s10),
+                  itemBuilder: (_, i) => _languageCard(languages[i], i),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _languageCard(AfricaItem l, int index) {
+    final p = _Af.palettes[index % _Af.palettes.length];
+    return InkWell(
+      onTap: () => _showItemDetail(l),
+      borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+      child: Container(
+        width: 170,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: ThixPolicy.surfaceSoft,
+          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+          border: Border.all(color: ThixPolicy.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.translate_rounded, color: p[0], size: 20),
+                const SizedBox(width: 6),
+                if (l.tag != null)
+                  Expanded(
+                    child: Text(
+                      l.tag!.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: p[0]),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              l.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ThixPolicy.captionStyle.copyWith(fontWeight: FontWeight.w900, color: ThixPolicy.inkDeep),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              l.subtitle ?? l.body ?? '',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: ThixPolicy.microStyle,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPeopleSection(List<AfricaItem> peoples, bool isAdmin) {
+    return _padded(
+      _card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionHeader(
+              'Peuples & Cultures',
+              onAdd: isAdmin ? () => _openAdmin(kind: 'people') : null,
+            ),
+            const SizedBox(height: 4),
+            Text('La mosaïque humaine du continent.', style: ThixPolicy.microStyle),
+            const SizedBox(height: _Compact.innerGap),
+            if (peoples.isEmpty)
+              _buildEmptyState(
+                isAdmin ? 'Aucun peuple publié. Utilisez + pour en ajouter.' : 'Aucun peuple pour le moment',
+              )
+            else
+              SizedBox(
+                height: 108,
+                child: ListView.separated(
+                  scrollDirection: BoxOrientation.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: peoples.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: ThixPolicy.s10),
+                  itemBuilder: (_, i) {
+                    final p = peoples[i];
+                    return InkWell(
+                      onTap: () => _showItemDetail(p),
+                      borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+                      child: Container(
+                        width: 165,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: ThixPolicy.surfaceSoft,
+                          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+                          border: Border.all(color: ThixPolicy.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ThixPolicy.captionStyle.copyWith(fontWeight: FontWeight.w900),
+                            ),
+                            if (p.subtitle != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                p.subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: ThixPolicy.microStyle.copyWith(color: _Af.green, fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                            const Spacer(),
+                            Text(
+                              p.body ?? '',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: ThixPolicy.microStyle,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildFiguresSection(List<AfricaItem> figures, bool isAdmin) {
     return _padded(
       _card(
@@ -1639,7 +2261,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
             const SizedBox(height: _Compact.innerGap),
             if (figures.isEmpty)
               _buildEmptyState(
-                isAdmin ? 'Aucune figure. Utilise + pour en ajouter.' : 'Aucune figure pour le moment',
+                isAdmin ? 'Aucune figure. Utilisez + pour en ajouter.' : 'Aucune figure pour le moment',
               )
             else
               SizedBox(
@@ -1823,8 +2445,8 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
             Expanded(
               child: Text(
                 isAdmin
-                    ? "Autorités, actualités et découpage de ${c.name} arrivent bientôt. Ajoute dès maintenant bannières, figures et temps forts avec le bouton admin."
-                    : "Autorités, actualités et découpage de ${c.name} arrivent bientôt.",
+                    ? "Ajoutez bannières, vidéos, merveilles, cultures et figures pour ${c.name} via l'Espace Admin."
+                    : "Contenu en cours d'enrichissement pour ${c.name}.",
                 style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textSecondary, height: 1.35),
               ),
             ),
@@ -2720,7 +3342,202 @@ class _FigureAvatar extends StatelessWidget {
 }
 
 // ============================================================================
-// FEUILLE DÉTAIL (figure / temps fort)
+// LECTEUR VIDÉO INTÉGRÉ
+// ============================================================================
+class _InlineVideoPlayer extends StatefulWidget {
+  final String url;
+  final String? posterUrl;
+  const _InlineVideoPlayer({required this.url, this.posterUrl});
+
+  @override
+  State<_InlineVideoPlayer> createState() => _InlineVideoPlayerState();
+}
+
+class _InlineVideoPlayerState extends State<_InlineVideoPlayer> {
+  VideoPlayerController? _ctrl;
+  bool _ready = false;
+  bool _error = false;
+  bool _muted = false;
+
+  bool get _isYouTube => _youtubeId(widget.url) != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isYouTube) {
+      _initVideo();
+    }
+  }
+
+  Future<void> _initVideo() async {
+    try {
+      final ctrl = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+      _ctrl = ctrl;
+      await ctrl.initialize();
+      await ctrl.setLooping(true);
+      if (mounted) {
+        setState(() => _ready = true);
+        ctrl.play();
+      }
+    } catch (e) {
+      debugPrint('[Video] init failed: $e');
+      if (mounted) setState(() => _error = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openExternal() async {
+    final uri = Uri.parse(widget.url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isYouTube) {
+      final thumb = widget.posterUrl ??
+          'https://img.youtube.com/vi/${_youtubeId(widget.url)}/hqdefault.jpg';
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CachedNetworkImage(imageUrl: thumb, fit: BoxFit.cover),
+              Container(color: Colors.black38),
+              Center(
+                child: InkWell(
+                  onTap: _openExternal,
+                  borderRadius: BorderRadius.circular(40),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: _Af.red,
+                      shape: BoxShape.circle,
+                      boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 12)],
+                    ),
+                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 34),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_error) {
+      return Container(
+        height: 180,
+        decoration: BoxDecoration(
+          color: _Af.night,
+          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.videocam_off_rounded, color: _Af.gold, size: 34),
+              const SizedBox(height: 8),
+              const Text('Lecture intégrée indisponible', style: TextStyle(color: Colors.white, fontSize: 12)),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _openExternal,
+                child: const Text('Ouvrir la vidéo', style: TextStyle(color: _Af.gold)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (!_ready || _ctrl == null) {
+      return Container(
+        height: 180,
+        decoration: BoxDecoration(
+          color: Colors.black87,
+          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+        ),
+        child: const Center(child: CircularProgressIndicator(color: _Af.gold)),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+      child: AspectRatio(
+        aspectRatio: _ctrl!.value.aspectRatio == 0 ? 16 / 9 : _ctrl!.value.aspectRatio,
+        child: Stack(
+          alignment: Alignment.bottomCenter,
+          children: [
+            VideoPlayer(_ctrl!),
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _ctrl!.value.isPlaying ? _ctrl!.pause() : _ctrl!.play();
+                  });
+                },
+                child: Container(
+                  color: Colors.transparent,
+                  child: Center(
+                    child: AnimatedOpacity(
+                      opacity: _ctrl!.value.isPlaying ? 0 : 1,
+                      duration: const Duration(milliseconds: 200),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: const BoxDecoration(
+                          color: Colors.black54,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          _ctrl!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 32,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            VideoProgressIndicator(
+              _ctrl!,
+              allowScrubbing: true,
+              colors: const VideoProgressColors(
+                playedColor: _Af.gold,
+                bufferedColor: Colors.white38,
+                backgroundColor: Colors.white12,
+              ),
+            ),
+            Positioned(
+              right: 8,
+              top: 8,
+              child: IconButton(
+                onPressed: () {
+                  setState(() {
+                    _muted = !_muted;
+                    _ctrl!.setVolume(_muted ? 0 : 1);
+                  });
+                },
+                icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// FEUILLE DÉTAIL (figure / temps fort / vidéo / merveille / culture…)
 // ============================================================================
 class _ItemDetailSheet extends StatelessWidget {
   final AfricaItem item;
@@ -2731,10 +3548,10 @@ class _ItemDetailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = _countryByCode(item.countryCode);
     final isFigure = item.kind == 'figure';
-    final hasImg = (item.imageUrl ?? '').startsWith('http');
+    final photos = item.allPhotos;
 
     return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.88),
       decoration: const BoxDecoration(
         color: ThixPolicy.card,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -2742,7 +3559,7 @@ class _ItemDetailSheet extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -2756,17 +3573,27 @@ class _ItemDetailSheet extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              if (isFigure)
+              if (item.hasVideo) ...[
+                _InlineVideoPlayer(
+                  url: item.videoUrl!,
+                  posterUrl: item.thumbnailUrl,
+                ),
+                const SizedBox(height: 14),
+              ] else if (isFigure)
                 _FigureAvatar(item: item, radius: 48, index: 0)
-              else if (hasImg)
+              else if (photos.isNotEmpty)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                  child: CachedNetworkImage(
-                    imageUrl: item.imageUrl!,
-                    height: 160,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                  child: SizedBox(
+                    height: 190,
+                    child: PageView.builder(
+                      itemCount: photos.length,
+                      itemBuilder: (_, i) => CachedNetworkImage(
+                        imageUrl: photos[i],
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
                   ),
                 )
               else
@@ -2775,6 +3602,17 @@ class _ItemDetailSheet extends StatelessWidget {
                   decoration: BoxDecoration(color: _Af.gold.withOpacity(0.18), shape: BoxShape.circle),
                   child: Icon(_iconForTag(item.tag), size: 34, color: _Af.terracotta),
                 ),
+              if (photos.length > 1) ...[
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.photo_library_rounded, size: 14, color: ThixPolicy.textMuted),
+                    const SizedBox(width: 4),
+                    Text('${photos.length} photos', style: ThixPolicy.microStyle),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               if (item.tag != null)
                 Container(
@@ -2809,11 +3647,13 @@ class _ItemDetailSheet extends StatelessWidget {
               ],
               if (c != null) ...[
                 const SizedBox(height: 10),
-                Text('${c.flag}  ${c.name}',
-                    style: ThixPolicy.captionStyle.copyWith(
-                      color: ThixPolicy.inkDeep,
-                      fontWeight: FontWeight.w800,
-                    )),
+                Text(
+                  '${c.flag}  ${c.name}',
+                  style: ThixPolicy.captionStyle.copyWith(
+                    color: ThixPolicy.inkDeep,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ],
               if (item.body != null) ...[
                 const SizedBox(height: 14),
@@ -2877,7 +3717,7 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
       .replaceAll(RegExp('[ùûü]'), 'u')
       .replaceAll('ç', 'c');
 
-@override
+  @override
   Widget build(BuildContext context) {
     final q = _norm(_query.trim());
     final list = _kCountries.where((c) {
@@ -2998,7 +3838,7 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
 }
 
 // ============================================================================
-// ESPACE ADMIN : charger bannières / figures / temps forts
+// ESPACE ADMIN (Photos multiples + Vidéos + Tous types)
 // ============================================================================
 class _AdminSheet extends ConsumerStatefulWidget {
   final String initialKind;
@@ -3017,9 +3857,14 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
   final _subtitle = TextEditingController();
   final _tag = TextEditingController();
   final _body = TextEditingController();
+  final _location = TextEditingController();
+  final _videoUrlCtrl = TextEditingController();
 
-  Uint8List? _imageBytes;
-  String? _imageName;
+  // Médias sélectionnés
+  final List<_PickedMedia> _gallery = [];
+  Uint8List? _videoBytes;
+  String? _videoName;
+
   bool _saving = false;
   String? _error;
 
@@ -3036,13 +3881,63 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
     _subtitle.dispose();
     _tag.dispose();
     _body.dispose();
+    _location.dispose();
+    _videoUrlCtrl.dispose();
     super.dispose();
   }
 
-  String get _titleLabel => _kind == 'figure' ? 'Nom' : 'Titre';
-  String get _subLabel => _kind == 'figure' ? 'Rôle / fonction' : 'Sous-titre';
-  String get _bodyLabel => _kind == 'figure' ? 'Biographie' : 'Détails (optionnel)';
-  bool get _showTag => _kind != 'figure';
+  String get _titleLabel {
+    switch (_kind) {
+      case 'figure':
+        return 'Nom';
+      case 'language':
+        return 'Langue / Famille';
+      case 'people':
+        return 'Peuple / Ethnie';
+      case 'wonder':
+        return 'Nom de la merveille';
+      case 'video':
+        return 'Titre de la vidéo';
+      default:
+        return 'Titre';
+    }
+  }
+
+  String get _subLabel {
+    switch (_kind) {
+      case 'figure':
+        return 'Rôle / fonction';
+      case 'language':
+        return 'Région / locuteurs';
+      case 'people':
+        return 'Zone géographique';
+      case 'wonder':
+        return 'Pays / localisation';
+      case 'video':
+        return 'Sous-titre / durée';
+      default:
+        return 'Sous-titre';
+    }
+  }
+
+  String get _bodyLabel {
+    switch (_kind) {
+      case 'figure':
+        return 'Biographie';
+      case 'language':
+        return 'Description / exemples';
+      case 'people':
+        return 'Présentation culturelle';
+      case 'wonder':
+        return 'Description du site';
+      case 'video':
+        return 'Résumé de la vidéo';
+      default:
+        return 'Détails (optionnel)';
+    }
+  }
+
+  bool get _showTag => _kind != 'figure' && _kind != 'language';
   bool get _showBody => _kind != 'hero';
 
   InputDecoration _dec(String label) => InputDecoration(
@@ -3065,28 +3960,61 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
         return 'image/webp';
       case 'gif':
         return 'image/gif';
+      case 'mp4':
+        return 'video/mp4';
+      case 'webm':
+        return 'video/webm';
+      case 'mov':
+        return 'video/quicktime';
       default:
         return 'image/jpeg';
     }
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickImages() async {
     try {
-      final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+        allowMultiple: true,
+      );
+      if (res == null || res.files.isEmpty) return;
+      for (final f in res.files) {
+        if (f.bytes == null) continue;
+        if (f.bytes!.length > 12 * 1024 * 1024) {
+          setState(() => _error = 'Image trop volumineuse : ${f.name} (max 12 Mo).');
+          continue;
+        }
+        setState(() {
+          _gallery.add(_PickedMedia(bytes: f.bytes!, name: f.name, isVideo: false));
+          _error = null;
+        });
+      }
+    } catch (e) {
+      setState(() => _error = 'Sélection images impossible : $e');
+    }
+  }
+
+  Future<void> _pickVideo() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.video,
+        withData: true,
+      );
       if (res == null || res.files.isEmpty) return;
       final f = res.files.first;
       if (f.bytes == null) return;
-      if (f.bytes!.length > 10 * 1024 * 1024) {
-        setState(() => _error = 'Image trop volumineuse (max 10 Mo).');
+      if (f.bytes!.length > 60 * 1024 * 1024) {
+        setState(() => _error = 'Vidéo trop volumineuse (max 60 Mo). Utilisez un lien YouTube/URL.');
         return;
       }
       setState(() {
-        _imageBytes = f.bytes;
-        _imageName = f.name;
+        _videoBytes = f.bytes;
+        _videoName = f.name;
         _error = null;
       });
     } catch (e) {
-      setState(() => _error = 'Sélection impossible : $e');
+      setState(() => _error = 'Sélection vidéo impossible : $e');
     }
   }
 
@@ -3101,24 +4029,58 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
     });
 
     try {
-      String? url;
-      if (_imageBytes != null) {
-        final uid = Supabase.instance.client.auth.currentUser?.id ?? 'admin';
-        final ext = (_imageName ?? 'img.jpg').contains('.')
-            ? _imageName!.split('.').last.toLowerCase()
-            : 'jpg';
-        final path = 'africa/$uid/${DateTime.now().millisecondsSinceEpoch}_${math.Random().nextInt(99999)}.$ext';
-        url = await StorageService.instance
+      final uid = Supabase.instance.client.auth.currentUser?.id ?? 'admin';
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+
+      // 1. Upload photos
+      final uploadedPhotos = <String>[];
+      for (var i = 0; i < _gallery.length; i++) {
+        final m = _gallery[i];
+        final ext = m.name.contains('.') ? m.name.split('.').last.toLowerCase() : 'jpg';
+        final path = 'africa/$uid/${stamp}_photo_$i.$ext';
+        final url = await StorageService.instance
             .upload(
               bucket: _kUploadBucket,
               path: path,
-              bytes: _imageBytes!,
-              contentType: _mime(_imageName ?? 'img.jpg'),
+              bytes: m.bytes,
+              contentType: _mime(m.name),
             )
             .timeout(const Duration(seconds: 60));
+        uploadedPhotos.add(url);
+      }
+
+      // 2. Upload vidéo si fichier
+      String? uploadedVideoUrl;
+      if (_videoBytes != null) {
+        final ext = (_videoName ?? 'video.mp4').contains('.')
+            ? _videoName!.split('.').last.toLowerCase()
+            : 'mp4';
+        final path = 'africa/$uid/${stamp}_video.$ext';
+        uploadedVideoUrl = await StorageService.instance
+            .upload(
+              bucket: _kUploadBucket,
+              path: path,
+              bytes: _videoBytes!,
+              contentType: _mime(_videoName ?? 'video.mp4'),
+            )
+            .timeout(const Duration(seconds: 120));
+      } else if (_videoUrlCtrl.text.trim().isNotEmpty) {
+        uploadedVideoUrl = _videoUrlCtrl.text.trim();
       }
 
       String? clean(String v) => v.trim().isEmpty ? null : v.trim();
+
+      final primaryImage = uploadedPhotos.isNotEmpty ? uploadedPhotos.first : null;
+      final mediaUrls = uploadedPhotos.length > 1 ? uploadedPhotos.sublist(1) : <String>[];
+
+      String mediaType = 'image';
+      if (uploadedVideoUrl != null && uploadedPhotos.isNotEmpty) {
+        mediaType = 'mixed';
+      } else if (uploadedVideoUrl != null) {
+        mediaType = 'video';
+      } else if (uploadedPhotos.length > 1) {
+        mediaType = 'gallery';
+      }
 
       await Supabase.instance.client.from('africa_content').insert({
         'kind': _kind,
@@ -3127,8 +4089,15 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
         'subtitle': clean(_subtitle.text),
         'tag': _showTag ? clean(_tag.text) : null,
         'body': _showBody ? clean(_body.text) : null,
-        'image_url': url,
+        'image_url': primaryImage,
+        'video_url': uploadedVideoUrl,
+        'media_type': mediaType,
+        'media_urls': mediaUrls,
+        'metadata': {
+          if (_location.text.trim().isNotEmpty) 'location': _location.text.trim(),
+        },
         'is_active': true,
+        'sort_order': 0,
       });
 
       ref.invalidate(africaContentProvider);
@@ -3138,9 +4107,12 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
       _subtitle.clear();
       _tag.clear();
       _body.clear();
+      _location.clear();
+      _videoUrlCtrl.clear();
       setState(() {
-        _imageBytes = null;
-        _imageName = null;
+        _gallery.clear();
+        _videoBytes = null;
+        _videoName = null;
         _saving = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3166,25 +4138,28 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
     }
   }
 
-  Widget _kindChip(String key, String label, IconData icon) {
-    final sel = _kind == key;
-    return Expanded(
+  Widget _kindChip(_AdminKind k) {
+    final sel = _kind == k.key;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
       child: InkWell(
-        onTap: () => setState(() => _kind = key),
+        onTap: () => setState(() => _kind = k.key),
         borderRadius: BorderRadius.circular(ThixPolicy.rSm),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
             color: sel ? _Af.green : ThixPolicy.surfaceSoft,
             borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+            border: Border.all(color: sel ? _Af.green : ThixPolicy.border),
           ),
-          child: Column(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 18, color: sel ? Colors.white : ThixPolicy.inkDeep),
-              const SizedBox(height: 3),
+              Icon(k.icon, size: 16, color: sel ? Colors.white : ThixPolicy.inkDeep),
+              const SizedBox(width: 6),
               Text(
-                label,
+                k.label,
                 style: ThixPolicy.microStyle.copyWith(
                   color: sel ? Colors.white : ThixPolicy.inkDeep,
                   fontWeight: FontWeight.w800,
@@ -3200,10 +4175,14 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
   @override
   Widget build(BuildContext context) {
     final all = ref.watch(africaContentProvider).valueOrNull ?? const <AfricaItem>[];
-    final existing = all.where((i) => i.kind == _kind).toList();
+    final existing = all.where((i) {
+      if (i.kind != _kind) return false;
+      if (_country == null) return true;
+      return i.countryCode == _country;
+    }).toList();
 
     return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.92),
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.93),
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       decoration: const BoxDecoration(
         color: ThixPolicy.card,
@@ -3212,7 +4191,7 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -3232,23 +4211,23 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
                 children: [
                   const Icon(Icons.admin_panel_settings_rounded, color: _Af.red, size: 22),
                   const SizedBox(width: 8),
-                  Text(
-                    'Espace admin — Africa Découverte',
-                    style: ThixPolicy.titleStyle.copyWith(fontWeight: FontWeight.w900),
+                  Expanded(
+                    child: Text(
+                      'Espace admin — Africa Découverte',
+                      style: ThixPolicy.titleStyle.copyWith(fontWeight: FontWeight.w900),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  _kindChip('hero', 'Bannière', Icons.view_carousel_rounded),
-                  const SizedBox(width: 8),
-                  _kindChip('figure', 'Figure', Icons.person_rounded),
-                  const SizedBox(width: 8),
-                  _kindChip('moment', 'Temps fort', Icons.bolt_rounded),
-                ],
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 38,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: _kAdminKinds.map(_kindChip).toList(),
+                ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
                 value: _country,
                 isExpanded: true,
@@ -3264,9 +4243,16 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
               TextField(controller: _title, decoration: _dec(_titleLabel)),
               const SizedBox(height: 10),
               TextField(controller: _subtitle, decoration: _dec(_subLabel)),
+              if (_kind == 'wonder' || _kind == 'people' || _kind == 'video') ...[
+                const SizedBox(height: 10),
+                TextField(controller: _location, decoration: _dec('Lieu / Source (optionnel)')),
+              ],
               if (_showTag) ...[
                 const SizedBox(height: 10),
-                TextField(controller: _tag, decoration: _dec('Étiquette (ex : SPORT, CULTURE, ÉCONOMIE)')),
+                TextField(
+                  controller: _tag,
+                  decoration: _dec('Étiquette (ex : SPORT, CULTURE, NATURE, DOCUMENTAIRE)'),
+                ),
               ],
               if (_showBody) ...[
                 const SizedBox(height: 10),
@@ -3277,29 +4263,76 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
                   decoration: _dec(_bodyLabel),
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
+              Text('Photos (plusieurs possibles)', style: ThixPolicy.labelStyle.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   OutlinedButton.icon(
-                    onPressed: _saving ? null : _pickImage,
-                    icon: const Icon(Icons.image_rounded, size: 18),
-                    label: Text(_imageBytes == null ? 'Ajouter une image' : 'Changer l’image'),
+                    onPressed: _saving ? null : _pickImages,
+                    icon: const Icon(Icons.photo_library_rounded, size: 18),
+                    label: Text(_gallery.isEmpty ? 'Ajouter des photos' : 'Ajouter photos (${_gallery.length})'),
                   ),
-                  const SizedBox(width: 10),
-                  if (_imageBytes != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.memory(_imageBytes!, width: 52, height: 40, fit: BoxFit.cover),
+                ],
+              ),
+              if (_gallery.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 64,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _gallery.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) => Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.memory(_gallery[i].bytes, width: 72, height: 56, fit: BoxFit.cover),
+                        ),
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          child: GestureDetector(
+                            onTap: () => setState(() => _gallery.removeAt(i)),
+                            child: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                              child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Text('Vidéo (fichier ou lien YouTube / MP4)', style: ThixPolicy.labelStyle.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : _pickVideo,
+                    icon: const Icon(Icons.video_call_rounded, size: 18),
+                    label: Text(_videoBytes == null ? 'Choisir une vidéo' : 'Vidéo sélectionnée'),
+                  ),
+                  if (_videoBytes != null) ...[
+                    const SizedBox(width: 8),
+                    const Icon(Icons.check_circle_rounded, color: _Af.green, size: 18),
                     IconButton(
                       onPressed: () => setState(() {
-                        _imageBytes = null;
-                        _imageName = null;
+                        _videoBytes = null;
+                        _videoName = null;
                       }),
                       icon: const Icon(Icons.close_rounded, size: 18),
                     ),
                   ],
                 ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _videoUrlCtrl,
+                decoration: _dec('Ou lien vidéo (YouTube, MP4, WebM…)'),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
@@ -3316,7 +4349,7 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
                   ),
                 ),
               ],
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 height: 48,
@@ -3352,7 +4385,7 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
                     leading: Text(_countryByCode(it.countryCode)?.flag ?? '🌍', style: const TextStyle(fontSize: 22)),
                     title: Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(
-                      _countryByCode(it.countryCode)?.name ?? 'Toute l’Afrique',
+                      '${_countryByCode(it.countryCode)?.name ?? 'Toute l’Afrique'}${it.hasVideo ? ' • Vidéo' : ''}${it.allPhotos.length > 1 ? ' • ${it.allPhotos.length} photos' : ''}',
                       style: ThixPolicy.microStyle,
                     ),
                     trailing: IconButton(
@@ -3366,4 +4399,11 @@ class _AdminSheetState extends ConsumerState<_AdminSheet> {
       ),
     );
   }
+}
+
+class _PickedMedia {
+  final Uint8List bytes;
+  final String name;
+  final bool isVideo;
+  _PickedMedia({required this.bytes, required this.name, required this.isVideo});
 }
