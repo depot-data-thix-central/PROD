@@ -1,11 +1,13 @@
 // lib/presentation/network/widgets/create_post_dialog.dart
 // ============================================================================
-// CRÉATION DE POST — PLEIN ÉCRAN (enterprise) v9
+// CRÉATION DE POST — PLEIN ÉCRAN (enterprise) v10
 // • 🎬 Vidéos : envoi vers Cloudflare R2 (bucket logique "videos")
 // • 🖼️ Images : envoi vers R2 (bucket logique "post_images")
 // • 🎙️ Audio : envoi vers R2 (bucket logique "audio_uploads")
 // • 🧹 Cleanup R2 + fallback legacy Supabase Storage
 // • 📝 Erreurs complètes (non tronquées) + log complet
+// • 🔓 v10 : AUCUNE restriction par offre (photos, vidéos, couleurs,
+//          sondages, challenges, audio) — tous les comptes ont le même accès
 // ============================================================================
 import 'dart:async';
 import 'dart:math' as math;
@@ -30,10 +32,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:thix_id/models/network_post.dart';
 import 'package:thix_id/features/network/data/network_service_provider.dart';
 import 'package:thix_id/features/network/presentation/providers/feed_provider.dart';
-import 'package:thix_id/presentation/certification/certification_tiers_page.dart';
 import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
-import 'package:thix_id/services/storage_service.dart'; // ✅ AJOUTÉ
+import 'package:thix_id/services/storage_service.dart';
 
 // ============================================================================
 // 🌍 TRADUCTIONS INTÉGRÉES : FR / EN / SW / AR
@@ -48,28 +49,12 @@ const Map<String, Map<String, String>> _kCp = {
     'cp_draft_body': "Votre publication n'a pas été envoyée. Voulez-vous conserver ce brouillon ?",
     'cp_draft_discard': "Supprimer",
     'cp_draft_keep': "Conserver",
-    'cp_upg_title': "Fonctionnalité réservée",
-    'cp_upg_body': "{0} est disponible à partir de l'offre {1}. Passez à une offre supérieure pour en profiter.",
-    'cp_upg_later': "Plus tard",
-    'cp_upg_see': "Voir les offres",
-    'cp_quota_title': "Quota atteint",
-    'cp_quota_body': "Vous avez atteint la limite de {0} publications audio par jour. Passez à une offre supérieure pour continuer.",
-    'cp_quota_ok': "OK",
-    'cp_quota_upg': "Améliorer",
     'cp_perm_title': "Autorisation requise",
     'cp_perm_denied': "L'autorisation a été refusée définitivement. Activez-la dans les paramètres de l'application.",
     'cp_perm_open': "Ouvrir les paramètres",
     'cp_perm_mic': "THIX ID a besoin du microphone pour enregistrer votre message vocal.",
     'cp_perm_cam': "THIX ID a besoin de la caméra pour prendre une photo.",
-    'cp_feat_format': "La mise en forme du texte",
-    'cp_feat_colors': "Les couleurs de texte",
-    'cp_feat_photos': "L'ajout de plus de photos",
-    'cp_feat_video': "La publication de vidéos",
-    'cp_feat_poll': "Les sondages",
-    'cp_feat_challenge': "Les challenges",
-    'cp_feat_bg': "Les fonds colorés",
-    'cp_tier_standard': "Standard",
-    'cp_tier_premium': "Premium",
+    'cp_quota_ok': "OK",
     'cp_err_mic': "Accès au microphone refusé.",
     'cp_err_record_start': "Impossible de démarrer l'enregistrement.",
     'cp_err_record': "Erreur lors de l'enregistrement.",
@@ -151,28 +136,12 @@ const Map<String, Map<String, String>> _kCp = {
     'cp_draft_body': "Your post has not been published. Do you want to keep this draft?",
     'cp_draft_discard': "Discard",
     'cp_draft_keep': "Keep",
-    'cp_upg_title': "Premium feature",
-    'cp_upg_body': "{0} is available from the {1} plan. Upgrade to unlock it.",
-    'cp_upg_later': "Later",
-    'cp_upg_see': "See plans",
-    'cp_quota_title': "Quota reached",
-    'cp_quota_body': "You've reached the limit of {0} audio posts per day. Upgrade your plan to continue.",
-    'cp_quota_ok': "OK",
-    'cp_quota_upg': "Upgrade",
     'cp_perm_title': "Permission required",
     'cp_perm_denied': "Permission was permanently denied. Enable it in the app settings.",
     'cp_perm_open': "Open settings",
     'cp_perm_mic': "THIX ID needs the microphone to record your voice message.",
     'cp_perm_cam': "THIX ID needs the camera to take a photo.",
-    'cp_feat_format': "Text formatting",
-    'cp_feat_colors': "Text colors",
-    'cp_feat_photos': "Adding more photos",
-    'cp_feat_video': "Posting videos",
-    'cp_feat_poll': "Polls",
-    'cp_feat_challenge': "Challenges",
-    'cp_feat_bg': "Colored backgrounds",
-    'cp_tier_standard': "Standard",
-    'cp_tier_premium': "Premium",
+    'cp_quota_ok': "OK",
     'cp_err_mic': "Microphone access denied.",
     'cp_err_record_start': "Unable to start recording.",
     'cp_err_record': "Recording error.",
@@ -254,28 +223,12 @@ const Map<String, Map<String, String>> _kCp = {
     'cp_draft_body': "Chapisho lako halijatumwa. Je, unataka kuhifadhi rasimu hii?",
     'cp_draft_discard': "Futa",
     'cp_draft_keep': "Hifadhi",
-    'cp_upg_title': "Huduma maalum",
-    'cp_upg_body': "{0} inapatikana kuanzia mpango wa {1}. Boresha mpango wako ili uitumie.",
-    'cp_upg_later': "Baadaye",
-    'cp_upg_see': "Tazama mipango",
-    'cp_quota_title': "Kikomo kimefikiwa",
-    'cp_quota_body': "Umefikia kikomo cha machapisho {0} ya sauti kwa siku. Boresha mpango wako ili kuendelea.",
-    'cp_quota_ok': "Sawa",
-    'cp_quota_upg': "Boresha",
     'cp_perm_title': "Ruhusa inahitajika",
     'cp_perm_denied': "Ruhusa imekataliwa moja kwa moja. Iwashe kwenye mipangilio ya programu.",
     'cp_perm_open': "Fungua mipangilio",
     'cp_perm_mic': "THIX ID inahitaji maikrofoni ili kurekodi ujumbe wako wa sauti.",
     'cp_perm_cam': "THIX ID inahitaji kamera ili kupiga picha.",
-    'cp_feat_format': "Mpangilio wa maandishi",
-    'cp_feat_colors': "Rangi za maandishi",
-    'cp_feat_photos': "Kuongeza picha zaidi",
-    'cp_feat_video': "Kuchapisha video",
-    'cp_feat_poll': "Kura za maoni",
-    'cp_feat_challenge': "Changamoto",
-    'cp_feat_bg': "Mandharinyuma za rangi",
-    'cp_tier_standard': "Standard",
-    'cp_tier_premium': "Premium",
+    'cp_quota_ok': "Sawa",
     'cp_err_mic': "Ufikiaji wa maikrofoni umekataliwa.",
     'cp_err_record_start': "Imeshindikana kuanza kurekodi.",
     'cp_err_record': "Hitilafu wakati wa kurekodi.",
@@ -357,28 +310,12 @@ const Map<String, Map<String, String>> _kCp = {
     'cp_draft_body': "لم يتم نشر منشورك. هل تريد الاحتفاظ بهذه المسودة؟",
     'cp_draft_discard': "حذف",
     'cp_draft_keep': "احتفاظ",
-    'cp_upg_title': "ميزة حصرية",
-    'cp_upg_body': "{0} متاحة ابتداءً من باقة {1}. قم بترقية باقتك للاستفادة منها.",
-    'cp_upg_later': "لاحقًا",
-    'cp_upg_see': "عرض الباقات",
-    'cp_quota_title': "تم بلوغ الحد الأقصى",
-    'cp_quota_body': "لقد بلغت الحد الأقصى وهو {0} منشورات صوتية في اليوم. قم بترقية باقتك للمتابعة.",
-    'cp_quota_ok': "موافق",
-    'cp_quota_upg': "ترقية",
     'cp_perm_title': "إذن مطلوب",
     'cp_perm_denied': "تم رفض الإذن نهائيًا. فعّله من إعدادات التطبيق.",
     'cp_perm_open': "فتح الإعدادات",
     'cp_perm_mic': "يحتاج THIX ID إلى الميكروفون لتسجيل رسالتك الصوتية.",
     'cp_perm_cam': "يحتاج THIX ID إلى الكاميرا لالتقاط صورة.",
-    'cp_feat_format': "تنسيق النص",
-    'cp_feat_colors': "ألوان النص",
-    'cp_feat_photos': "إضافة المزيد من الصور",
-    'cp_feat_video': "نشر الفيديو",
-    'cp_feat_poll': "الاستطلاعات",
-    'cp_feat_challenge': "التحديات",
-    'cp_feat_bg': "الخلفيات الملونة",
-    'cp_tier_standard': "ستاندرد",
-    'cp_tier_premium': "بريميوم",
+    'cp_quota_ok': "موافق",
     'cp_err_mic': "تم رفض الوصول إلى الميكروفون.",
     'cp_err_record_start': "تعذر بدء التسجيل.",
     'cp_err_record': "حدث خطأ أثناء التسجيل.",
@@ -681,7 +618,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   bool _isLoadingLimits = true;
   String _userTier = 'gratuit';
-  int _audioPostsToday = 0;
 
   AppLocalizations get _loc => AppLocalizations.of(context);
 
@@ -712,23 +648,10 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   String get _displayName => _authorName ?? _t('cp_me');
 
-  bool get _isFree => _userTier == 'gratuit' || _userTier == 'none';
-  bool get _isStandard => _userTier == 'standard';
-  bool get _isPremium => _userTier == 'premium';
-  bool get _isEnterprise => _userTier == 'entreprise' || _userTier == 'enterprise';
-  bool get _isOfficial => _userTier == 'officiel' || _userTier == 'official';
-
-  bool get _canFormatText => !_isFree;
-  bool get _canPostVideo => !_isFree;
-  bool get _canCreatePoll => _isPremium || _isEnterprise || _isOfficial;
-  bool get _canCreateChallenge => _isPremium || _isEnterprise || _isOfficial;
-  bool get _hasWidePollOptions => _isEnterprise || _isOfficial;
-
-  int get _maxTextLength => _isFree ? 280 : 5000;
-  int get _maxPhotos => _isFree ? 1 : (_isStandard ? 4 : 10);
-  int get _maxAudioDuration => _isFree ? 30 : (_isStandard ? 60 : 120);
-  bool get _hasAudioDailyQuota => _isFree;
-  static const int _freeAudioDailyLimit = 3;
+  // ── v10 : mêmes droits pour TOUS les comptes ──────────────────────────
+  static const int _maxTextLength = 5000;
+  static const int _maxAudioDuration = 120;
+  static const int _maxPollOptions = 8;
 
   static const int _maxImageSizeMB = 10;
   static const int _maxVideoSizeMB = 50;
@@ -773,10 +696,14 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     _loadDefaultMentions();
   }
 
+  /// Charge uniquement le profil (nom, avatar, offre affichée). Aucune limite appliquée.
   Future<void> _loadUserLimits() async {
     try {
       final uid = Supabase.instance.client.auth.currentUser?.id;
-      if (uid == null) return;
+      if (uid == null) {
+        if (mounted) setState(() => _isLoadingLimits = false);
+        return;
+      }
 
       final profile = await Supabase.instance.client
           .from('profiles')
@@ -788,18 +715,9 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       final name = profile?['display_name']?.toString() ?? profile?['full_name']?.toString();
       final avatar = profile?['avatar_url']?.toString();
 
-      final startOfDay = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day).toIso8601String();
-      final audioCountRes = await Supabase.instance.client
-          .from('posts')
-          .select('id')
-          .eq('user_id', uid)
-          .eq('post_type', 'audio')
-          .gte('created_at', startOfDay);
-
       if (mounted) {
         setState(() {
           _userTier = tier;
-          _audioPostsToday = (audioCountRes as List).length;
           if (name != null && name.isNotEmpty) _authorName = name;
           _authorAvatar = avatar;
           _isLoadingLimits = false;
@@ -887,13 +805,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     final text = _contentController.text;
     final currentLength = text.length;
     _draftText = text;
-
-    if (_isFree && currentLength > 280) {
-      _contentController.text = text.substring(0, 280);
-      _contentController.selection = TextSelection.collapsed(offset: 280);
-      HapticFeedback.lightImpact();
-      return;
-    }
 
     if ((_previousTextLength <= _maxCharsForBgColor && currentLength > _maxCharsForBgColor) ||
         (_previousTextLength > _maxCharsForBgColor && currentLength <= _maxCharsForBgColor)) {
@@ -1146,66 +1057,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     _contentFocusNode.requestFocus();
   }
 
-  void _showUpgradeDialog(String featureName, String requiredTier) {
-    HapticFeedback.heavyImpact();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Row(
-          children: [
-            const Icon(Icons.workspace_premium_rounded, color: ThixPolicy.gold, size: 28),
-            const SizedBox(width: 8),
-            Flexible(child: Text(_t('cp_upg_title'), style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold))),
-          ],
-        ),
-        content: Text(
-          _t('cp_upg_body', args: [featureName, requiredTier]),
-          style: ThixPolicy.bodyStyle.copyWith(height: 1.4),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(_t('cp_upg_later'), style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.gold, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm))),
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const CertificationTiersPage()));
-            },
-            child: Text(_t('cp_upg_see'), style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textMain, fontWeight: ThixPolicy.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAudioLimitDialog() {
-    HapticFeedback.heavyImpact();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Text(_t('cp_quota_title'), style: ThixPolicy.titleStyle.copyWith(color: ThixPolicy.danger, fontWeight: ThixPolicy.bold)),
-        content: Text(
-          _t('cp_quota_body', args: ['$_freeAudioDailyLimit']),
-          style: ThixPolicy.bodyStyle.copyWith(height: 1.4),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(_t('cp_quota_ok'), style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.gold, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm))),
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const CertificationTiersPage()));
-            },
-            child: Text(_t('cp_quota_upg'), style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textMain, fontWeight: ThixPolicy.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<bool> _checkPermissionWithDisclosure(Permission permission, String explanation) async {
     if (kIsWeb) return true;
     var status = await permission.status;
@@ -1269,10 +1120,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   }
 
   void _wrapSelection(String prefix, String suffix) {
-    if (!_canFormatText) {
-      _showUpgradeDialog(_t('cp_feat_format'), _t('cp_tier_standard'));
-      return;
-    }
     final text = _contentController.text;
     final sel = _contentController.selection;
     if (!sel.isValid) {
@@ -1289,10 +1136,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   void _applyBold() => _wrapSelection('**', '**');
   void _applyItalic() => _wrapSelection('*', '*');
   void _applyColor(Color color) {
-    if (!_canFormatText) {
-      _showUpgradeDialog(_t('cp_feat_colors'), _t('cp_tier_standard'));
-      return;
-    }
     _wrapSelection('{c:${_colorToHex(color)}}', '{c}');
   }
 
@@ -1302,10 +1145,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   Future<void> _startRecording() async {
     if (_isUploading || _isRecording) return;
-    if (_hasAudioDailyQuota && _audioPostsToday >= _freeAudioDailyLimit) {
-      _showAudioLimitDialog();
-      return;
-    }
 
     final hasPerm = await _checkPermissionWithDisclosure(
       Permission.microphone,
@@ -1374,16 +1213,11 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   Future<void> _pickImages() async {
     if (_isUploading) return;
-    if (_images.length >= _maxPhotos) {
-      _showUpgradeDialog(_t('cp_feat_photos'), _isFree ? _t('cp_tier_standard') : _t('cp_tier_premium'));
-      return;
-    }
     final result = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: true, withData: true);
     if (result != null && mounted) {
       setState(() {
         _resetBgColorIfMediaAdded();
         for (final f in result.files) {
-          if (_images.length >= _maxPhotos) break;
           if (f.bytes == null) continue;
           if (!_PostValidators.validateFileSize(f.bytes!.length, maxSizeMB: _maxImageSizeMB)) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t('cp_err_size', args: [f.name, '$_maxImageSizeMB'])), backgroundColor: ThixPolicy.danger));
@@ -1406,10 +1240,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   Future<void> _pickVideos() async {
     if (_isUploading) return;
-    if (!_canPostVideo) {
-      _showUpgradeDialog(_t('cp_feat_video'), _t('cp_tier_standard'));
-      return;
-    }
     final result = await FilePicker.platform.pickFiles(type: FileType.video, allowMultiple: true, withData: true);
     if (result != null && mounted) {
       setState(() {
@@ -1429,10 +1259,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   Future<void> _pickCamera() async {
     if (_isUploading) return;
-    if (_images.length >= _maxPhotos) {
-      _showUpgradeDialog(_t('cp_feat_photos'), _isFree ? _t('cp_tier_standard') : _t('cp_tier_premium'));
-      return;
-    }
     final hasPerm = await _checkPermissionWithDisclosure(
       Permission.camera,
       _t('cp_perm_cam'),
@@ -1766,17 +1592,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     final sel = _postTypeMode == mode;
     return Expanded(
       child: InkWell(
-        onTap: () {
-          if (mode == 1 && !_canCreatePoll) {
-            _showUpgradeDialog(_t('cp_feat_poll'), _t('cp_tier_premium'));
-            return;
-          }
-          if (mode == 2 && !_canCreateChallenge) {
-            _showUpgradeDialog(_t('cp_feat_challenge'), _t('cp_tier_premium'));
-            return;
-          }
-          setState(() => _postTypeMode = mode);
-        },
+        onTap: () => setState(() => _postTypeMode = mode),
         borderRadius: BorderRadius.circular(ThixPolicy.rSm),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
@@ -2170,7 +1986,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                   TextField(
                                     controller: _contentController,
                                     focusNode: _contentFocusNode,
-                                    maxLength: _isFree ? 280 : null,
+                                    maxLength: _maxTextLength,
                                     minLines: _postTypeMode == 2 ? 2 : (hasBg ? null : 6),
                                     maxLines: hasBg ? null : 14,
                                     textAlign: hasBg ? TextAlign.center : TextAlign.start,
@@ -2210,18 +2026,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                         child: GestureDetector(onTap: () => _insertEmoji(e), child: Text(e, style: const TextStyle(fontSize: 20))),
                                       ),
                                   ],
-                                ),
-                              ),
-
-                            if (_isFree && _postTypeMode == 0)
-                              Align(
-                                alignment: AlignmentDirectional.centerEnd,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    '$textLen / 280',
-                                    style: ThixPolicy.captionStyle.copyWith(fontWeight: ThixPolicy.bold, color: textLen >= 280 ? ThixPolicy.danger : ThixPolicy.textSecondary),
-                                  ),
                                 ),
                               ),
 
@@ -2270,13 +2074,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                   children: _bgColors.map((c) {
                                     final sel = _selectedBgColor == c;
                                     return GestureDetector(
-                                      onTap: () {
-                                        if (!_canFormatText && c != Colors.transparent) {
-                                          _showUpgradeDialog(_t('cp_feat_bg'), _t('cp_tier_standard'));
-                                          return;
-                                        }
-                                        setState(() => _selectedBgColor = c);
-                                      },
+                                      onTap: () => setState(() => _selectedBgColor = c),
                                       child: Container(
                                         margin: const EdgeInsetsDirectional.only(end: 9),
                                         width: 30,
@@ -2327,7 +2125,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                   ),
                                 );
                               }),
-                              if (_pollOptionControllers.length < (_hasWidePollOptions ? 8 : 4))
+                              if (_pollOptionControllers.length < _maxPollOptions)
                                 TextButton.icon(
                                   onPressed: () => setState(() => _pollOptionControllers.add(TextEditingController())),
                                   icon: const Icon(Icons.add_circle_outline, size: 17),
@@ -2559,7 +2357,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                 const Spacer(),
                                 _counterRing(textLen, _maxTextLength),
                                 const SizedBox(width: 6),
-                                Text('$textLen/${_isFree ? 280 : _maxTextLength}', style: ThixPolicy.captionStyle.copyWith(fontWeight: ThixPolicy.bold, color: textLen >= (_isFree ? 280 : _maxTextLength) ? ThixPolicy.danger : ThixPolicy.textMuted)),
+                                Text('$textLen/$_maxTextLength', style: ThixPolicy.captionStyle.copyWith(fontWeight: ThixPolicy.bold, color: textLen >= _maxTextLength ? ThixPolicy.danger : ThixPolicy.textMuted)),
                               ],
                             ),
                             const SizedBox(height: 12),
