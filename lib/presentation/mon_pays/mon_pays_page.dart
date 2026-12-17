@@ -1,23 +1,11 @@
 // lib/presentation/mon_pays/mon_pays_page.dart
 //
-// THIX HUB : Afrique Découverte + THIX HUB Africa.
-// Page complète mise à jour :
-// - hero Afrique Découverte ;
-// - choix du pays par région ;
-// - bannière du pays mis en avant ;
-// - grille Explorer ;
-// - modes Découvrir / Voyager / Business / Étudier / Diaspora ;
-// - recherche globale, passeport, fiche pratique, comparateur, visa ;
-// - sections panafricaines et sections du pays sélectionné ;
-// - focus RDC sur l’accueil ;
-// - administration Africa via AdminSheet.
-//
-// Les sections Autorités, Actualités, Provinces, Citoyens,
-// Figures historiques, Temps forts et Vidéos sont alimentées par
-// public.africa_content avec les kinds :
-// authority, news, province, citizen, historical, moment, video.
-//
-// Périmètre volontairement sans market et sans transfert d’argent.
+// AFRICA DÉCOUVERTE v5 — Accueil au design THIX HUB
+// • Hero « AFRIQUE DÉCOUVERTE » avec la carte de l'Afrique
+// • Choisissez un pays (drapeaux) → carte pays (population, capitale, langues)
+// • Explorez le pays / l'Afrique (grille de modules)
+// • Bannière AFCON 2027, outils voyageur, contenu publié par l'admin
+// • RDC : providers, routes et admin existants conservés
 
 import 'dart:async';
 
@@ -25,2437 +13,932 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
-import 'africa/africa_admin_sheet.dart';
+import 'package:thix_id/core/theme/thix_design_policy.dart';
+import 'package:thix_id/l10n/app_localizations.dart';
+import 'pages/citizens_page.dart';
+import 'providers/news_provider.dart';
+import 'providers/provinces_provider.dart';
+import 'providers/authorities_provider.dart';
+import 'providers/citizens_provider.dart';
+import 'pages/news/news_detail_page.dart';
+import 'mon_pays_routes.dart';
+import 'providers/historical_figures_provider.dart';
+import 'pages/historical_figures_page.dart';
+import 'providers/hero_banners_provider.dart';
+import 'models/hero_banner.dart';
 import 'africa/africa_core.dart';
-import 'africa/africa_hub.dart';
+import 'africa/africa_widgets.dart';
+import 'africa/africa_admin_sheet.dart';
+import 'africa/africa_hero.dart';
+import 'africa/africa_modules.dart';
 
-export 'africa/africa_core.dart';
+export 'africa/africa_core.dart' show isAdminProvider, AfricaItem, africaContentProvider;
 
-const Color _kBg = Color(0xFFF4F7FC);
-const Color _kBorder = Color(0xFFE6ECF5);
-const Color _kMuted = Color(0xFF64748B);
-const Color _kText = Color(0xFF0F172A);
-
-const List<String> _kFeaturedRotation = [
-  kDrcCode,
-  'NE',
-  'SN',
-  'KE',
-  'MA',
-  'ZA',
-];
-
-const List<String> _kPriorityCountries = [
-  'NE',
-  'TZ',
-  'RW',
-  'KE',
-  kDrcCode,
-  'SN',
-  'MA',
-  'ZA',
-  'NG',
-  'EG',
-  'CI',
-  'GH',
-];
-
-class _ExploreTileDef {
-  final List<String> kinds;
-  final String label;
-  final IconData icon;
-  final Color color;
-  final bool isPractical;
-
-  const _ExploreTileDef({
-    required this.kinds,
-    required this.label,
-    required this.icon,
-    required this.color,
-    this.isPractical = false,
-  });
-
-  String get adminKind => kinds.first;
-}
-
-const List<_ExploreTileDef> _kExploreTiles = [
-  _ExploreTileDef(
-    kinds: [
-      'culture',
-      'people',
-      'language',
-      'artist',
-      'recipe',
-      'proverb',
-    ],
-    label: 'Culture &\nTraditions',
-    icon: Icons.music_note_rounded,
-    color: Color(0xFFB45309),
-  ),
-  _ExploreTileDef(
-    kinds: ['authority'],
-    label: 'Institutions &\nAutorités',
-    icon: Icons.account_balance_rounded,
-    color: Color(0xFF0A3D91),
-  ),
-  _ExploreTileDef(
-    kinds: [
-      'investment',
-      'opportunity',
-      'business',
-    ],
-    label: 'Économie &\nInvestissements',
-    icon: Icons.trending_up_rounded,
-    color: Color(0xFF047857),
-  ),
-  _ExploreTileDef(
-    kinds: [
-      'wonder',
-      'event',
-      'festival',
-    ],
-    label: 'Tourisme &\nDestinations',
-    icon: Icons.landscape_rounded,
-    color: Color(0xFF0369A1),
-  ),
-  _ExploreTileDef(
-    kinds: ['news'],
-    label: 'Actualités\nNationales',
-    icon: Icons.newspaper_rounded,
-    color: Color(0xFF334155),
-  ),
-  _ExploreTileDef(
-    kinds: [
-      'scholarship',
-      'university',
-      'language_lesson',
-    ],
-    label: 'Éducation &\nOpportunités',
-    icon: Icons.school_rounded,
-    color: Color(0xFF6D28D9),
-  ),
-  _ExploreTileDef(
-    kinds: [
-      'profile',
-      'embassy',
-      'emergency',
-      'visa',
-      'transport',
-    ],
-    label: 'Carte & Infos\nPratiques',
-    icon: Icons.map_rounded,
-    color: Color(0xFF0F766E),
-    isPractical: true,
-  ),
-  _ExploreTileDef(
-    kinds: [
-      'video',
-      'moment',
-    ],
-    label: 'Vidéos &\nReportages',
-    icon: Icons.play_circle_fill_rounded,
-    color: Color(0xFF1D4ED8),
-  ),
-];
-
-class MonPaysPage extends ConsumerStatefulWidget {
+// ============================================================================
+// WRAPPER (routeur inchangé)
+// ============================================================================
+class MonPaysPage extends StatelessWidget {
   const MonPaysPage({super.key});
 
   @override
-  ConsumerState<MonPaysPage> createState() {
-    return _MonPaysPageState();
-  }
+  Widget build(BuildContext context) => const AfricaDecouvertePage();
 }
 
-class _MonPaysPageState extends ConsumerState<MonPaysPage> {
-  String? _country;
-  String _featured = kDrcCode;
-  String _region = 'Tous';
-  HubMode _hubMode = HubMode.decouvrir;
-  Timer? _heroTimer;
+class _Entry {
+  final String id;
+  final String title;
+  final String? subtitle;
+  final String? imageUrl;
+  final String? tag;
+  final VoidCallback? onTap;
+  const _Entry({
+    required this.id,
+    required this.title,
+    this.subtitle,
+    this.imageUrl,
+    this.tag,
+    this.onTap,
+  });
+}
+
+class AfricaDecouvertePage extends ConsumerStatefulWidget {
+  const AfricaDecouvertePage({super.key});
 
   @override
-  void initState() {
-    super.initState();
-    _startHeroTimer();
-  }
+  ConsumerState<AfricaDecouvertePage> createState() => _AfricaDecouvertePageState();
+}
+
+class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
+    with SingleTickerProviderStateMixin {
+  final ScrollController _scrollCtrl = ScrollController();
+  final GlobalKey _exploreKey = GlobalKey();
+  late final AnimationController _bgCtrl =
+      AnimationController(vsync: this, duration: const Duration(seconds: 22))..repeat();
+
+  String? _country;
+
+  bool _isAdmin = false;
+  List<AfricaItem> _all = const [];
+  Map<String, AfricaItem> _profiles = {};
+  CountryTheme _t = kPanTheme;
 
   @override
   void dispose() {
-    _heroTimer?.cancel();
+    _scrollCtrl.dispose();
+    _bgCtrl.dispose();
     super.dispose();
   }
 
-  void _startHeroTimer() {
-    _heroTimer?.cancel();
-    _heroTimer = Timer.periodic(
-      const Duration(seconds: 6),
-      (_) {
-        if (!mounted || _country != null) return;
-        final index = _kFeaturedRotation.indexOf(_featured);
-        final nextIndex =
-            (index + 1) % _kFeaturedRotation.length;
-        setState(() {
-          _featured = _kFeaturedRotation[nextIndex];
-        });
-      },
-    );
+  // ─── Actions ────────────────────────────────────────────────────────────
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: Af.navyDeep,
+    ));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final contentAsync = ref.watch(africaContentProvider);
-    final adminAsync = ref.watch(isAdminProvider);
-
-    final all = contentAsync.valueOrNull ?? const <AfricaItem>[];
-    final profiles = _profilesFrom(all);
-    final isAdmin = adminAsync.valueOrNull ?? false;
-
-    final effectiveCode = _country ?? _featured;
-    final effectiveCountry =
-        countryByCode(effectiveCode) ?? countryByCode(kDrcCode)!;
-    final drcCountry = countryByCode(kDrcCode)!;
-
-    final sections = <Widget>[
-      _hero(
-        all: all,
-        profiles: profiles,
-        country: effectiveCountry,
-        isAdmin: isAdmin,
-      ),
-    ];
-
-    if (contentAsync.hasError) {
-      sections.addAll([
-        const SizedBox(height: 14),
-        _errorBanner(),
-      ]);
-    } else if (contentAsync.isLoading && all.isEmpty) {
-      sections.addAll([
-        const SizedBox(height: 14),
-        _loadingBanner(),
-      ]);
-    }
-
-    sections.addAll([
-      const SizedBox(height: 14),
-      _countrySelector(),
-      const SizedBox(height: 14),
-      _featuredCountryBanner(
-        all: all,
-        profiles: profiles,
-        country: effectiveCountry,
-        isAdmin: isAdmin,
-      ),
-      const SizedBox(height: 16),
-      _exploreGrid(
-        all: all,
-        profiles: profiles,
-        country: effectiveCountry,
-        isAdmin: isAdmin,
-      ),
-      const SizedBox(height: 16),
-      AfricaHubSection(
-        mode: _hubMode,
-        onModeChanged: (mode) {
-          setState(() => _hubMode = mode);
-        },
-        countryCode: _country,
-        featuredCode: _featured,
-        items: all,
-        profiles: profiles,
-        isAdmin: isAdmin,
-        onSelectCountry: _selectCountry,
-        onOpenAdmin: (kind, countryCode) {
-          _openAdmin(
-            kind: kind,
-            country: countryCode,
-          );
-        },
-        onShowItem: (item) {
-          _showItemDetail(item, profiles);
-        },
-      ),
-      const SizedBox(height: 16),
-    ]);
-
-    if (_country == null) {
-      sections.addAll(
-        _panAfricanSections(
-          all: all,
-          profiles: profiles,
-          isAdmin: isAdmin,
-        ),
-      );
-      sections.addAll(
-        _countrySections(
-          all: all,
-          profiles: profiles,
-          country: drcCountry,
-          isAdmin: isAdmin,
-          isFocus: true,
-        ),
-      );
-    } else {
-      sections.addAll(
-        _countrySections(
-          all: all,
-          profiles: profiles,
-          country: effectiveCountry,
-          isAdmin: isAdmin,
-          isFocus: false,
-        ),
-      );
-    }
-
-    sections.add(
-      _footerCard(
-        all: all,
-        profiles: profiles,
-        country: effectiveCountry,
-        isAdmin: isAdmin,
-      ),
-    );
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: _kBg,
-        floatingActionButton: isAdmin
-            ? FloatingActionButton.extended(
-                onPressed: () {
-                  _openAdmin(
-                    kind: 'news',
-                    country: effectiveCode,
-                  );
-                },
-                backgroundColor: Af.navy,
-                foregroundColor: Colors.white,
-                icon: const Icon(Icons.add_rounded),
-                label: const Text(
-                  'Publier',
-                  style: TextStyle(fontWeight: FontWeight.w900),
-                ),
-              )
-            : null,
-        body: RefreshIndicator(
-          color: Af.navy,
-          onRefresh: _refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
-            padding: const EdgeInsets.only(bottom: 112),
-            children: sections,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _refresh() async {
-    ref.invalidate(africaContentProvider);
-    ref.invalidate(isAdminProvider);
-    ref.invalidate(followedCountriesProvider);
-    ref.invalidate(favoriteItemIdsProvider);
-    ref.invalidate(passportStampsProvider);
-
-    try {
-      await ref.read(africaContentProvider.future);
-    } catch (_) {
-      // Le bandeau d’erreur de la page prend le relais.
-    }
-  }
-
-  Map<String, AfricaItem> _profilesFrom(
-    List<AfricaItem> items,
-  ) {
-    final profiles = <String, AfricaItem>{};
-    for (final item in items) {
-      if (item.kind == 'profile' && item.countryCode != null) {
-        profiles[item.countryCode!] = item;
-      }
-    }
-    return profiles;
-  }
-
-  List<AfricaItem> _itemsByKinds(
-    List<AfricaItem> all,
-    List<String> kinds, {
-    String? countryCode,
-    bool includePanAfrican = false,
-  }) {
-    return all.where((item) {
-      if (!kinds.contains(item.kind)) return false;
-      if (countryCode == null) return true;
-      if (item.countryCode == countryCode) return true;
-      return includePanAfrican && item.countryCode == null;
-    }).toList();
-  }
-
-  AfricaItem? _firstItem(
-    List<AfricaItem> all,
-    List<String> kinds, {
-    String? countryCode,
-    bool includePanAfrican = false,
-  }) {
-    final items = _itemsByKinds(
-      all,
-      kinds,
-      countryCode: countryCode,
-      includePanAfrican: includePanAfrican,
-    );
-    return items.isEmpty ? null : items.first;
+  void _go(String route) {
+    HapticFeedback.lightImpact();
+    context.push(route);
   }
 
   void _selectCountry(String? code) {
     HapticFeedback.selectionClick();
-    setState(() {
-      _country = code;
-      if (code == null) {
-        _region = 'Tous';
-        return;
-      }
-      _featured = code;
-      final country = countryByCode(code);
-      if (country != null &&
-          _region != 'Tous' &&
-          _region != country.region) {
-        _region = country.region;
-      }
-    });
-    _startHeroTimer();
+    setState(() => _country = code);
   }
 
-  void _setFeatured(String code) {
-    HapticFeedback.selectionClick();
-    setState(() => _featured = code);
-    _startHeroTimer();
-  }
-
-  void _openGlobalSearch(
-    List<AfricaItem> all,
-    Map<String, AfricaItem> profiles,
-  ) {
-    showAfricaGlobalSearch(
-      context,
-      items: all,
-      onSelectCountry: _selectCountry,
-      onShowItem: (item) {
-        _showItemDetail(item, profiles);
-      },
-    );
-  }
-
-  Future<void> _openAdmin({
-    required String kind,
-    String? country,
-  }) async {
-    final result = await showModalBottomSheet<bool>(
+  Future<void> _openPicker() async {
+    HapticFeedback.lightImpact();
+    final res = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) {
-        return AdminSheet(
-          initialKind: kind,
-          initialCountry: country,
-        );
-      },
+      builder: (_) => CountryPickerSheet(selected: _country),
     );
-
-    if (result == true && mounted) {
-      ref.invalidate(africaContentProvider);
-    }
+    if (res == null) return;
+    _selectCountry(res.isEmpty ? null : res);
   }
 
-  void _showItemDetail(
-    AfricaItem item,
-    Map<String, AfricaItem> profiles,
-  ) {
+  Future<void> _openAdmin({String kind = 'hero'}) async {
+    HapticFeedback.lightImpact();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => AdminSheet(initialKind: kind, initialCountry: _country),
+    );
+  }
+
+  void _showDetail(AfricaItem item) {
+    HapticFeedback.lightImpact();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) {
-        return _AfricaItemDetailSheet(
-          item: item,
-          profiles: profiles,
-        );
-      },
+      builder: (_) => ItemDetailSheet(
+        item: item,
+        theme: themeFor(item.countryCode ?? _country, _profiles),
+        onOpenCountry: _selectCountry,
+      ),
     );
   }
 
-  void _openKindList({
-    required String title,
-    required List<AfricaItem> items,
-    required Map<String, AfricaItem> profiles,
-    required String kind,
-    required String? countryCode,
-    required bool isAdmin,
-  }) {
-    if (items.isEmpty) {
-      if (isAdmin) {
-        _openAdmin(kind: kind, country: countryCode);
-      } else {
-        _snack('$title : contenu bientôt disponible.');
-      }
-      return;
+  void _scrollToExplore() {
+    final ctx = _exploreKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 500), curve: Curves.easeOutCubic);
     }
-
-    showAfricaKindList(
-      context,
-      title: title,
-      items: items,
-      onShowItem: (item) {
-        _showItemDetail(item, profiles);
-      },
-      onAdd: isAdmin
-          ? () {
-              _openAdmin(kind: kind, country: countryCode);
-            }
-          : null,
-    );
   }
 
-  void _openPractical({
-    required Country country,
-    required List<AfricaItem> all,
-    required Map<String, AfricaItem> profiles,
-    required bool isAdmin,
-  }) {
-    showCountryPractical(
-      context,
-      country: country,
-      profile: profiles[country.code],
-      items: all,
-      isAdmin: isAdmin,
-      onShowItem: (item) {
-        _showItemDetail(item, profiles);
-      },
-      onOpenAdmin: (kind, countryCode) {
-        _openAdmin(kind: kind, country: countryCode);
-      },
-    );
+  void _openAfcon() {
+    final path = kAfricaRoutes['afcon'];
+    if (path != null) {
+      _go(path);
+    } else {
+      _toast('Hub CAN 2027 : bientôt branché ici');
+    }
   }
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: Af.navy,
-      ),
-    );
-  }
-
-  // ==========================================================================
-  // HERO
-  // ==========================================================================
-  Widget _hero({
-    required List<AfricaItem> all,
-    required Map<String, AfricaItem> profiles,
-    required Country country,
-    required bool isAdmin,
-  }) {
-    final theme = themeFor(country.code, profiles);
-    final profile = profiles[country.code];
-    final heroItem = _firstItem(
-      all,
-      const ['hero'],
-      countryCode: country.code,
-      includePanAfrican: true,
-    );
-    final imageUrl = _imageUrlOf(heroItem) ??
-        _imageUrlOf(profile);
-
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(
-        bottom: Radius.circular(30),
-      ),
-      child: Container(
-        height: 332,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: theme.gradient,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+  void _showAll(String title, List<_Entry> list) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.8,
+        minChildSize: 0.4,
+        maxChildSize: 0.95,
+        expand: false,
+        builder: (_, ctrl) => Container(
+          decoration: const BoxDecoration(
+            color: ThixPolicy.card,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 550),
-              child: imageUrl == null
-                  ? const SizedBox.expand(
-                      key: ValueKey('hero-no-image'),
-                    )
-                  : CachedNetworkImage(
-                      key: ValueKey(imageUrl),
-                      imageUrl: imageUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) {
-                        return const SizedBox.expand();
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(color: ThixPolicy.border, borderRadius: BorderRadius.circular(2)),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(title, style: ThixPolicy.titleStyle.copyWith(fontWeight: FontWeight.w900)),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  controller: ctrl,
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  itemCount: list.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final e = list[i];
+                    return ListTile(
+                      leading: _avatar(e.imageUrl, e.title, 22),
+                      title: Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: e.subtitle != null
+                          ? Text(e.subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis)
+                          : null,
+                      onTap: () {
+                        Navigator.pop(context);
+                        e.onTap?.call();
                       },
-                    ),
-            ),
-            Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Af.night.withOpacity(0.42),
-                    Af.night.withOpacity(0.18),
-                    Af.night.withOpacity(0.82),
-                  ],
+                    );
+                  },
                 ),
               ),
-            ),
-            Positioned(
-              right: -54,
-              top: 54,
-              child: Container(
-                width: 190,
-                height: 190,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Af.gold.withOpacity(0.55),
-                    width: 2,
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              right: 18,
-              top: 92,
-              child: Text(
-                country.flag,
-                style: const TextStyle(fontSize: 76),
-              ),
-            ),
-            SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        _heroIconButton(
-                          icon: Icons.arrow_back_rounded,
-                          onTap: () {
-                            if (Navigator.of(context).canPop()) {
-                              Navigator.of(context).pop();
-                            } else {
-                              _selectCountry(null);
-                            }
-                          },
-                        ),
-                        const SizedBox(width: 12),
-                        Container(
-                          width: 42,
-                          height: 42,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [
-                                Color(0xFF0A3D91),
-                                Color(0xFF00A3FF),
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Text(
-                            'T',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 27,
-                              fontWeight: FontWeight.w900,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'THIX HUB',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                              Text(
-                                'Votre Hub, Votre Univers',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        _heroIconButton(
-                          icon: Icons.search_rounded,
-                          onTap: () {
-                            _openGlobalSearch(all, profiles);
-                          },
-                        ),
-                        if (isAdmin) ...[
-                          const SizedBox(width: 8),
-                          _heroIconButton(
-                            icon: Icons.admin_panel_settings_rounded,
-                            onTap: () {
-                              _openAdmin(
-                                kind: 'hero',
-                                country: country.code,
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                    const Spacer(),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 4,
-                          height: 76,
-                          decoration: BoxDecoration(
-                            color: Af.gold,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'AFRIQUE',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 34,
-                                  height: 1,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                              const Text(
-                                'DÉCOUVERTE',
-                                style: TextStyle(
-                                  color: Af.gold,
-                                  fontSize: 34,
-                                  height: 1.05,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      heroItem?.subtitle ??
-                          'Explorez l’Afrique.\n'
-                              'Découvrez ses peuples.\n'
-                              'Comprenez ses nations.',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        height: 1.25,
-                        fontStyle: FontStyle.italic,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        ElevatedButton.icon(
-                          onPressed: () {
-                            if (_country == null) {
-                              _selectCountry(country.code);
-                            } else {
-                              _openPractical(
-                                country: country,
-                                all: all,
-                                profiles: profiles,
-                                isAdmin: isAdmin,
-                              );
-                            }
-                          },
-                          icon: const Icon(
-                            Icons.explore_rounded,
-                            size: 19,
-                          ),
-                          label: Text(
-                            _country == null
-                                ? 'Découvrir l’Afrique'
-                                : 'Fiche pratique',
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Af.gold,
-                            foregroundColor: Af.navy,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 13,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            textStyle: const TextStyle(
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ),
-                        const Spacer(),
-                        if (_country == null &&
-                              MediaQuery.of(context).size.width > 380)
-                          Row(
-                            children: [
-                              for (final code
-                                  in _kFeaturedRotation)
-                                InkWell(
-                                  onTap: () => _setFeatured(code),
-                                  borderRadius:
-                                      BorderRadius.circular(999),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(
-                                      milliseconds: 240,
-                                    ),
-                                    width: code == _featured ? 24 : 8,
-                                    height: 8,
-                                    margin: const EdgeInsets.only(
-                                      left: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: code == _featured
-                                          ? Af.gold
-                                          : Colors.white54,
-                                      borderRadius:
-                                          BorderRadius.circular(999),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _heroIconButton({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        width: 42,
-        height: 42,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withOpacity(0.16),
-          border: Border.all(
-            color: Colors.white.withOpacity(0.28),
+            ],
           ),
         ),
-        child: Icon(icon, color: Colors.white, size: 22),
       ),
     );
   }
 
-  // ==========================================================================
-  // CHOIX DU PAYS
-  // ==========================================================================
-  Widget _countrySelector() {
-    final filtered = kCountries.where((country) {
-      return _region == 'Tous' || country.region == _region;
-    }).toList();
+  // ─── Données ────────────────────────────────────────────────────────────
+  List<AfricaItem> _itemsBy(String kind) => _all
+      .where((i) => i.kind == kind && (_country == null ? true : i.countryCode == _country))
+      .toList();
 
-    filtered.sort((a, b) {
-      final aIndex = _kPriorityCountries.indexOf(a.code);
-      final bIndex = _kPriorityCountries.indexOf(b.code);
-      final aRank = aIndex == -1 ? 999 : aIndex;
-      final bRank = bIndex == -1 ? 999 : bIndex;
-      if (aRank != bRank) return aRank.compareTo(bRank);
-      return a.name.compareTo(b.name);
-    });
+  _Entry _entryOf(AfricaItem i) => _Entry(
+        id: i.id,
+        title: i.title,
+        subtitle: i.subtitle,
+        imageUrl: i.thumbnailUrl,
+        tag: i.tag ??
+            (i.kind == 'news' && i.createdAt != null
+                ? DateFormat('dd MMM yyyy', 'fr_FR').format(i.createdAt!).toUpperCase()
+                : null),
+        onTap: () => _showDetail(i),
+      );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: _cardDecoration(radius: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  List<_Entry> _entries(String kind) => _itemsBy(kind).map(_entryOf).toList();
+
+  List<HeroSlide> _countrySlides() {
+    final slides = <HeroSlide>[];
+    final code = _country;
+    for (final i in _all.where((i) => i.kind == 'hero' && i.countryCode == code)) {
+      slides.add(HeroSlide(i.thumbnailUrl, onTap: () => _showDetail(i)));
+    }
+    if (code == kDrcCode) {
+      final banners = ref.watch(heroBannersProvider).valueOrNull ?? const <HeroBanner>[];
+      for (final b in banners) {
+        slides.add(HeroSlide(b.imageUrl));
+      }
+    }
+    return slides;
+  }
+
+  // ─── BUILD ──────────────────────────────────────────────────────────────
+  @override
+  Widget build(BuildContext context) {
+    _isAdmin = ref.watch(isAdminProvider).value ?? false;
+    _all = ref.watch(africaContentProvider).valueOrNull ?? const <AfricaItem>[];
+    _profiles = profilesOf(_all);
+    final country = countryByCode(_country);
+    _t = themeFor(_country, _profiles);
+    final isDrc = _country == kDrcCode;
+
+    final mapImages = _all
+        .where((i) => i.kind == 'hero' && i.countryCode == null)
+        .map((i) => i.thumbnailUrl)
+        .whereType<String>()
+        .where((u) => u.startsWith('http'))
+        .toList();
+
+    final moments = _itemsBy('moment');
+    final videos = _itemsBy('video');
+    final figures = _itemsBy('figure');
+    final authorities = _entries('authority');
+    final news = _entries('news');
+    final provinces = _entries('province');
+    final citizens = _entries('citizen');
+    final historical = _entries('historical');
+
+    final mq = MediaQuery.of(context);
+    final heroHeight = 430 + mq.padding.top;
+
+    final sheetChildren = <Widget>[
+      _chooser(),
+      const SizedBox(height: 16),
+      _countryCard(country),
+      const SizedBox(height: 22),
+      KeyedSubtree(key: _exploreKey, child: _exploreSection(country)),
+      const SizedBox(height: 18),
+      _afconBanner(country),
+      if (country == null) ...[
+        const SizedBox(height: 22),
+        _travelTools(),
+      ],
+      if (country != null) ...[
+        if (isDrc) ...[
+          const SizedBox(height: 22),
+          _drcAuthorities(),
+          const SizedBox(height: 18),
+          _drcNews(),
+          const SizedBox(height: 18),
+          _drcProvinces(),
+          const SizedBox(height: 18),
+          _drcCitizens(),
+        ] else ...[
+          if (authorities.isNotEmpty) ...[const SizedBox(height: 22), _authoritiesCard(authorities)],
+          if (news.isNotEmpty) ...[const SizedBox(height: 18), _newsCard(news)],
+          if (provinces.isNotEmpty) ...[const SizedBox(height: 18), _provincesCard(provinces)],
+          if (citizens.isNotEmpty) ...[const SizedBox(height: 18), _citizensCard(citizens)],
+        ],
+      ],
+      if (moments.isNotEmpty || (_isAdmin && country == null)) ...[
+        const SizedBox(height: 22),
+        _mediaSection(
+          kind: 'moment',
+          title: country == null ? 'Ce qui marque le temps' : 'Temps forts',
+          items: moments,
+        ),
+      ],
+      if (videos.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        _mediaSection(kind: 'video', title: 'Vidéos & Reportages', items: videos, video: true),
+      ],
+      if (figures.isNotEmpty || (_isAdmin && country == null)) ...[
+        const SizedBox(height: 18),
+        _figuresSection(figures),
+      ],
+      if (country != null) ...[
+        if (isDrc) ...[const SizedBox(height: 18), _drcHistorical(), const SizedBox(height: 18), _alertsRow()]
+        else if (historical.isNotEmpty) ...[const SizedBox(height: 18), _historicalCard(historical)],
+      ],
+    ];
+
+    return Scaffold(
+      backgroundColor: ThixPolicy.surfaceSoft,
+      extendBodyBehindAppBar: true,
+      floatingActionButton: _isAdmin
+          ? FloatingActionButton.extended(
+              onPressed: () => _openAdmin(kind: 'hero'),
+              backgroundColor: Af.gold,
+              foregroundColor: Af.navyDeep,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Publier', style: TextStyle(fontWeight: FontWeight.w900)),
+            )
+          : null,
+      body: SingleChildScrollView(
+        controller: _scrollCtrl,
+        physics: const BouncingScrollPhysics(),
+        child: Stack(
           children: [
-            Row(
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: heroHeight + 40,
+              child: const ColoredBox(color: Af.navyDeep),
+            ),
+            Column(
               children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Af.gold.withOpacity(0.16),
-                  ),
-                  child: const Icon(
-                    Icons.public_rounded,
-                    color: Color(0xFFB45309),
-                    size: 27,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Choisissez un pays',
-                        style: TextStyle(
-                          color: Af.navy,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      Text(
-                        'Découvrez un pays, sa culture et ses opportunités',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: _kMuted,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    setState(() => _region = 'Tous');
+                AfricaHeroHeader(
+                  anim: _bgCtrl,
+                  images: mapImages,
+                  onSearch: _openPicker,
+                  onCta: () {
+                    _selectCountry(null);
+                    _scrollToExplore();
                   },
-                  child: const Text('Voir tous'),
+                  onBack: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
+                  adminButton: _isAdmin ? _adminMenu() : null,
+                ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 110),
+                  decoration: const BoxDecoration(
+                    color: ThixPolicy.surfaceSoft,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+                  ),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 350),
+                    child: Column(
+                      key: ValueKey(_country ?? 'africa'),
+                      children: sheetChildren,
+                    ),
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 38,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: kRegions.length,
-                separatorBuilder: (_, __) {
-                  return const SizedBox(width: 8);
-                },
-                itemBuilder: (context, index) {
-                  final region = kRegions[index];
-                  final selected = region == _region;
-                  return InkWell(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      setState(() => _region = region);
-                    },
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: selected ? Af.navy : _kBg,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: selected ? Af.gold : _kBorder,
-                          width: selected ? 1.5 : 1,
-                        ),
-                      ),
-                      child: Text(
-                        region == 'Tous'
-                            ? 'Tous'
-                            : 'Afrique $region',
-                        style: TextStyle(
-                          color: selected ? Colors.white : Af.navy,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 112,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: filtered.length + 1,
-                separatorBuilder: (_, __) {
-                  return const SizedBox(width: 10);
-                },
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return _panAfricanCard();
-                  }
-                  return _countryCard(filtered[index - 1]);
-                },
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _panAfricanCard() {
-    final selected = _country == null;
-    return InkWell(
-      onTap: () => _selectCountry(null),
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        width: 92,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: selected ? Af.navy : _kBg,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected ? Af.gold : _kBorder,
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+  Widget _adminMenu() {
+    return PopupMenuButton<String>(
+      tooltip: 'Espace Admin',
+      onSelected: (v) => v == 'africa' ? _openAdmin() : _go('/mon-pays/admin'),
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: 'africa', child: Text('Publier du contenu Africa')),
+        PopupMenuItem(value: 'drc', child: Text('Espace admin RDC')),
+      ],
+      child: const Padding(
+        padding: EdgeInsets.all(8),
+        child: Icon(Icons.admin_panel_settings_rounded, color: Af.gold, size: 26),
+      ),
+    );
+  }
+
+  // ─── CHOISISSEZ UN PAYS ────────────────────────────────────────────────
+  Widget _chooser() {
+    final list = orderedCountries();
+    return Column(
+      children: [
+        Row(
           children: [
-            Icon(
-              Icons.public_rounded,
-              color: selected ? Af.gold : Af.navy,
-              size: 38,
+            Container(
+              width: 46,
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Af.gold.withOpacity(0.22),
+                shape: BoxShape.circle,
+              ),
+              child: const Text('🌍', style: TextStyle(fontSize: 26)),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Toute\nl’Afrique',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: selected ? Colors.white : Af.navy,
-                fontSize: 11.5,
-                height: 1.15,
-                fontWeight: FontWeight.w900,
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Choisissez un pays',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Af.navy)),
+                  Text('Découvrez un pays, sa culture et ses opportunités',
+                      style: TextStyle(fontSize: 11.5, color: ThixPolicy.textSecondary)),
+                ],
               ),
             ),
-            Text(
-              '54 pays',
-              style: TextStyle(
-                color: selected ? Colors.white70 : _kMuted,
-                fontSize: 10,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _countryCard(Country country) {
-    final selected = _country == country.code;
-    final featured = _country == null && _featured == country.code;
-
-    return InkWell(
-      onTap: () => _selectCountry(country.code),
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        width: 92,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: selected
-              ? Af.navy
-              : featured
-                  ? Af.gold.withOpacity(0.14)
-                  : _kBg,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected || featured ? Af.gold : _kBorder,
-            width: selected || featured ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              country.flag,
-              style: const TextStyle(fontSize: 42),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              country.code == kDrcCode ? 'RDC' : country.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: selected ? Colors.white : Af.navy,
-                fontSize: 11.5,
-                height: 1.12,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            Text(
-              country.capital,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: selected ? Colors.white70 : _kMuted,
-                fontSize: 9.5,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ==========================================================================
-  // BANNIÈRE PAYS MIS EN AVANT
-  // ==========================================================================
-  Widget _featuredCountryBanner({
-    required List<AfricaItem> all,
-    required Map<String, AfricaItem> profiles,
-    required Country country,
-    required bool isAdmin,
-  }) {
-    final theme = themeFor(country.code, profiles);
-    final profile = profiles[country.code];
-    final info = CountryPracticalInfo.fromProfile(
-      country,
-      profile,
-    );
-    final imageUrl = _imageUrlOf(profile);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: Container(
-          height: 238,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: theme.gradient,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (imageUrl != null)
-                CachedNetworkImage(
-                  imageUrl: imageUrl,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) {
-                    return const SizedBox.expand();
-                  },
-                ),
-              Container(
+            InkWell(
+              onTap: _openPicker,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [
-                      Colors.black.withOpacity(0.72),
-                      Colors.black.withOpacity(0.28),
-                      Colors.black.withOpacity(0.08),
-                    ],
-                  ),
+                  color: Af.navy.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-              ),
-              Positioned(
-                right: 14,
-                top: 14,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.48),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.place_rounded,
-                        color: Af.gold,
-                        size: 16,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        country.code == kDrcCode
-                            ? 'RDC'
-                            : country.name,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(18),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            country.flag,
-                            style: const TextStyle(fontSize: 42),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            country.code == kDrcCode
-                                ? 'RDC'
-                                : country.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 34,
-                              height: 1,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            profile?.subtitle ??
-                                theme.motto ??
-                                'Terre de cultures, de peuples '
-                                    'et de grandes découvertes',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              height: 1.25,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              if (_country == null) {
-                                _selectCountry(country.code);
-                              } else {
-                                _openPractical(
-                                  country: country,
-                                  all: all,
-                                  profiles: profiles,
-                                  isAdmin: isAdmin,
-                                );
-                              }
-                            },
-                            icon: const Icon(
-                              Icons.play_circle_outline_rounded,
-                              size: 19,
-                            ),
-                            label: Text(
-                              _country == null
-                                  ? 'Découvrir ${_shortCountryName(country)}'
-                                  : 'Infos pratiques',
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(
-                                color: Colors.white,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(999),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Container(
-                      width: 138,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.52),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.18),
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _statLine(
-                            icon: Icons.groups_rounded,
-                            label: 'Population',
-                            value: info.population ?? 'À compléter',
-                          ),
-                          const SizedBox(height: 10),
-                          _statLine(
-                            icon: Icons.location_city_rounded,
-                            label: 'Capitale',
-                            value: country.capital,
-                          ),
-                          const SizedBox(height: 10),
-                          _statLine(
-                            icon: Icons.translate_rounded,
-                            label: 'Langues',
-                            value: info.languages ?? 'À compléter',
-                          ),
-                        ],
-                      ),
-                    ),
+                    Text('Voir tous',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: Af.navy)),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: Af.navy),
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ),
-    );
-  }
-
-  Widget _statLine({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: Af.gold, size: 19),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 10,
-                ),
-              ),
-              Text(
-                value,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ],
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 98,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            itemCount: list.length + 1,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (_, i) {
+              if (i == 0) return _flagChip('🌍', 'Afrique', _country == null, () => _selectCountry(null));
+              final c = list[i - 1];
+              return _flagChip(c.flag, c.name, _country == c.code, () => _selectCountry(c.code));
+            },
           ),
         ),
       ],
     );
   }
 
-  // ==========================================================================
-  // GRILLE EXPLORER
-  // ==========================================================================
-  Widget _exploreGrid({
-    required List<AfricaItem> all,
-    required Map<String, AfricaItem> profiles,
-    required Country country,
-    required bool isAdmin,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 4,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: Af.gold,
-                  borderRadius: BorderRadius.circular(3),
-                ),
+  Widget _flagChip(String flag, String name, bool selected, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: SizedBox(
+        width: 76,
+        child: Column(
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              width: 72,
+              height: 66,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ThixPolicy.card,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: selected ? Af.gold : Colors.transparent, width: 2.2),
+                boxShadow: selected
+                    ? [BoxShadow(color: Af.gold.withOpacity(0.35), blurRadius: 12, offset: const Offset(0, 4))]
+                    : ThixPolicy.shadowCard(opacity: 0.06),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Explorez ${_shortCountryName(country)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Af.navy,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  _openGlobalSearch(all, profiles);
-                },
-                child: const Text('Voir plus'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _kExploreTiles.length,
-            gridDelegate:
-                const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 4,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.72,
+              child: Text(flag, style: const TextStyle(fontSize: 36)),
             ),
-            itemBuilder: (context, index) {
-              final def = _kExploreTiles[index];
-              final items = _itemsByKinds(
-                all,
-                def.kinds,
-                countryCode: country.code,
-                includePanAfrican: def.kinds.contains('news'),
-              );
-              return _exploreTile(
-                def: def,
-                items: items,
-                all: all,
-                profiles: profiles,
-                country: country,
-                isAdmin: isAdmin,
-              );
-            },
-          ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
+                color: Af.navy,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _exploreTile({
-    required _ExploreTileDef def,
-    required List<AfricaItem> items,
-    required List<AfricaItem> all,
-    required Map<String, AfricaItem> profiles,
-    required Country country,
-    required bool isAdmin,
-  }) {
-    final imageItem = items.firstWhere(
-      (item) => _imageUrlOf(item) != null,
-      orElse: () => const AfricaItem(
-        id: '',
-        kind: '',
-        countryCode: null,
-        title: '',
-      ),
+  // ─── CARTE PAYS / AFRIQUE ──────────────────────────────────────────────
+  Widget _countryCard(Country? c) {
+    final slides = _countrySlides();
+    if (c == null) {
+      return CountryHeroCard(
+        theme: kPanTheme,
+        slides: slides,
+        anim: _bgCtrl,
+        flag: '🌍',
+        title: 'Afrique',
+        motto: '54 nations, un seul continent',
+        locationLabel: 'Afrique',
+        ctaLabel: "Découvrir l'Afrique",
+        stats: const [
+          StatLine(Icons.groups_rounded, 'Population', '≈ 1,5 Md'),
+          StatLine(Icons.public_rounded, 'Pays', '54'),
+          StatLine(Icons.landscape_rounded, 'Superficie', '≈ 30,3 M km²'),
+        ],
+        onCta: _scrollToExplore,
+      );
+    }
+    final f = factsFor(c, _profiles);
+    final profile = _profiles[c.code];
+    return CountryHeroCard(
+      theme: _t,
+      slides: slides,
+      anim: _bgCtrl,
+      flag: c.flag,
+      title: (profile?.title.isNotEmpty == true) ? profile!.title : c.name,
+      motto: (_t.motto ?? '').isNotEmpty ? _t.motto! : 'Capitale : ${c.capital}',
+      locationLabel: c.name,
+      ctaLabel: 'Découvrir ${withArt(c)}',
+      stats: [
+        StatLine(Icons.groups_rounded, 'Population', f.population),
+        StatLine(Icons.account_balance_rounded, 'Capitale', f.capital),
+        StatLine(Icons.translate_rounded, 'Langues', f.languages),
+      ],
+      onCta: _scrollToExplore,
     );
-    final imageUrl = _imageUrlOf(imageItem);
+  }
 
+  // ─── EXPLOREZ ──────────────────────────────────────────────────────────
+  Widget _exploreSection(Country? c) {
+    final title = c == null ? "Explorez l'Afrique" : 'Explorez ${withArt(c)}';
+    return Column(
+      children: [
+        Row(
+          children: [
+            Container(width: 4, height: 22, color: _t.accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Af.navy)),
+            ),
+            InkWell(
+              onTap: () {
+                if (c == null) {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AllServicesPage()));
+                } else {
+                  openAllOfCountry(context, c);
+                }
+              },
+              child: const Padding(
+                padding: EdgeInsets.all(4),
+                child: Row(
+                  children: [
+                    Text('Voir plus',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Af.royal)),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: Af.royal),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        GridView.count(
+          crossAxisCount: 4,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.8,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          children: c == null
+              ? [
+                  for (final k in kAfricaTileKeys)
+                    () {
+                      final s = serviceByKey(k);
+                      return _tile(s.tileLabel, s.emoji, () => openService(context, s));
+                    }(),
+                ]
+              : [
+                  for (final t in kCountryTiles) _tile(t.label, t.emoji, () => openCountryTile(context, t, c)),
+                ],
+        ),
+      ],
+    );
+  }
+
+  Widget _tile(String label, String emoji, VoidCallback onTap) {
     return InkWell(
-      onTap: () {
-        if (def.isPractical) {
-          _openPractical(
-            country: country,
-            all: all,
-            profiles: profiles,
-            isAdmin: isAdmin,
-          );
-          return;
-        }
-        _openKindList(
-          title: def.label.replaceAll('\n', ' '),
-          items: items,
-          profiles: profiles,
-          kind: def.adminKind,
-          countryCode: country.code,
-          isAdmin: isAdmin,
-        );
-      },
+      onTap: onTap,
       borderRadius: BorderRadius.circular(18),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(color: _kBorder),
+            color: Af.cream,
+            boxShadow: ThixPolicy.shadowCard(opacity: 0.05),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (imageUrl != null)
-                      CachedNetworkImage(
-                        imageUrl: imageUrl,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) {
-                          return const SizedBox.expand();
-                        },
-                      )
-                    else
-                      Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              def.color.withOpacity(0.16),
-                              def.color.withOpacity(0.38),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                        ),
-                        child: Icon(
-                          def.icon,
-                          color: def.color,
-                          size: 38,
-                        ),
-                      ),
-                    if (items.isNotEmpty)
-                      Positioned(
-                        right: 7,
-                        top: 7,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Af.navy,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${items.length}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(9, 8, 7, 9),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        def.label,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Af.navy,
-                          fontSize: 10.5,
-                          height: 1.15,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
+                flex: 11,
+                child: Container(
+                  width: double.infinity,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFFD9E6FF), Color(0xFFEFF4FF)],
                     ),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      color: _kMuted,
-                      size: 17,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ==========================================================================
-  // SECTIONS PANAFRICAINES
-  // ==========================================================================
-  List<Widget> _panAfricanSections({
-    required List<AfricaItem> all,
-    required Map<String, AfricaItem> profiles,
-    required bool isAdmin,
-  }) {
-    final sections = <Widget>[];
-
-    void addSection(Widget section) {
-      if (sections.isNotEmpty) {
-        sections.add(const SizedBox(height: 16));
-      }
-      sections.add(section);
-    }
-
-    final wonders = _itemsByKinds(all, const ['wonder']);
-    if (wonders.isNotEmpty) {
-      addSection(
-        _sectionCard(
-          title: 'Merveilles & destinations',
-          subtitle: 'Lieux emblématiques du continent',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(kind: 'wonder', country: _featured);
-            } else {
-              _openKindList(
-                title: 'Merveilles & destinations',
-                items: wonders,
-                profiles: profiles,
-                kind: 'wonder',
-                countryCode: null,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: _horizontalCards(
-            items: wonders,
-            profiles: profiles,
-          ),
-        ),
-      );
-    }
-
-    final cultures = _itemsByKinds(
-      all,
-      const ['culture', 'people', 'recipe'],
-    );
-    if (cultures.isNotEmpty) {
-      addSection(
-        _sectionCard(
-          title: 'Cultures & peuples',
-          subtitle: 'Traditions, communautés et saveurs',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(kind: 'culture', country: _featured);
-            } else {
-              _openKindList(
-                title: 'Cultures & peuples',
-                items: cultures,
-                profiles: profiles,
-                kind: 'culture',
-                countryCode: null,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: _horizontalCards(
-            items: cultures,
-            profiles: profiles,
-          ),
-        ),
-      );
-    }
-
-    final languages = _itemsByKinds(
-      all,
-      const ['language', 'language_lesson', 'proverb'],
-    );
-    if (languages.isNotEmpty) {
-      addSection(
-        _sectionCard(
-          title: 'Langues & proverbes',
-          subtitle: 'Apprendre quelques mots chaque jour',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(
-                kind: 'language_lesson',
-                country: _featured,
-              );
-            } else {
-              _openKindList(
-                title: 'Langues & proverbes',
-                items: languages,
-                profiles: profiles,
-                kind: 'language',
-                countryCode: null,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: _horizontalCards(
-            items: languages,
-            profiles: profiles,
-          ),
-        ),
-      );
-    }
-
-    final figures = _itemsByKinds(
-      all,
-      const ['figure', 'artist', 'citizen'],
-    );
-    if (figures.isNotEmpty) {
-      addSection(
-        _sectionCard(
-          title: 'Figures emblématiques',
-          subtitle: 'Artistes, talents et personnalités',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(kind: 'figure', country: _featured);
-            } else {
-              _openKindList(
-                title: 'Figures emblématiques',
-                items: figures,
-                profiles: profiles,
-                kind: 'figure',
-                countryCode: null,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: _avatarCards(
-            items: figures,
-            profiles: profiles,
-          ),
-        ),
-      );
-    }
-
-    final events = _itemsByKinds(
-      all,
-      const ['event', 'festival', 'moment'],
-    );
-    if (events.isNotEmpty) {
-      addSection(
-        _sectionCard(
-          title: 'Événements & temps forts',
-          subtitle: 'Festivals, rendez-vous et moments marquants',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(kind: 'event', country: _featured);
-            } else {
-              _openKindList(
-                title: 'Événements & temps forts',
-                items: events,
-                profiles: profiles,
-                kind: 'event',
-                countryCode: null,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: _horizontalCards(
-            items: events,
-            profiles: profiles,
-          ),
-        ),
-      );
-    }
-
-    if (sections.isNotEmpty) {
-      sections.add(const SizedBox(height: 16));
-    }
-    return sections;
-  }
-
-  // ==========================================================================
-  // SECTIONS DU PAYS / FOCUS RDC
-  // ==========================================================================
-  List<Widget> _countrySections({
-    required List<AfricaItem> all,
-    required Map<String, AfricaItem> profiles,
-    required Country country,
-    required bool isAdmin,
-    required bool isFocus,
-  }) {
-    final sections = <Widget>[];
-    final shortName = _shortCountryName(country);
-    final displayName =
-        country.code == kDrcCode ? 'RDC' : country.name;
-
-    void addSection(Widget section) {
-      if (sections.isNotEmpty) {
-        sections.add(const SizedBox(height: 16));
-      }
-      sections.add(section);
-    }
-
-    if (isFocus) {
-      addSection(
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Text(
-                country.flag,
-                style: const TextStyle(fontSize: 34),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Focus RDC',
-                      style: TextStyle(
-                        color: Af.navy,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    Text(
-                      'Autorités, provinces, citoyens et actualités',
-                      style: TextStyle(
-                        color: _kMuted,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              TextButton(
-                onPressed: () => _selectCountry(country.code),
-                child: const Text('Ouvrir'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final authorities = _itemsByKinds(
-      all,
-      const ['authority'],
-      countryCode: country.code,
-    );
-    if (authorities.isNotEmpty || isAdmin) {
-      addSection(
-        _sectionCard(
-          title: 'Institutions & autorités',
-          subtitle: 'Responsables et institutions de $shortName',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(
-                kind: 'authority',
-                country: country.code,
-              );
-            } else {
-              _openKindList(
-                title: 'Institutions & autorités',
-                items: authorities,
-                profiles: profiles,
-                kind: 'authority',
-                countryCode: country.code,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: authorities.isEmpty
-              ? _emptyState(
-                  message:
-                      'Aucune autorité publiée pour $displayName.',
-                  isAdmin: isAdmin,
-                  onAdd: () {
-                    _openAdmin(
-                      kind: 'authority',
-                      country: country.code,
-                    );
-                  },
-                )
-              : _avatarCards(
-                  items: authorities,
-                  profiles: profiles,
-                ),
-        ),
-      );
-    }
-
-    final news = _itemsByKinds(
-      all,
-      const ['news'],
-      countryCode: country.code,
-      includePanAfrican: true,
-    );
-    if (news.isNotEmpty || isAdmin) {
-      addSection(
-        _sectionCard(
-          title: 'Actualités',
-          subtitle: 'Informations publiées pour $shortName',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(kind: 'news', country: country.code);
-            } else {
-              _openKindList(
-                title: 'Actualités',
-                items: news,
-                profiles: profiles,
-                kind: 'news',
-                countryCode: country.code,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: news.isEmpty
-              ? _emptyState(
-                  message:
-                      'Aucune actualité publiée pour $displayName.',
-                  isAdmin: isAdmin,
-                  onAdd: () {
-                    _openAdmin(
-                      kind: 'news',
-                      country: country.code,
-                    );
-                  },
-                )
-              : _newsList(
-                  items: news,
-                  profiles: profiles,
-                ),
-        ),
-      );
-    }
-
-    final provinces = _itemsByKinds(
-      all,
-      const ['province'],
-      countryCode: country.code,
-    );
-    if (provinces.isNotEmpty || isAdmin) {
-      addSection(
-        _sectionCard(
-          title: country.code == kDrcCode
-              ? 'Provinces de la RDC'
-              : 'Provinces & régions',
-          subtitle: 'Territoires et chefs-lieux',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(
-                kind: 'province',
-                country: country.code,
-              );
-            } else {
-              _openKindList(
-                title: 'Provinces & régions',
-                items: provinces,
-                profiles: profiles,
-                kind: 'province',
-                countryCode: country.code,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: provinces.isEmpty
-              ? _emptyState(
-                  message:
-                      'Aucune province publiée pour $displayName.',
-                  isAdmin: isAdmin,
-                  onAdd: () {
-                    _openAdmin(
-                      kind: 'province',
-                      country: country.code,
-                    );
-                  },
-                )
-              : _provinceGrid(
-                  items: provinces,
-                  profiles: profiles,
-                ),
-        ),
-      );
-    }
-
-    final citizens = _itemsByKinds(
-      all,
-      const ['citizen', 'figure', 'artist'],
-      countryCode: country.code,
-    );
-    if (citizens.isNotEmpty || isAdmin) {
-      addSection(
-        _sectionCard(
-          title: 'Citoyens remarquables',
-          subtitle: 'Talents et personnalités de $shortName',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(
-                kind: 'citizen',
-                country: country.code,
-              );
-            } else {
-              _openKindList(
-                title: 'Citoyens remarquables',
-                items: citizens,
-                profiles: profiles,
-                kind: 'citizen',
-                countryCode: country.code,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: citizens.isEmpty
-              ? _emptyState(
-                  message:
-                      'Aucun citoyen publié pour $displayName.',
-                  isAdmin: isAdmin,
-                  onAdd: () {
-                    _openAdmin(
-                      kind: 'citizen',
-                      country: country.code,
-                    );
-                  },
-                )
-              : _avatarCards(
-                  items: citizens,
-                  profiles: profiles,
-                ),
-        ),
-      );
-    }
-
-    final historical = _itemsByKinds(
-      all,
-      const ['historical'],
-      countryCode: country.code,
-    );
-    if (historical.isNotEmpty || isAdmin) {
-      addSection(
-        _sectionCard(
-          title: 'Figures historiques',
-          subtitle: 'Mémoire et histoire de $shortName',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(
-                kind: 'historical',
-                country: country.code,
-              );
-            } else {
-              _openKindList(
-                title: 'Figures historiques',
-                items: historical,
-                profiles: profiles,
-                kind: 'historical',
-                countryCode: country.code,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: historical.isEmpty
-              ? _emptyState(
-                  message:
-                      'Aucune figure historique publiée pour $displayName.',
-                  isAdmin: isAdmin,
-                  onAdd: () {
-                    _openAdmin(
-                      kind: 'historical',
-                      country: country.code,
-                    );
-                  },
-                )
-              : _avatarCards(
-                  items: historical,
-                  profiles: profiles,
-                ),
-        ),
-      );
-    }
-
-    final moments = _itemsByKinds(
-      all,
-      const ['moment', 'event', 'festival'],
-      countryCode: country.code,
-      includePanAfrican: true,
-    );
-    if (moments.isNotEmpty) {
-      addSection(
-        _sectionCard(
-          title: 'Temps forts & événements',
-          subtitle: 'Rendez-vous marquants de $shortName',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(kind: 'event', country: country.code);
-            } else {
-              _openKindList(
-                title: 'Temps forts & événements',
-                items: moments,
-                profiles: profiles,
-                kind: 'event',
-                countryCode: country.code,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: _horizontalCards(
-            items: moments,
-            profiles: profiles,
-          ),
-        ),
-      );
-    }
-
-    final videos = _itemsByKinds(
-      all,
-      const ['video'],
-      countryCode: country.code,
-      includePanAfrican: true,
-    );
-    if (videos.isNotEmpty) {
-      addSection(
-        _sectionCard(
-          title: 'Vidéos & reportages',
-          subtitle: 'Images et récits de $shortName',
-          actionLabel: isAdmin ? 'Ajouter' : 'Tout voir',
-          onAction: () {
-            if (isAdmin) {
-              _openAdmin(kind: 'video', country: country.code);
-            } else {
-              _openKindList(
-                title: 'Vidéos & reportages',
-                items: videos,
-                profiles: profiles,
-                kind: 'video',
-                countryCode: country.code,
-                isAdmin: isAdmin,
-              );
-            }
-          },
-          child: _horizontalCards(
-            items: videos,
-            profiles: profiles,
-            showPlay: true,
-          ),
-        ),
-      );
-    }
-
-    if ((sections.isEmpty ||
-            (isFocus && sections.length == 1)) &&
-        !isAdmin) {
-      addSection(
-        _sectionCard(
-          title: 'Contenus de $shortName',
-          subtitle: 'Publication en préparation',
-          child: _emptyState(
-            message:
-                'Les contenus de $displayName arrivent bientôt. '
-                'Utilise la fiche pratique, le comparateur et la '
-                'vérification visa dans le hub ci-dessus.',
-            isAdmin: false,
-          ),
-        ),
-      );
-    }
-
-    if (sections.isNotEmpty) {
-      sections.add(const SizedBox(height: 16));
-    }
-    return sections;
-  }
-
-  // ==========================================================================
-  // CARTES ET LISTES
-  // ==========================================================================
-  Widget _sectionCard({
-    required String title,
-    String? subtitle,
-    String? actionLabel,
-    VoidCallback? onAction,
-    required Widget child,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: _cardDecoration(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 4,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: Af.gold,
-                    borderRadius: BorderRadius.circular(3),
                   ),
+                  child: Text(emoji, style: const TextStyle(fontSize: 34)),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+              Expanded(
+                flex: 9,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
                     children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Af.navy,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
+                      Expanded(
+                        child: Text(
+                          label,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: _kMuted,
-                            fontSize: 11.5,
-                          ),
+                              fontSize: 9.8, fontWeight: FontWeight.w800, color: Af.navy, height: 1.2),
                         ),
-                      ],
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 14, color: Af.navy),
                     ],
                   ),
                 ),
-                if (actionLabel != null && onAction != null)
-                  TextButton(
-                    onPressed: onAction,
-                    child: Text(actionLabel),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            child,
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _emptyState({
-    required String message,
-    required bool isAdmin,
-    VoidCallback? onAdd,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: _kBg,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          const Icon(
-            Icons.inbox_rounded,
-            color: _kMuted,
-            size: 34,
+  // ─── AFCON 2027 ────────────────────────────────────────────────────────
+  Widget _afconBanner(Country? c) {
+    final who = c == null ? "L'Afrique" : capitalizeFirst(withArt(c));
+    return InkWell(
+      onTap: _openAfcon,
+      borderRadius: BorderRadius.circular(20),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          height: 104,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(colors: [Af.navyDeep, Af.navy, Color(0xFF123C97)]),
           ),
-          const SizedBox(height: 10),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: _kMuted,
-              height: 1.35,
+          child: Stack(
+            children: [
+              Positioned(
+                right: -6,
+                bottom: -14,
+                child: Opacity(opacity: 0.9, child: const Text('⚽', style: TextStyle(fontSize: 76))),
+              ),
+              Positioned(
+                left: 12,
+                top: 14,
+                child: const Text('🏆', style: TextStyle(fontSize: 58)),
+              ),
+              Positioned(
+                left: 84,
+                right: 70,
+                top: 12,
+                bottom: 12,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('AFCON 2027',
+                        style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+                    Text('$who vibre au rythme du football africain !',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 11.5, height: 1.25)),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Af.gold,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text("Découvrir l'AFCON 2027",
+                              style: TextStyle(color: Af.navyDeep, fontWeight: FontWeight.w900, fontSize: 11)),
+                          Icon(Icons.chevron_right_rounded, size: 14, color: Af.navyDeep),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ─── OUTILS VOYAGEUR (Afrique) ─────────────────────────────────────────
+  Widget _travelTools() {
+    final tools = ['itineraire', 'checklist', 'sos', 'traducteur', 'quiz'].map(serviceByKey).toList();
+    return Column(
+      children: [
+        _header('Préparez votre voyage', onAction: () {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const AllServicesPage()));
+        }, action: 'Tous les services'),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 128,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            itemCount: tools.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final s = tools[i];
+              final g = Af.palettes[i % Af.palettes.length];
+              return InkWell(
+                onTap: () => openService(context, s),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  width: 170,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: g,
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(s.emoji, style: const TextStyle(fontSize: 30)),
+                      const Spacer(),
+                      Text(s.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, height: 1.15)),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ─── SECTIONS MULTIMÉDIA ───────────────────────────────────────────────
+  Widget _header(String title, {String? action, VoidCallback? onAction, VoidCallback? onAdd}) {
+    return Row(
+      children: [
+        Container(width: 4, height: 22, color: _t.accent),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Af.navy)),
+        ),
+        if (onAdd != null && _isAdmin)
+          InkWell(
+            onTap: onAdd,
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(color: Af.red.withOpacity(0.1), shape: BoxShape.circle),
+              child: const Icon(Icons.add_rounded, size: 16, color: Af.red),
             ),
           ),
-          if (isAdmin && onAdd != null) ...[
-            const SizedBox(height: 12),
-            ElevatedButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Publier le premier contenu'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Af.navy,
-                foregroundColor: Colors.white,
+        if (action != null && onAction != null)
+          InkWell(
+            onTap: onAction,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  Text(action,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Af.royal)),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: Af.royal),
+                ],
               ),
             ),
-          ],
-        ],
-      ),
+          ),
+      ],
     );
   }
 
-  Widget _horizontalCards({
+  Widget _mediaSection({
+    required String kind,
+    required String title,
     required List<AfricaItem> items,
-    required Map<String, AfricaItem> profiles,
-    bool showPlay = false,
+    bool video = false,
   }) {
-    final visible = items.take(12).toList();
-    return SizedBox(
-      height: 166,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        itemCount: visible.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          return _itemCard(
-            item: visible[index],
-            profiles: profiles,
-            showPlay: showPlay,
-          );
-        },
-      ),
+    return Column(
+      children: [
+        _header(title, onAdd: () => _openAdmin(kind: kind)),
+        const SizedBox(height: 12),
+        if (items.isEmpty)
+          _empty('Aucun contenu. Utilisez + pour en ajouter.')
+        else
+          SizedBox(
+            height: video ? 170 : 160,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) => _mediaCard(items[i], i),
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _itemCard({
-    required AfricaItem item,
-    required Map<String, AfricaItem> profiles,
-    bool showPlay = false,
-  }) {
-    final theme = themeFor(item.countryCode, profiles);
-    final imageUrl = _imageUrlOf(item);
-    final country = countryByCode(item.countryCode);
-    final tag = item.tag ?? kindDefFor(item.kind).label;
+  Widget _mediaCard(AfricaItem m, int index) {
+    final g = m.countryCode != null ? themeFor(m.countryCode, _profiles).gradient : Af.palettes[index % Af.palettes.length];
+    final th = themeFor(m.countryCode ?? _country, _profiles);
+    final img = m.thumbnailUrl;
+    final has = (img ?? '').startsWith('http');
+    final c = countryByCode(m.countryCode);
 
     return InkWell(
-      onTap: () => _showItemDetail(item, profiles),
-      borderRadius: BorderRadius.circular(18),
+      onTap: () => _showDetail(m),
+      borderRadius: BorderRadius.circular(20),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
-          width: 232,
+          width: 235,
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: theme.gradient,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+            gradient: LinearGradient(colors: g, begin: Alignment.topLeft, end: Alignment.bottomRight),
           ),
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (imageUrl != null)
-                CachedNetworkImage(
-                  imageUrl: imageUrl,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) {
-                    return const SizedBox.expand();
-                  },
-                ),
-              Container(
+              if (has)
+                CachedNetworkImage(imageUrl: img!, fit: BoxFit.cover, errorWidget: (_, __, ___) => const SizedBox()),
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withOpacity(0.04),
-                      Colors.black.withOpacity(0.84),
-                    ],
+                    colors: [Colors.black.withOpacity(0.05), Colors.black.withOpacity(0.8)],
                   ),
                 ),
               ),
-              Positioned(
-                left: 10,
-                top: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Af.gold,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    tag.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Af.navy,
-                      fontSize: 8,
-                      fontWeight: FontWeight.w900,
+              if (m.hasVideo)
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.black.withOpacity(0.55),
+                      border: Border.all(color: th.accent, width: 1.5),
                     ),
+                    child: Icon(Icons.play_arrow_rounded, color: th.accent, size: 28),
                   ),
                 ),
-              ),
-              if (showPlay || item.hasVideo)
-                const Center(
-                  child: Icon(
-                    Icons.play_circle_fill_rounded,
-                    color: Colors.white,
-                    size: 52,
+              if (c != null && _country == null)
+                Positioned(
+                  right: 10,
+                  top: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(8)),
+                    child: Text(c.flag, style: const TextStyle(fontSize: 14)),
                   ),
                 ),
-              Positioned(
-                left: 12,
-                right: 12,
-                bottom: 12,
+              Padding(
+                padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (country != null)
-                      Text(
-                        '${country.flag} ${country.name}',
-                        maxLines: 1,
+                    if (m.tag != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(color: th.accent, borderRadius: BorderRadius.circular(6)),
+                        child: Text(m.tag!.toUpperCase(),
+                            style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: th.onAccent)),
+                      ),
+                    const SizedBox(height: 6),
+                    Text(m.title,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: Af.gold,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    if (item.subtitle != null) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        item.subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
+                            color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900, height: 1.15)),
+                    if (m.subtitle != null)
+                      Text(m.subtitle!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 11)),
                   ],
                 ),
               ),
@@ -2466,1004 +949,702 @@ class _MonPaysPageState extends ConsumerState<MonPaysPage> {
     );
   }
 
-  Widget _avatarCards({
-    required List<AfricaItem> items,
-    required Map<String, AfricaItem> profiles,
-  }) {
-    final visible = items.take(16).toList();
-    return SizedBox(
-      height: 166,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        itemCount: visible.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          final item = visible[index];
-          final imageUrl = _imageUrlOf(item);
-          final theme = themeFor(item.countryCode, profiles);
-
-          return InkWell(
-            onTap: () => _showItemDetail(item, profiles),
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              width: 118,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: _kBg,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: _kBorder),
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: theme.gradient,
-                      ),
-                      border: Border.all(
-                        color: Af.gold,
-                        width: 2,
-                      ),
-                    ),
-                    child: ClipOval(
-                      child: imageUrl == null
-                          ? Center(
-                              child: Text(
-                                initialsOf(item.title),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            )
-                          : CachedNetworkImage(
-                              imageUrl: imageUrl,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) {
-                                return Center(
-                                  child: Text(
-                                    initialsOf(item.title),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
+  Widget _figuresSection(List<AfricaItem> figures) {
+    return Column(
+      children: [
+        _header('Figures emblématiques', onAdd: () => _openAdmin(kind: 'figure')),
+        const SizedBox(height: 12),
+        if (figures.isEmpty)
+          _empty('Aucune figure. Utilisez + pour en ajouter.')
+        else
+          SizedBox(
+            height: 150,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: figures.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final f = figures[i];
+                final c = countryByCode(f.countryCode);
+                return InkWell(
+                  onTap: () => _showDetail(f),
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    width: 104,
+                    child: Column(
+                      children: [
+                        ProfileAvatar(
+                            imageUrl: f.imageUrl,
+                            name: f.title,
+                            radius: 36,
+                            theme: themeFor(f.countryCode ?? _country, _profiles)),
+                        const SizedBox(height: 8),
+                        Text(f.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w800, color: Af.navy, height: 1.2)),
+                        Text('${c?.flag ?? '🌍'} ${f.subtitle ?? ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ThixPolicy.microStyle),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 9),
-                  Text(
-                    item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Af.navy,
-                      fontSize: 11.5,
-                      height: 1.15,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  if (item.subtitle != null) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      item.subtitle!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: _kMuted,
-                        fontSize: 10,
-                        height: 1.15,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+                );
+              },
             ),
-          );
-        },
-      ),
+          ),
+      ],
     );
   }
 
-  Widget _newsList({
-    required List<AfricaItem> items,
-    required Map<String, AfricaItem> profiles,
-  }) {
-    final visible = items.take(5).toList();
+  // ═══════════════════════════════════════════════════════════════════════
+  // SECTIONS PAR PAYS (design commun, données RDC ou admin)
+  // ═══════════════════════════════════════════════════════════════════════
+  Widget _avatar(String? url, String name, double r) {
+    final has = (url ?? '').startsWith('http');
+    return CircleAvatar(
+      radius: r,
+      backgroundColor: _t.primary,
+      backgroundImage: has ? CachedNetworkImageProvider(url!) : null,
+      child: has
+          ? null
+          : Text(initialsOf(name),
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: r * 0.6)),
+    );
+  }
+
+  Widget _card(Widget child) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: ThixPolicy.card,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: ThixPolicy.shadowCard(opacity: 0.05),
+        ),
+        child: child,
+      );
+
+  // ─── Autorités ─────────────────────────────────────────────────────────
+  Widget _authoritiesCard(List<_Entry> list, {String? firstTag, VoidCallback? onAction, VoidCallback? onAdd}) {
+    return _card(Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _header('Les Hautes Autorités',
+            action: 'Annuaire',
+            onAction: onAction ?? () => _showAll('Les Hautes Autorités', list),
+            onAdd: onAdd ?? () => _openAdmin(kind: 'authority')),
+        const SizedBox(height: 12),
+        if (list.isEmpty) _empty('Aucune autorité enregistrée') else _authoritiesBlock(list, firstTag),
+      ],
+    ));
+  }
+
+  Widget _authoritiesBlock(List<_Entry> list, String? firstTag) {
+    final first = list.first;
+    final others = list.skip(1).take(3).toList();
     return Column(
       children: [
-        for (var index = 0; index < visible.length; index++) ...[
-          _newsRow(
-            item: visible[index],
-            profiles: profiles,
+        InkWell(
+          onTap: first.onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: ThixPolicy.card,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: _t.accent.withOpacity(0.7), width: 1.5),
+            ),
+            child: Row(
+              children: [
+                ProfileAvatar(imageUrl: first.imageUrl, name: first.title, radius: 32, theme: _t),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(color: _t.night, borderRadius: BorderRadius.circular(6)),
+                        child: Text((firstTag ?? first.tag ?? 'HAUTE AUTORITÉ').toUpperCase(),
+                            style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: _t.accent)),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(first.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Af.navy)),
+                      if (first.subtitle != null)
+                        Text(first.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: ThixPolicy.microStyle),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: Af.navy),
+              ],
+            ),
           ),
-          if (index != visible.length - 1)
-            const Divider(height: 22),
+        ),
+        if (others.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: others
+                .map((e) => Expanded(
+                      child: InkWell(
+                        onTap: e.onTap,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Column(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: _t.primary.withOpacity(0.5), width: 1.5),
+                                ),
+                                child: _avatar(e.imageUrl, e.title, 26),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(e.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Af.navy)),
+                              Text(e.subtitle ?? '',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: ThixPolicy.microStyle.copyWith(height: 1.25)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
         ],
       ],
     );
   }
 
-  Widget _newsRow({
-    required AfricaItem item,
-    required Map<String, AfricaItem> profiles,
-  }) {
-    final imageUrl = _imageUrlOf(item);
-    final country = countryByCode(item.countryCode);
-    final date = item.createdAt;
-
-    return InkWell(
-      onTap: () => _showItemDetail(item, profiles),
-      borderRadius: BorderRadius.circular(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              width: 72,
-              height: 72,
-              color: _kBg,
-              child: imageUrl == null
-                  ? const Icon(
-                      Icons.newspaper_rounded,
-                      color: Af.navy,
-                      size: 30,
-                    )
-                  : CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) {
-                        return const Icon(
-                          Icons.newspaper_rounded,
-                          color: Af.navy,
-                          size: 30,
-                        );
-                      },
+  // ─── Actualités ────────────────────────────────────────────────────────
+  Widget _newsCard(List<_Entry> list, {VoidCallback? onAction, VoidCallback? onAdd}) {
+    return _card(Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _header('À la Une',
+            action: 'Tout lire',
+            onAction: onAction ?? () => _showAll('À la Une', list),
+            onAdd: onAdd ?? () => _openAdmin(kind: 'news')),
+        const SizedBox(height: 12),
+        if (list.isEmpty)
+          _empty('Aucune actualité disponible')
+        else
+          SizedBox(
+            height: 168,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (_, i) {
+                final e = list[i];
+                final has = (e.imageUrl ?? '').isNotEmpty;
+                return InkWell(
+                  onTap: e.onTap,
+                  child: Container(
+                    width: 150,
+                    decoration: BoxDecoration(
+                      color: ThixPolicy.card,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: ThixPolicy.border),
                     ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  [
-                    if (country != null)
-                      '${country.flag} ${country.name}',
-                    if (item.tag != null) item.tag!,
-                    if (date != null)
-                      '${date.day.toString().padLeft(2, '0')}/'
-                          '${date.month.toString().padLeft(2, '0')}/'
-                          '${date.year}',
-                  ].join(' • '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xFFB45309),
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  item.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Af.navy,
-                    fontSize: 14,
-                    height: 1.2,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                if (item.subtitle != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    item.subtitle!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _kMuted,
-                      fontSize: 11.5,
-                      height: 1.3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
+                          child: has
+                              ? CachedNetworkImage(
+                                  imageUrl: e.imageUrl!,
+                                  height: 85,
+                                  width: 150,
+                                  fit: BoxFit.cover,
+                                  errorWidget: (_, __, ___) => _newsPh(),
+                                )
+                              : _newsPh(),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if ((e.tag ?? '').isNotEmpty)
+                                Text(e.tag!.toUpperCase(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: _t.primary)),
+                              const SizedBox(height: 4),
+                              Text(e.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 12, fontWeight: FontWeight.w800, color: Af.navy, height: 1.25)),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ],
+                );
+              },
             ),
           ),
-          const Icon(
-            Icons.chevron_right_rounded,
-            color: _kMuted,
-          ),
-        ],
-      ),
-    );
+      ],
+    ));
   }
 
-  Widget _provinceGrid({
-    required List<AfricaItem> items,
-    required Map<String, AfricaItem> profiles,
-  }) {
-    final visible = items.take(12).toList();
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: visible.length,
-      gridDelegate:
-          const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 2.05,
-      ),
-      itemBuilder: (context, index) {
-        final item = visible[index];
-        final imageUrl = _imageUrlOf(item);
+  Widget _newsPh() => Container(
+        height: 85,
+        width: 150,
+        color: ThixPolicy.surfaceSoft,
+        child: const Icon(Icons.newspaper_rounded, color: ThixPolicy.textMuted, size: 28),
+      );
 
-        return InkWell(
-          onTap: () => _showItemDetail(item, profiles),
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: _kBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: _kBorder),
-            ),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+  // ─── Provinces ─────────────────────────────────────────────────────────
+  Widget _provincesCard(List<_Entry> list, {VoidCallback? onAction, VoidCallback? onAdd}) {
+    return _card(Column(
+      children: [
+        _header('Découpage Territorial',
+            action: 'Carte',
+            onAction: onAction ?? () => _showAll('Découpage Territorial', list),
+            onAdd: onAdd ?? () => _openAdmin(kind: 'province')),
+        const SizedBox(height: 12),
+        if (list.isEmpty)
+          _empty('Aucune province disponible')
+        else
+          SizedBox(
+            height: 74,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (_, i) {
+                final e = list[i];
+                final has = (e.imageUrl ?? '').isNotEmpty;
+                final code = (e.tag ?? e.title).trim();
+                return InkWell(
+                  onTap: e.onTap,
                   child: Container(
-                    width: 46,
-                    height: 46,
-                    color: Colors.white,
-                    child: imageUrl == null
-                        ? const Icon(
-                            Icons.map_rounded,
-                            color: Af.navy,
-                          )
-                        : CachedNetworkImage(
-                            imageUrl: imageUrl,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, __, ___) {
-                              return const Icon(
-                                Icons.map_rounded,
-                                color: Af.navy,
-                              );
-                            },
+                    width: 165,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: ThixPolicy.card,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: ThixPolicy.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: ThixPolicy.surfaceSoft,
+                            border: Border.all(color: _t.primary.withOpacity(0.4)),
+                            image: has
+                                ? DecorationImage(image: CachedNetworkImageProvider(e.imageUrl!), fit: BoxFit.contain)
+                                : null,
                           ),
+                          child: has
+                              ? null
+                              : Center(
+                                  child: Text(
+                                    code.isEmpty ? '?' : (code.length >= 2 ? code.substring(0, 2) : code).toUpperCase(),
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: _t.primary),
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(e.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Af.navy)),
+                              Text(e.subtitle ?? '',
+                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: ThixPolicy.microStyle),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
+                );
+              },
+            ),
+          ),
+      ],
+    ));
+  }
+
+  // ─── Citoyens ──────────────────────────────────────────────────────────
+  Widget _citizensCard(List<_Entry> list, {String? title, VoidCallback? onAction, VoidCallback? onAdd}) {
+    return _card(Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _header(title ?? 'Fierté de la Nation',
+            action: 'Tous les profils',
+            onAction: onAction ?? () => _showAll(title ?? 'Fierté de la Nation', list),
+            onAdd: onAdd ?? () => _openAdmin(kind: 'citizen')),
+        const SizedBox(height: 4),
+        Text('Ils bâtissent leur pays au quotidien par leur excellence.', style: ThixPolicy.microStyle),
+        const SizedBox(height: 12),
+        if (list.isEmpty)
+          _empty('Aucun profil pour le moment')
+        else
+          SizedBox(
+            height: 104,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final e = list[i];
+                return InkWell(
+                  onTap: e.onTap,
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    width: 74,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: _t.accent, width: 2)),
+                          child: _avatar(e.imageUrl, e.title, 27),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(e.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Af.navy)),
+                        Text(e.subtitle ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 8, color: _t.primary, fontWeight: FontWeight.w800)),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    ));
+  }
+
+  Widget _historicalCard(List<_Entry> list) {
+    return _card(Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _header('Figures historiques',
+            action: 'Explorer',
+            onAction: () => _showAll('Figures historiques', list),
+            onAdd: () => _openAdmin(kind: 'historical')),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 150,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final e = list[i];
+              return InkWell(
+                onTap: e.onTap,
+                borderRadius: BorderRadius.circular(16),
+                child: SizedBox(
+                  width: 110,
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Af.navy,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      Text(
-                        item.subtitle ??
-                            item.meta('capital') ??
-                            'Province / région',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _kMuted,
-                          fontSize: 10.5,
-                          height: 1.2,
-                        ),
-                      ),
+                      ProfileAvatar(imageUrl: e.imageUrl, name: e.title, radius: 40, theme: _t),
+                      const SizedBox(height: 8),
+                      Text(e.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Af.navy)),
+                      Text(e.subtitle ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ThixPolicy.microStyle.copyWith(color: _t.primary, fontWeight: FontWeight.w800)),
                     ],
                   ),
                 ),
-              ],
-            ),
+              );
+            },
           ),
+        ),
+      ],
+    ));
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // RDC : providers existants
+  // ═══════════════════════════════════════════════════════════════════════
+  Widget _drcAuthorities() {
+    final async = ref.watch(topAuthoritiesProvider);
+    return async.when(
+      loading: () => _card(_skeleton(190)),
+      error: (_, __) => _card(_error('Erreur de chargement', () => ref.invalidate(topAuthoritiesProvider))),
+      data: (authorities) {
+        int prio(String? title) {
+          final t = (title ?? '').toLowerCase();
+          if (t.contains('république') || t.contains('republique')) return 1;
+          if (t.contains('premier') || t.contains('première')) return 2;
+          if (t.contains('sénat') || t.contains('senat')) return 3;
+          if (t.contains('assemblée') || t.contains('assemblee')) return 4;
+          return 99;
+        }
+
+        final sorted = authorities..sort((a, b) => prio(a.title).compareTo(prio(b.title)));
+        final entries = sorted
+            .map((a) => _Entry(
+                  id: '${a.id}',
+                  title: '${a.name}',
+                  subtitle: a.title == null ? null : '${a.title}',
+                  imageUrl: a.imageUrl,
+                  onTap: () => _go('/mon-pays/authorities/${a.id}'),
+                ))
+            .toList();
+        return _authoritiesCard(
+          entries,
+          firstTag: 'PRÉSIDENT DE LA RÉPUBLIQUE',
+          onAction: () => _go('/mon-pays/authorities'),
+          onAdd: () => _go('/mon-pays/admin/authorities'),
         );
       },
     );
   }
 
-  // ==========================================================================
-  // PIED DE PAGE / ÉTATS
-  // ==========================================================================
-  Widget _footerCard({
-    required List<AfricaItem> all,
-    required Map<String, AfricaItem> profiles,
-    required Country country,
-    required bool isAdmin,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Af.navy, Color(0xFF0A3D91)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(24),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(
-                  Icons.public_rounded,
-                  color: Af.gold,
-                  size: 30,
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'THIX Africa',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Découvrir, voyager, étudier, entreprendre et '
-              'rester connecté à l’Afrique.',
-              style: TextStyle(
-                color: Colors.white70,
-                height: 1.35,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: () {
-                    _openGlobalSearch(all, profiles);
-                  },
-                  icon: const Icon(Icons.search_rounded),
-                  label: const Text('Recherche globale'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Af.gold,
-                    foregroundColor: Af.navy,
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    showVisaCheckSheet(
-                      context,
-                      fromCountryCode: kDrcCode,
-                      toCountryCode: country.code,
-                    );
-                  },
-                  icon: const Icon(Icons.badge_rounded),
-                  label: const Text('Vérifier un visa'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white54),
-                  ),
-                ),
-                if (isAdmin)
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      _openAdmin(
-                        kind: 'profile',
-                        country: country.code,
-                      );
-                    },
-                    icon: const Icon(
-                      Icons.admin_panel_settings_rounded,
-                    ),
-                    label: const Text('Admin pays'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(
-                        color: Colors.white54,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
+  Widget _drcNews() {
+    final async = ref.watch(newsProvider);
+    return async.when(
+      loading: () => _card(_skeleton(168)),
+      error: (e, _) => _card(_error('Erreur de chargement des actualités', () => ref.invalidate(newsProvider))),
+      data: (articles) {
+        final entries = articles
+            .map((a) => _Entry(
+                  id: '${a.id}',
+                  title: '${a.title}',
+                  imageUrl: a.coverImageUrl,
+                  tag: a.publishedAt != null ? DateFormat('dd MMM yyyy', 'fr_FR').format(a.publishedAt!) : null,
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewsDetailPage(article: a))),
+                ))
+            .toList();
+        return _newsCard(entries, onAction: () => _go('/mon-pays/news'), onAdd: () => _go('/mon-pays/admin/articles'));
+      },
     );
   }
 
-  Widget _errorBanner() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.red.withOpacity(0.08),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: Colors.red.withOpacity(0.25),
-          ),
-        ),
-        child: Row(
-          children: [
-            const Icon(
-              Icons.error_outline_rounded,
-              color: Colors.red,
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text(
-                'Impossible de charger les contenus Africa. '
-                'Vérifie la migration SQL et la table africa_content.',
-                style: TextStyle(color: Colors.red),
-              ),
-            ),
-            TextButton(
-              onPressed: _refresh,
-              child: const Text('Réessayer'),
-            ),
-          ],
-        ),
-      ),
+  Widget _drcProvinces() {
+    final async = ref.watch(provincesProvider(null));
+    return async.when(
+      loading: () => _card(_skeleton(74)),
+      error: (e, st) => _card(_error(
+        _isAdmin ? 'Provinces : ${e.runtimeType} — $e' : 'Erreur de chargement',
+        () => ref.invalidate(provincesProvider),
+      )),
+      data: (list) {
+        final entries = list
+            .map((p) => _Entry(
+                  id: '${p.id}',
+                  title: '${p.name}',
+                  subtitle: '${p.capital}',
+                  tag: '${p.code}',
+                  imageUrl: p.coatOfArmsUrl,
+                  onTap: () => _go('/mon-pays/provinces/${p.id}'),
+                ))
+            .toList();
+        return _provincesCard(entries, onAction: () => _go('/mon-pays/provinces'), onAdd: () => _go('/mon-pays/admin/provinces'));
+      },
     );
   }
 
-  Widget _loadingBanner() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16),
-      child: LinearProgressIndicator(
-        color: Af.navy,
-        backgroundColor: _kBorder,
-      ),
+  Widget _drcCitizens() {
+    final l10n = AppLocalizations.of(context);
+    final async = ref.watch(citizensProvider);
+    return async.when(
+      loading: () => _card(_skeleton(104)),
+      error: (e, _) => _card(_error(l10n.t('mon_pays_citizens_error'), () => ref.invalidate(citizensProvider))),
+      data: (citizens) {
+        final entries = citizens
+            .map((c) => _Entry(
+                  id: '${c.id}',
+                  title: '${c.fullName}',
+                  subtitle: '${c.domain}',
+                  imageUrl: c.photoUrl,
+                  onTap: () => showCitizenDetailSheet(context, c),
+                ))
+            .toList();
+        return _citizensCard(
+          entries,
+          title: l10n.t('mon_pays_citizens_title'),
+          onAction: () => _go(MonPaysRoutes.citizens),
+          onAdd: () => _go('/mon-pays/admin'),
+        );
+      },
     );
   }
-}
 
-// ============================================================================
-// DÉTAIL D’UN CONTENU
-// ============================================================================
-class _AfricaItemDetailSheet extends StatelessWidget {
-  final AfricaItem item;
-  final Map<String, AfricaItem> profiles;
-
-  const _AfricaItemDetailSheet({
-    required this.item,
-    required this.profiles,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = themeFor(item.countryCode, profiles);
-    final country = countryByCode(item.countryCode);
-    final imageUrl = _imageUrlOf(item);
-    final metadata = item.metadata.entries.where((entry) {
-      final value = entry.value?.toString().trim() ?? '';
-      if (value.isEmpty) return false;
-      return !const {
-        'photos',
-        'primary_color',
-        'secondary_color',
-        'accent_color',
-        'emblem_url',
-      }.contains(entry.key);
-    }).toList();
-
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.94,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(28),
-        ),
-      ),
-      child: Column(
-        children: [
-          Stack(
-            children: [
-              ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(28),
-                ),
-                child: Container(
-                  height: 292,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: theme.gradient,
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (imageUrl != null)
-                        CachedNetworkImage(
-                          imageUrl: imageUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) {
-                            return const SizedBox.expand();
-                          },
-                        ),
-                      Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.black.withOpacity(0.08),
-                              Colors.black.withOpacity(0.82),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: 18,
-                        right: 18,
-                        bottom: 18,
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Af.gold,
-                                borderRadius:
-                                    BorderRadius.circular(7),
-                              ),
-                              child: Text(
-                                (item.tag ??
-                                        kindDefFor(item.kind).label)
-                                    .toUpperCase(),
-                                style: const TextStyle(
-                                  color: Af.navy,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              item.title,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 27,
-                                height: 1.12,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            if (item.subtitle != null) ...[
-                              const SizedBox(height: 7),
-                              Text(
-                                item.subtitle!,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 14,
-                                  height: 1.3,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+  Widget _drcHistorical() {
+    final l10n = AppLocalizations.of(context);
+    final async = ref.watch(historicalFiguresProvider);
+    return _card(Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _header(l10n.t('mon_pays_figures_title'),
+            action: l10n.t('mon_pays_figures_explore'),
+            onAction: () => _go(MonPaysRoutes.historicalFigures),
+            onAdd: () => _go('/mon-pays/admin')),
+        const SizedBox(height: 4),
+        Text(l10n.t('mon_pays_figures_subtitle'), style: ThixPolicy.microStyle),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 150,
+          child: async.when(
+            loading: () => ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: 4,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, __) => Container(
+                width: 110,
+                decoration: BoxDecoration(color: ThixPolicy.surfaceStrong, borderRadius: BorderRadius.circular(16)),
               ),
-              Positioned(
-                right: 14,
-                top: 14,
-                child: InkWell(
-                  onTap: () => Navigator.pop(context),
-                  borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.black.withOpacity(0.45),
-                    ),
-                    child: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
+            ),
+            error: (_, __) => Center(
+              child: TextButton.icon(
+                onPressed: () => ref.invalidate(historicalFiguresProvider),
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(l10n.t('common_retry')),
               ),
-            ],
+            ),
+            data: (figures) {
+              if (figures.isEmpty) {
+                return Center(child: Text(l10n.t('mon_pays_figures_empty'), style: ThixPolicy.captionStyle));
+              }
+              return ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                itemCount: figures.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (_, i) => HistoricalFigureTile(figure: figures[i]),
+              );
+            },
           ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+      ],
+    ));
+  }
+
+  Widget _alertsRow() {
+    Widget alert(Color color, String title, IconData icon) => Expanded(
+          child: InkWell(
+            onTap: () => _toast('Bientôt disponible'),
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: ThixPolicy.card,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: ThixPolicy.shadowCard(opacity: 0.05),
+              ),
+              child: Row(
                 children: [
-                  if (country != null)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        Chip(
-                          avatar: Text(country.flag),
-                          label: Text(country.name),
-                        ),
-                        Chip(
-                          avatar: const Icon(
-                            Icons.location_city_rounded,
-                            size: 18,
-                          ),
-                          label: Text(
-                            'Capitale : ${country.capital}',
-                          ),
-                        ),
-                        Chip(
-                          avatar: const Icon(
-                            Icons.public_rounded,
-                            size: 18,
-                          ),
-                          label: Text(
-                            'Afrique ${country.region}',
-                          ),
-                        ),
-                      ],
-                    ),
-                  if (item.body != null &&
-                      item.body!.trim().isNotEmpty) ...[
-                    const SizedBox(height: 18),
-                    Text(
-                      item.body!,
-                      style: const TextStyle(
-                        color: _kText,
-                        fontSize: 15,
-                        height: 1.55,
-                      ),
-                    ),
-                  ],
-                  if (metadata.isNotEmpty) ...[
-                    const SizedBox(height: 22),
-                    const Text(
-                      'INFORMATIONS',
-                      style: TextStyle(
-                        color: Af.navy,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.7,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    for (final entry in metadata)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Row(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            const Icon(
-                              Icons.check_circle_rounded,
-                              color: Color(0xFF047857),
-                              size: 19,
-                            ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _metadataLabel(entry.key),
-                                    style: const TextStyle(
-                                      color: _kMuted,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  SelectableText(
-                                    entry.value.toString(),
-                                    style: const TextStyle(
-                                      color: Af.navy,
-                                      fontWeight: FontWeight.w800,
-                                      height: 1.35,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                  if (item.allPhotos.length > 1) ...[
-                    const SizedBox(height: 10),
-                    const Text(
-                      'GALERIE',
-                      style: TextStyle(
-                        color: Af.navy,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.7,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      height: 132,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        itemCount: item.allPhotos.length,
-                        separatorBuilder: (_, __) {
-                          return const SizedBox(width: 10);
-                        },
-                        itemBuilder: (context, index) {
-                          return ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: CachedNetworkImage(
-                              imageUrl: item.allPhotos[index],
-                              width: 190,
-                              height: 132,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) {
-                                return Container(
-                                  width: 190,
-                                  height: 132,
-                                  color: _kBg,
-                                  child: const Icon(
-                                    Icons.image_rounded,
-                                    color: _kMuted,
-                                  ),
-                                );
-                              },
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                  if (item.hasVideo) ...[
-                    const SizedBox(height: 22),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: _kBg,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: _kBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.play_circle_fill_rounded,
-                                color: Af.navy,
-                                size: 30,
-                              ),
-                              SizedBox(width: 10),
-                              Text(
-                                'Vidéo / reportage',
-                                style: TextStyle(
-                                  color: Af.navy,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          SelectableText(
-                            item.videoUrl!,
-                            style: const TextStyle(
-                              color: Color(0xFF0A3D91),
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(color: color.withOpacity(0.12), shape: BoxShape.circle),
+                    child: Icon(icon, color: color, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(title,
+                        maxLines: 2,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color, height: 1.25)),
+                  ),
                 ],
               ),
             ),
           ),
-        ],
-      ),
+        );
+
+    return Row(
+      children: [
+        alert(Af.red, 'Personne\nRecherchée', Icons.warning_amber_rounded),
+        const SizedBox(width: 12),
+        alert(Af.navy, 'Recherche\nCitoyenne', Icons.person_search_rounded),
+      ],
     );
   }
-}
 
-// ============================================================================
-// HELPERS
-// ============================================================================
-BoxDecoration _cardDecoration({double radius = 22}) {
-  return BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(radius),
-    border: Border.all(color: _kBorder),
-    boxShadow: [
-      BoxShadow(
-        color: Af.navy.withOpacity(0.05),
-        blurRadius: 18,
-        offset: const Offset(0, 7),
-      ),
-    ],
-  );
-}
+  // ─── Utilitaires ───────────────────────────────────────────────────────
+  Widget _skeleton(double h) => Container(
+        height: h,
+        decoration: BoxDecoration(color: ThixPolicy.surfaceStrong, borderRadius: BorderRadius.circular(12)),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: _t.primary)),
+      );
 
-String? _imageUrlOf(AfricaItem? item) {
-  if (item == null) return null;
-  final candidates = [
-    item.imageUrl,
-    item.thumbnailUrl,
-    ...item.photos,
-  ];
-  for (final candidate in candidates) {
-    final clean = candidate?.trim();
-    if (clean != null && clean.startsWith('http')) {
-      return clean;
-    }
-  }
-  return null;
-}
+  Widget _error(String msg, VoidCallback onRetry) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: ThixPolicy.danger.withOpacity(0.05),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            const Icon(Icons.error_outline, color: ThixPolicy.danger, size: 32),
+            const SizedBox(height: 8),
+            Text(msg,
+                textAlign: TextAlign.center,
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
+                style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.danger)),
+            const SizedBox(height: 8),
+            ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 14),
+              label: const Text('Réessayer', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
+      );
 
-String _shortCountryName(Country country) {
-  switch (country.code) {
-    case kDrcCode:
-      return 'la RDC';
-    case 'NE':
-      return 'le Niger';
-    case 'SN':
-      return 'le Sénégal';
-    case 'KE':
-      return 'le Kenya';
-    case 'MA':
-      return 'le Maroc';
-    case 'ZA':
-      return 'l’Afrique du Sud';
-    case 'TZ':
-      return 'la Tanzanie';
-    case 'RW':
-      return 'le Rwanda';
-    case 'NG':
-      return 'le Nigeria';
-    case 'EG':
-      return 'l’Égypte';
-    case 'CI':
-      return 'la Côte d’Ivoire';
-    case 'CG':
-      return 'le Congo';
-    case 'CF':
-      return 'la Centrafrique';
-    case 'GM':
-      return 'la Gambie';
-    case 'GN':
-      return 'la Guinée';
-    case 'GW':
-      return 'la Guinée-Bissau';
-    case 'GQ':
-      return 'la Guinée équatoriale';
-    case 'ST':
-      return 'São Tomé-et-Príncipe';
-    default:
-      return country.name;
-  }
-}
-
-String _metadataLabel(String key) {
-  const labels = {
-    'role': 'Fonction / rôle',
-    'mandate': 'Mandat',
-    'official_url': 'Site officiel',
-    'source_name': 'Source',
-    'source_url': 'Lien de la source',
-    'published_label': 'Date',
-    'capital': 'Chef-lieu',
-    'population': 'Population',
-    'governor': 'Gouverneur / responsable',
-    'birth': 'Naissance',
-    'death': 'Décès',
-    'nationality': 'Nationalité',
-    'date_label': 'Date',
-    'location': 'Lieu',
-    'competition': 'Compétition / contexte',
-    'duration': 'Durée',
-    'best_period': 'Meilleure période',
-    'region_origin': 'Région d’origine',
-    'greeting': 'Salutation',
-    'translation': 'Traduction',
-    'speakers': 'Locuteurs',
-    'start_date': 'Date de début',
-    'end_date': 'Date de fin',
-    'city': 'Ville',
-    'venue': 'Lieu',
-    'organizer': 'Organisateur',
-    'registration_url': 'Lien d’inscription',
-    'organization': 'Organisation',
-    'contract_type': 'Type de contrat',
-    'deadline': 'Date limite',
-    'application_url': 'Lien de candidature',
-    'level': 'Niveau',
-    'amount': 'Montant / avantages',
-    'sector': 'Secteur',
-    'address': 'Adresse',
-    'phone': 'Téléphone',
-    'email': 'Email',
-    'website': 'Site web',
-    'verified_label': 'Vérification',
-    'represented_country': 'Pays représenté',
-    'opening_hours': 'Horaires',
-    'processing_time': 'Délai indicatif',
-    'fee': 'Frais indicatifs',
-    'validity': 'Validité / séjour',
-    'application_center': 'Centre de demande',
-    'programs': 'Filières principales',
-    'services': 'Services',
-    'origin': 'Origine',
-    'ingredients': 'Ingrédients',
-    'preparation_time': 'Temps de préparation',
-    'language': 'Langue',
-    'phrase': 'Phrase',
-    'pronunciation': 'Prononciation',
-    'audio_url': 'Audio',
-    'meaning': 'Signification',
-    'provider': 'Compagnie / prestataire',
-    'departure': 'Départ',
-    'arrival': 'Arrivée',
-    'schedule': 'Horaires',
-    'price_label': 'Prix indicatif',
-    'booking_url': 'Lien officiel',
-    'service_type': 'Type de service',
-    'contact_url': 'Lien de contact',
-    'languages': 'Langues',
-    'area': 'Superficie',
-    'currency': 'Monnaie',
-    'dial_code': 'Indicatif',
-    'timezone': 'Fuseau horaire',
-    'motto': 'Devise',
-    'driving_side': 'Conduite',
-    'plug_type': 'Prise électrique',
-    'emergency_numbers': 'Numéros d’urgence',
-    'cta_label': 'Bouton',
-  };
-
-  final known = labels[key];
-  if (known != null) return known;
-
-  final text = key.replaceAll('_', ' ').trim();
-  if (text.isEmpty) return 'Information';
-  return '${text[0].toUpperCase()}${text.substring(1)}';
+  Widget _empty(String msg) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(color: ThixPolicy.card, borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          children: [
+            const Icon(Icons.inbox_rounded, color: ThixPolicy.textMuted, size: 30),
+            const SizedBox(height: 8),
+            Text(msg,
+                textAlign: TextAlign.center,
+                style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textSecondary)),
+          ],
+        ),
+      );
 }
