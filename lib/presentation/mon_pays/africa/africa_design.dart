@@ -1,11 +1,9 @@
 // lib/presentation/mon_pays/africa/africa_design.dart
 //
-// AFRIQUE DÉCOUVERTE v7 — DESIGN SYSTEM INSTITUTIONNEL
-// • Palette : bleu nuit, or doux, blanc cassé, gris clair, vert discret
-// • Glassmorphism mesuré (AdGlass) : header, panneaux flottants, filtres
-// • Icônes : Material outlined/rounded, mappées par libellé (aucun emoji)
-// • Classement hiérarchique des autorités (authorityRank / sortByAuthority)
-// • Aucune nouvelle dépendance.
+// AFRIQUE DÉCOUVERTE v8 — DESIGN SYSTEM
+// • Fond blanc, aucune couleur or : les anciens jetons "gold" sont désormais bleus
+// • Rouge réservé au Chef de l'État (cadre) et aux alertes
+// • Classement hiérarchique des autorités (FR + EN)
 
 import 'dart:ui' show ImageFilter;
 
@@ -20,16 +18,20 @@ class Ad {
 
   static const Color ink = Color(0xFF0B1F3A);
   static const Color inkSoft = Color(0xFF1A355F);
-  static const Color gold = Color(0xFFC9A24B);
-  static const Color goldDeep = Color(0xFF8A6A1F);
-  static const Color goldSoft = Color(0xFFEFE2BC);
-  static const Color ivory = Color(0xFFFAF8F3);
-  static const Color mist = Color(0xFFF1F3F6);
+
+  // Anciennement "or" → bleu (noms conservés pour ne rien casser)
+  static const Color gold = Color(0xFF5B9BFF); // bleu clair (sur fonds sombres)
+  static const Color goldDeep = Color(0xFF1D4ED8); // bleu soutenu (sur fond blanc)
+  static const Color goldSoft = Color(0xFFDBE7FF); // bleu très pâle
+
+  static const Color ivory = Colors.white; // fond blanc
+  static const Color mist = Color(0xFFF3F5F9);
   static const Color line = Color(0xFFE4E7EC);
   static const Color green = Color(0xFF2F6B4F);
   static const Color text = Color(0xFF1B2433);
   static const Color muted = Color(0xFF6B7585);
   static const Color danger = Color(0xFFB42318);
+  static const Color red = Color(0xFFCE1126); // cadre du Chef de l'État
   static const String serif = 'serif';
 
   static List<BoxShadow> shadow([double o = 0.06]) => [
@@ -38,7 +40,7 @@ class Ad {
 }
 
 // ============================================================================
-// TEXTE : normalisation, casse française
+// TEXTE
 // ============================================================================
 String adNorm(String s) {
   const from = 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ';
@@ -62,7 +64,7 @@ String adNorm(String s) {
 String adTitleCase(String? input) {
   final s = (input ?? '').trim();
   if (s.isEmpty) return s;
-  const small = {'de', 'du', 'des', 'la', 'le', 'les', 'et', 'd', 'l', 'au', 'aux', 'en', 'a'};
+  const small = {'de', 'du', 'des', 'la', 'le', 'les', 'et', 'd', 'l', 'au', 'aux', 'en', 'a', 'of', 'the', 'and'};
   const fix = {
     'president': 'Président',
     'presidente': 'Présidente',
@@ -74,7 +76,6 @@ String adTitleCase(String? input) {
     'federale': 'Fédérale',
     'federal': 'Fédéral',
     'democratique': 'Démocratique',
-    'ministre': 'Ministre',
     'secretaire': 'Secrétaire',
     'general': 'Général',
     'generale': 'Générale',
@@ -84,7 +85,7 @@ String adTitleCase(String? input) {
     final key = adNorm(w);
     if (fix.containsKey(key)) return fix[key]!;
     if (small.contains(key) && m.start > 0) return w.toLowerCase();
-    if (w.length > 1 && w.length <= 4 && w == w.toUpperCase()) return w; // sigles : RDC, UA
+    if (w.length > 1 && w.length <= 4 && w == w.toUpperCase()) return w;
     final lower = w.toLowerCase();
     return lower[0].toUpperCase() + lower.substring(1);
   });
@@ -101,30 +102,38 @@ String adInitials(String name) {
 }
 
 // ============================================================================
-// CLASSEMENT HIÉRARCHIQUE DES AUTORITÉS
+// CLASSEMENT HIÉRARCHIQUE DES AUTORITÉS (FR + EN)
 // 1 Chef de l'État · 2 Vice-président · 3 Premier ministre · 4 Sénat ·
 // 5 Assemblée · 6 Cours suprêmes · 7 Ministre d'État · 8 Vice-PM ·
 // 9 Ministres · 99 autres.
-// Pour changer l'ordre de protocole, modifier uniquement les nombres ici.
+// Pour changer l'ordre protocolaire, modifier uniquement ces nombres.
 // ============================================================================
 int authorityRank(String? raw) {
   final t = adNorm(raw ?? '');
   bool has(String s) => t.contains(s);
 
-  if (has('vice')) {
-    if (has('premier')) return 8;
-    if (has('senat') || has('assemblee') || has('parlement')) return 30;
-    if (has('republique') || has('president')) return 2;
+  final vice = has('vice') || has('deputy');
+  final isPresident = has('president') || has('presiden') || has('speaker');
+  final isPrime = has('prime minister') || (has('premier') && has('ministre')) || has('chef du gouvernement') || has('head of government');
+  final isSenate = has('senat');
+  final isAssembly = has('assemblee') || has('assembly') || has('chambre') || has('parlement') || has('parliament') || has('deputies');
+  final isCourt = has('cour ') || has('court') || has('justice') || has('constitutionnel') || has('constitutional');
+
+  if (vice) {
+    if (isPrime) return 8;
+    if (isSenate || isAssembly || isCourt) return 30;
+    if (isPresident || has('republi')) return 2;
     return 30;
   }
-  if (has('chef de l etat') || has('chef d etat')) return 1;
-  if (has('president') && has('republique')) return 1;
-  if (has('premier') || has('chef du gouvernement')) return 3;
-  if (has('senat') && has('president')) return 4;
-  if ((has('assemblee') || has('chambre des deputes') || has('parlement')) && has('president')) return 5;
-  if ((has('cour ') || has('conseil constitutionnel')) && has('president')) return 6;
-  if (has('ministre d etat')) return 7;
-  if (has('ministre')) return 9;
+  if (has('chef de l etat') || has('chef d etat') || has('head of state')) return 1;
+  if (isPrime) return 3;
+  if (isSenate && isPresident) return 4;
+  if (isAssembly && isPresident) return 5;
+  if (isCourt && (isPresident || has('chief'))) return 6;
+  if (isPresident && has('republi')) return 1;
+  if (has('ministre d etat') || has('minister of state')) return 7;
+  if (has('ministre') || has('minister')) return 9;
+  if (isPresident) return 1; // « Président » seul
   return 99;
 }
 
@@ -140,7 +149,7 @@ List<T> sortByAuthority<T>(Iterable<T> items, String? Function(T) titleOf) {
 }
 
 // ============================================================================
-// ICÔNES (jeu unique, traits fins)
+// ICÔNES
 // ============================================================================
 class AdIcons {
   AdIcons._();
@@ -185,7 +194,7 @@ class AdIcons {
 }
 
 // ============================================================================
-// GLASSMORPHISM (verre dépoli, usage modéré)
+// GLASSMORPHISM (usage modéré)
 // ============================================================================
 class AdGlass extends StatelessWidget {
   final Widget child;
@@ -279,7 +288,7 @@ class AdPhoto extends StatelessWidget {
 }
 
 // ============================================================================
-// PORTRAIT (photo ronde, anneau, pastille de rang)
+// PORTRAIT (photo ronde + anneau, pastille facultative)
 // ============================================================================
 class AdPortrait extends StatelessWidget {
   final String? url;
@@ -314,7 +323,7 @@ class AdPortrait extends StatelessWidget {
       alignment: Alignment.center,
       child: Text(
         adInitials(name),
-        style: TextStyle(color: Ad.gold, fontWeight: FontWeight.w800, fontSize: size * 0.32, letterSpacing: 0.5),
+        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: size * 0.32, letterSpacing: 0.5),
       ),
     );
 
@@ -346,13 +355,13 @@ class AdPortrait extends StatelessWidget {
                 height: 22,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: Ad.gold,
+                  color: Ad.goldDeep,
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 2),
                 ),
                 child: Text(
                   badge!,
-                  style: const TextStyle(color: Ad.ink, fontSize: 10.5, fontWeight: FontWeight.w900, height: 1),
+                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900, height: 1),
                 ),
               ),
             ),
@@ -585,7 +594,7 @@ class AdSectionHeader extends StatelessWidget {
               margin: const EdgeInsets.only(left: 8),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: Ad.gold, width: 1.2),
+                border: Border.all(color: Ad.goldDeep, width: 1.2),
               ),
               child: const Icon(Icons.add_rounded, size: 16, color: Ad.goldDeep),
             ),
@@ -649,7 +658,7 @@ class AdEmpty extends StatelessWidget {
               label: Text(actionLabel!),
               style: OutlinedButton.styleFrom(
                 foregroundColor: Ad.goldDeep,
-                side: const BorderSide(color: Ad.gold),
+                side: const BorderSide(color: Ad.goldDeep),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               ),
             ),
@@ -673,7 +682,7 @@ class AdSkeleton extends StatelessWidget {
         child: SizedBox(
           width: 20,
           height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2, color: Ad.gold),
+          child: CircularProgressIndicator(strokeWidth: 2, color: Ad.goldDeep),
         ),
       ),
     );
