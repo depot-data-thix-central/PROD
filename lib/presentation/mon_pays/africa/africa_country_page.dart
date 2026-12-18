@@ -1,13 +1,11 @@
 // lib/presentation/mon_pays/africa/africa_country_page.dart
 //
-// AFRIQUE DÉCOUVERTE v8 — PAGE D'UN PAYS
+// AFRIQUE DÉCOUVERTE v9 — PAGE D'UN PAYS (fr · en · sw · ar selon le système)
 // • Fond blanc, aucune couleur or
-// • Hautes Autorités : classement hiérarchique, sans numéros,
-//   Chef de l'État en tête avec cadre ROUGE
+// • Hautes Autorités : classement hiérarchique, sans numéros, Chef de l'État en rouge
 // • Institutions & Autorités : page triée par rang
-// • Personne recherchée : page fonctionnelle (Recherche citoyenne supprimée)
-// • Lois / Annuaire / Provinces + admin : pages et formulaires de la RDC
-//   pour tous les pays (route + ?country=CODE)
+// • Personne recherchée : page fonctionnelle
+// • Lois / Annuaire / Provinces + admin : pages RDC (route + ?country=CODE)
 
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
@@ -16,7 +14,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import 'package:thix_id/l10n/app_localizations.dart';
 import '../pages/citizens_page.dart';
@@ -35,6 +32,7 @@ import 'africa_widgets.dart';
 import 'africa_admin_sheet.dart';
 import 'africa_modules.dart';
 import 'africa_design.dart';
+import 'africa_i18n.dart';
 
 class _Entry {
   final String id;
@@ -69,6 +67,9 @@ class _Slide {
     this.item,
   });
 }
+
+/// « Explorez le Rwanda » en français, « Explore Rwanda » ailleurs.
+String _countryRef(Country c) => afLang() == 'fr' ? withArt(c) : c.name;
 
 // ============================================================================
 // PAGE PAYS
@@ -119,6 +120,11 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _isBackgrounded = state != AppLifecycleState.resumed;
     if (_isBackgrounded) {
@@ -158,7 +164,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     try {
       context.push(route);
     } catch (_) {
-      _toast('Navigation impossible', error: true);
+      _toast(af('nav_fail'), error: true);
     }
   }
 
@@ -202,62 +208,64 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.8,
-        minChildSize: 0.4,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (_, ctrl) => Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: Ad.line, borderRadius: BorderRadius.circular(2)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(title,
-                      style: const TextStyle(
-                          fontFamily: Ad.serif, fontSize: 21, fontWeight: FontWeight.w700, color: Ad.ink)),
+      builder: (_) => afDirection(
+        DraggableScrollableSheet(
+          initialChildSize: 0.8,
+          minChildSize: 0.4,
+          maxChildSize: 0.95,
+          expand: false,
+          builder: (_, ctrl) => Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: Ad.line, borderRadius: BorderRadius.circular(2)),
                 ),
-              ),
-              Expanded(
-                child: ListView.separated(
-                  controller: ctrl,
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                  itemCount: list.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1, color: Ad.line),
-                  itemBuilder: (_, i) {
-                    final e = list[i];
-                    return ListTile(
-                      leading: AdPortrait(url: e.imageUrl, name: e.title, size: 46),
-                      title: Text(e.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700, color: Ad.ink, fontSize: 14)),
-                      subtitle: e.subtitle != null
-                          ? Text(e.subtitle!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Ad.muted, fontSize: 12))
-                          : null,
-                      onTap: () {
-                        Navigator.pop(context);
-                        e.onTap?.call();
-                      },
-                    );
-                  },
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(title,
+                        style: const TextStyle(
+                            fontFamily: Ad.serif, fontSize: 21, fontWeight: FontWeight.w700, color: Ad.ink)),
+                  ),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: ListView.separated(
+                    controller: ctrl,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1, color: Ad.line),
+                    itemBuilder: (_, i) {
+                      final e = list[i];
+                      return ListTile(
+                        leading: AdPortrait(url: e.imageUrl, name: e.title, size: 46),
+                        title: Text(e.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700, color: Ad.ink, fontSize: 14)),
+                        subtitle: e.subtitle != null
+                            ? Text(e.subtitle!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Ad.muted, fontSize: 12))
+                            : null,
+                        onTap: () {
+                          Navigator.pop(context);
+                          e.onTap?.call();
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -273,10 +281,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
         title: i.title,
         subtitle: i.kind == 'authority' && i.subtitle != null ? adTitleCase(i.subtitle) : i.subtitle,
         imageUrl: i.thumbnailUrl,
-        tag: i.tag ??
-            (i.kind == 'news' && i.createdAt != null
-                ? DateFormat('dd MMM yyyy', 'fr_FR').format(i.createdAt!).toUpperCase()
-                : null),
+        tag: i.tag ?? (i.kind == 'news' && i.createdAt != null ? afDate(i.createdAt!) : null),
         onTap: () => _showDetail(i),
       );
 
@@ -294,7 +299,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     final slides = <_Slide>[];
     for (final i in _itemsBy('hero')) {
       slides.add(_Slide(
-        tag: i.tag ?? _c.region,
+        tag: i.tag ?? afRegion(_c.region),
         title: i.title,
         subtitle: i.subtitle ?? '',
         imageUrl: i.thumbnailUrl,
@@ -315,9 +320,9 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     }
     if (slides.isEmpty) {
       slides.add(_Slide(
-        tag: 'AFRIQUE ${_c.region.toUpperCase()}',
+        tag: afRegion(_c.region).toUpperCase(),
         title: _c.name,
-        subtitle: (_t.motto ?? '').isNotEmpty ? _t.motto! : 'Capitale : ${_c.capital}',
+        subtitle: (_t.motto ?? '').isNotEmpty ? _t.motto! : af('cap_of', {'c': _c.capital}),
       ));
     }
     return slides;
@@ -381,48 +386,50 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
       _quickAccessDock(),
       _alertsRow(),
       if (_isDrc) _drcHistorical() else if (_show(historical)) _historicalCard(historical),
-      if (_show(moments)) _mediaSection('moment', 'Temps forts', moments),
-      if (_show(videos)) _mediaSection('video', 'Vidéos & Reportages', videos),
-      if (_show(wonders)) _mediaSection('wonder', 'Merveilles', wonders),
-      if (_show(cultures)) _mediaSection('culture', 'Cultures & Traditions', cultures),
-      if (_show(languages)) _mediaSection('language', 'Langues', languages),
-      if (_show(peoples)) _mediaSection('people', 'Peuples & Communautés', peoples),
+      if (_show(moments)) _mediaSection('moment', af('moments'), moments),
+      if (_show(videos)) _mediaSection('video', af('videos_title'), videos),
+      if (_show(wonders)) _mediaSection('wonder', af('wonders'), wonders),
+      if (_show(cultures)) _mediaSection('culture', af('cultures'), cultures),
+      if (_show(languages)) _mediaSection('language', af('languages'), languages),
+      if (_show(peoples)) _mediaSection('people', af('peoples'), peoples),
       if (_show(figures)) _figuresSection(figures),
       if (!_isDrc && !_isAdmin && !hasContent) _soonCard(),
     ];
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      extendBodyBehindAppBar: true,
-      floatingActionButton: _isAdmin
-          ? FloatingActionButton.small(
-              onPressed: () => _openAdmin(),
-              backgroundColor: Ad.ink,
-              foregroundColor: Colors.white,
-              tooltip: 'Publier',
-              child: const Icon(Icons.add_rounded, size: 22),
-            )
-          : null,
-      body: CustomScrollView(
-        controller: _scrollCtrl,
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          _topBar(),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 120),
-              child: Column(
-                children: [
-                  const SizedBox(height: 10),
-                  for (var i = 0; i < sections.length; i++) ...[
-                    Reveal(index: i, child: sections[i]),
-                    const SizedBox(height: 22),
+    return afDirection(
+      Scaffold(
+        backgroundColor: Colors.white,
+        extendBodyBehindAppBar: true,
+        floatingActionButton: _isAdmin
+            ? FloatingActionButton.small(
+                onPressed: () => _openAdmin(),
+                backgroundColor: Ad.ink,
+                foregroundColor: Colors.white,
+                tooltip: af('publish'),
+                child: const Icon(Icons.add_rounded, size: 22),
+              )
+            : null,
+        body: CustomScrollView(
+          controller: _scrollCtrl,
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            _topBar(),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 120),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < sections.length; i++) ...[
+                      Reveal(index: i, child: sections[i]),
+                      const SizedBox(height: 22),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -453,9 +460,10 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           InkWell(
             onTap: () => Navigator.of(context).maybePop(),
             borderRadius: BorderRadius.circular(20),
-            child: const Padding(
-              padding: EdgeInsets.all(7),
-              child: Icon(Icons.arrow_back_ios_new_rounded, color: Ad.ink, size: 18),
+            child: Padding(
+              padding: const EdgeInsets.all(7),
+              child: Icon(afIsAr() ? Icons.arrow_forward_ios_rounded : Icons.arrow_back_ios_new_rounded,
+                  color: Ad.ink, size: 18),
             ),
           ),
           Container(
@@ -476,7 +484,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
               children: [
                 const FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerStart,
                   child: Text('AFRIQUE DÉCOUVERTE',
                       style: TextStyle(
                           color: Ad.ink, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.3)),
@@ -513,7 +521,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
             ),
           ),
           const SizedBox(width: 6),
-          _circleBtn(Icons.notifications_none_rounded, () => _toast('Bientôt disponible')),
+          _circleBtn(Icons.notifications_none_rounded, () => _toast(af('soon'))),
           if (_isAdmin) ...[
             const SizedBox(width: 6),
             _adminMenu(),
@@ -541,7 +549,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
 
   Widget _adminMenu() {
     return PopupMenuButton<String>(
-      tooltip: 'Espace Admin',
+      tooltip: af('admin_tip'),
       onSelected: (v) {
         if (v == 'africa') {
           _openAdmin();
@@ -550,8 +558,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
         }
       },
       itemBuilder: (_) => [
-        PopupMenuItem(value: 'africa', child: Text('Publier pour ${_c.name}')),
-        if (_isDrc) const PopupMenuItem(value: 'drc', child: Text('Espace admin RDC')),
+        PopupMenuItem(value: 'africa', child: Text(af('admin_pub_for', {'c': _c.name}))),
+        if (_isDrc) PopupMenuItem(value: 'drc', child: Text(af('admin_drc'))),
       ],
       child: Container(
         padding: const EdgeInsets.all(7),
@@ -581,8 +589,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                 onPageChanged: (i) => setState(() => _currentHero = i),
                 itemBuilder: (_, i) => _heroSlide(slides[i]),
               ),
-              Positioned(
-                left: 14,
+              PositionedDirectional(
+                start: 14,
                 top: 14,
                 child: IgnorePointer(
                   child: AdGlass(
@@ -595,7 +603,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                       children: [
                         Text(_c.flag, style: const TextStyle(fontSize: 15)),
                         const SizedBox(width: 7),
-                        Text('Afrique ${_c.region}',
+                        Text(afRegion(_c.region),
                             style: const TextStyle(
                                 color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
                       ],
@@ -604,8 +612,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                 ),
               ),
               if (_isAdmin)
-                Positioned(
-                  right: 14,
+                PositionedDirectional(
+                  end: 14,
                   top: 14,
                   child: GestureDetector(
                     onTap: () => _openAdmin(kind: 'hero'),
@@ -619,8 +627,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                   ),
                 ),
               if (slides.length > 1)
-                Positioned(
-                  right: 18,
+                PositionedDirectional(
+                  end: 18,
                   bottom: 18,
                   child: IgnorePointer(
                     child: Row(
@@ -629,7 +637,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                         slides.length,
                         (i) => AnimatedContainer(
                           duration: const Duration(milliseconds: 300),
-                          margin: const EdgeInsets.only(left: 4),
+                          margin: const EdgeInsetsDirectional.only(start: 4),
                           width: i == _currentHero ? 18 : 6,
                           height: 4,
                           decoration: BoxDecoration(
@@ -668,18 +676,18 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           ),
         ),
         if (hasVideo)
-          Center(
+          const Center(
             child: AdGlass(
               radius: 32,
               blur: 10,
               tintOpacity: 0.25,
-              padding: const EdgeInsets.all(11),
-              child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+              padding: EdgeInsets.all(11),
+              child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
             ),
           ),
-        Positioned(
-          left: 20,
-          right: 64,
+        PositionedDirectional(
+          start: 20,
+          end: 64,
           bottom: 20,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -790,7 +798,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                             height: 1.1),
                       ),
                       const SizedBox(height: 3),
-                      Text('Afrique ${_c.region} • ${_c.code}',
+                      Text('${afRegion(_c.region)} • ${_c.code}',
                           style: const TextStyle(color: Ad.muted, fontSize: 11.5)),
                     ],
                   ),
@@ -842,11 +850,11 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                fact(Icons.groups_outlined, 'Population', f.population),
+                fact(Icons.groups_outlined, af('pop'), f.population),
                 divider(),
-                fact(Icons.location_city_rounded, 'Capitale', f.capital),
+                fact(Icons.location_city_rounded, af('cap'), f.capital),
                 divider(),
-                fact(Icons.translate_rounded, 'Langues', f.languages),
+                fact(Icons.translate_rounded, af('langs'), f.languages),
               ],
             ),
           ],
@@ -863,8 +871,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
         Column(
           children: [
             AdSectionHeader(
-              title: 'Explorez ${withArt(_c)}',
-              actionText: 'Voir plus',
+              title: af('explore_c', {'c': _countryRef(_c)}),
+              actionText: af('see_more'),
               onAction: () => openAllOfCountry(context, _c),
             ),
             const SizedBox(height: 14),
@@ -941,20 +949,21 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
 
   // ─── INSTITUTIONS ──────────────────────────────────────────────────────
   Widget _institutionsGrid() {
+    // La clé française sert au filtrage des données ; le texte affiché est traduit.
     final items = <Map<String, Object>>[
-      {'icon': Icons.account_balance_outlined, 'label': 'Présidence'},
-      {'icon': Icons.flag_outlined, 'label': 'Gouvernement'},
-      {'icon': Icons.gavel_rounded, 'label': 'Parlement'},
-      {'icon': Icons.work_outline_rounded, 'label': 'Ministères'},
-      {'icon': Icons.business_outlined, 'label': 'Entreprises'},
-      {'icon': Icons.shield_outlined, 'label': 'Sécurité'},
+      {'icon': Icons.account_balance_outlined, 'key': 'Présidence'},
+      {'icon': Icons.flag_outlined, 'key': 'Gouvernement'},
+      {'icon': Icons.gavel_rounded, 'key': 'Parlement'},
+      {'icon': Icons.work_outline_rounded, 'key': 'Ministères'},
+      {'icon': Icons.business_outlined, 'key': 'Entreprises'},
+      {'icon': Icons.shield_outlined, 'key': 'Sécurité'},
     ];
 
     return _padded(
       _card(
         Column(
           children: [
-            _sectionHeader('Institutions', onAdd: _isAdmin ? () => _openAdmin(kind: 'institution') : null),
+            _sectionHeader(af('inst'), onAdd: _isAdmin ? () => _openAdmin(kind: 'institution') : null),
             const SizedBox(height: 14),
             GridView.builder(
               shrinkWrap: true,
@@ -968,14 +977,14 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
               itemCount: items.length,
               itemBuilder: (_, i) {
                 final it = items[i];
-                final label = it['label'] as String;
+                final key = it['key'] as String;
                 return InkWell(
                   onTap: () {
                     HapticFeedback.lightImpact();
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => _InstitutionPage(country: _c, category: label, theme: _t),
+                        builder: (_) => _InstitutionPage(country: _c, category: key, theme: _t),
                       ),
                     );
                   },
@@ -992,7 +1001,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                         Icon(it['icon'] as IconData, color: Ad.ink, size: 22),
                         const SizedBox(height: 8),
                         Text(
-                          label,
+                          afOr('inst_$key', key),
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: Ad.ink, fontSize: 11.5, fontWeight: FontWeight.w700),
                         ),
@@ -1018,15 +1027,10 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     }
 
     final items = <Map<String, Object?>>[
-      {'icon': Icons.play_circle_outline_rounded, 'label': 'Vidéos', 'run': () => open('Vidéos & Reportages', ['video'])},
-      {'icon': Icons.folder_open_outlined, 'label': 'Documents', 'run': () => open('Documents & infos', ['info', 'visa'])},
-      {
-        'icon': Icons.gavel_rounded,
-        'label': 'Lois',
-        // Même page que la RDC pour tous les pays
-        'run': () => _go(_rdc('/mon-pays/laws')),
-      },
-      {'icon': Icons.campaign_outlined, 'label': 'Participer', 'run': () => _toast('Bientôt disponible')},
+      {'icon': Icons.play_circle_outline_rounded, 'label': af('videos'), 'run': () => open(af('videos_title'), ['video'])},
+      {'icon': Icons.folder_open_outlined, 'label': af('documents'), 'run': () => open(af('docs_title'), ['info', 'visa'])},
+      {'icon': Icons.gavel_rounded, 'label': af('laws'), 'run': () => _go(_rdc('/mon-pays/laws'))},
+      {'icon': Icons.campaign_outlined, 'label': af('participate'), 'run': () => _toast(af('soon'))},
     ];
 
     return _padded(
@@ -1067,7 +1071,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     );
   }
 
-  // ─── PERSONNE RECHERCHÉE (fonctionnelle) ───────────────────────────────
+  // ─── PERSONNE RECHERCHÉE ───────────────────────────────────────────────
   Widget _alertsRow() {
     return _padded(
       InkWell(
@@ -1094,19 +1098,18 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                 child: const Icon(Icons.warning_amber_rounded, color: Ad.red, size: 20),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Personne recherchée',
-                        style: TextStyle(color: Ad.red, fontSize: 14, fontWeight: FontWeight.w800)),
-                    SizedBox(height: 2),
-                    Text('Avis de recherche officiels',
-                        style: TextStyle(color: Ad.muted, fontSize: 11.5)),
+                    Text(af('wanted'),
+                        style: const TextStyle(color: Ad.red, fontSize: 14, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(af('wanted_sub'), style: const TextStyle(color: Ad.muted, fontSize: 11.5)),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: Ad.red),
+              Icon(afIsAr() ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: Ad.red),
             ],
           ),
         ),
@@ -1124,15 +1127,15 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _sectionHeader(
-              'Les Hautes Autorités',
-              subtitle: 'Par ordre protocolaire',
-              actionText: 'Annuaire',
-              onTap: onAction ?? () => _showAll('Les Hautes Autorités', list),
+              af('auth'),
+              subtitle: af('auth_sub'),
+              actionText: af('directory'),
+              onTap: onAction ?? () => _showAll(af('auth'), list),
               onAdd: _isAdmin ? (onAdd ?? () => _openAdmin(kind: 'authority')) : null,
             ),
             const SizedBox(height: 14),
             if (list.isEmpty)
-              const AdEmpty(message: 'Aucune autorité enregistrée', icon: Icons.account_balance_outlined)
+              AdEmpty(message: af('auth_none'), icon: Icons.account_balance_outlined)
             else
               _authoritiesBlock(list, firstTag),
           ],
@@ -1145,7 +1148,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     final first = list.first;
     final others = list.skip(1).take(3).toList();
     final isHead = authorityRank('${first.subtitle ?? ''} ${first.tag ?? ''}') == 1;
-    final tag = isHead ? (firstTag ?? "CHEF DE L'ÉTAT") : (first.tag ?? 'HAUTE AUTORITÉ');
+    final tag = isHead ? (firstTag ?? af('head_state')) : (first.tag ?? af('high_auth'));
     final accent = isHead ? Ad.red : Ad.line;
 
     return Column(
@@ -1207,7 +1210,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: Ad.muted, size: 22),
+                Icon(afIsAr() ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                    color: Ad.muted, size: 22),
               ],
             ),
           ),
@@ -1264,14 +1268,14 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _sectionHeader(
-              'À la Une',
-              actionText: 'Tout lire',
-              onTap: onAction ?? () => _showAll('À la Une', list),
+              af('news'),
+              actionText: af('read_all'),
+              onTap: onAction ?? () => _showAll(af('news'), list),
               onAdd: _isAdmin ? (onAdd ?? () => _openAdmin(kind: 'news')) : null,
             ),
             const SizedBox(height: 14),
             if (list.isEmpty)
-              const AdEmpty(message: 'Aucune actualité disponible', icon: Icons.newspaper_outlined)
+              AdEmpty(message: af('news_none'), icon: Icons.newspaper_outlined)
             else
               SizedBox(
                 height: 200,
@@ -1308,14 +1312,14 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
         Column(
           children: [
             _sectionHeader(
-              'Découpage Territorial',
-              actionText: 'Carte',
-              onTap: onAction ?? () => _showAll('Découpage Territorial', list),
+              af('prov'),
+              actionText: af('map'),
+              onTap: onAction ?? () => _showAll(af('prov'), list),
               onAdd: _isAdmin ? (onAdd ?? () => _openAdmin(kind: 'province')) : null,
             ),
             const SizedBox(height: 14),
             if (list.isEmpty)
-              const AdEmpty(message: 'Aucune province disponible', icon: Icons.map_outlined)
+              AdEmpty(message: af('prov_none'), icon: Icons.map_outlined)
             else
               SizedBox(
                 height: 70,
@@ -1384,7 +1388,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
 
   // ─── Fierté de la Nation ───────────────────────────────────────────────
   Widget _citizensCard(List<_Entry> list, {String? title, VoidCallback? onAction, VoidCallback? onAdd}) {
-    final name = title ?? 'Fierté de la Nation';
+    final name = title ?? af('pride');
     return _padded(
       _card(
         Column(
@@ -1392,14 +1396,14 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           children: [
             _sectionHeader(
               name,
-              subtitle: 'Ils bâtissent leur pays au quotidien par leur excellence.',
-              actionText: 'Tous les profils',
+              subtitle: af('pride_sub'),
+              actionText: af('all_profiles'),
               onTap: onAction ?? () => _showAll(name, list),
               onAdd: _isAdmin ? (onAdd ?? () => _openAdmin(kind: 'citizen')) : null,
             ),
             const SizedBox(height: 14),
             if (list.isEmpty)
-              const AdEmpty(message: 'Aucun profil pour le moment', icon: Icons.groups_outlined)
+              AdEmpty(message: af('profile_none'), icon: Icons.groups_outlined)
             else
               SizedBox(
                 height: 112,
@@ -1454,15 +1458,15 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _sectionHeader(
-              'Figures historiques',
-              subtitle: "Ceux qui ont façonné l'histoire de la nation.",
-              actionText: 'Explorer',
-              onTap: () => _showAll('Figures historiques', list),
+              af('hist'),
+              subtitle: af('hist_sub'),
+              actionText: af('explore'),
+              onTap: () => _showAll(af('hist'), list),
               onAdd: _isAdmin ? () => _openAdmin(kind: 'historical') : null,
             ),
             const SizedBox(height: 14),
             if (list.isEmpty)
-              const AdEmpty(message: 'Aucune figure historique', icon: Icons.history_edu_outlined)
+              AdEmpty(message: af('hist_none'), icon: Icons.history_edu_outlined)
             else
               SizedBox(
                 height: 150,
@@ -1513,7 +1517,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     final async = ref.watch(topAuthoritiesProvider);
     return async.when(
       loading: () => _padded(_card(const AdSkeleton(190))),
-      error: (_, __) => _padded(_card(_errorState('Erreur de chargement', () => ref.invalidate(topAuthoritiesProvider)))),
+      error: (_, __) => _padded(_card(_errorState(af('load_err'), () => ref.invalidate(topAuthoritiesProvider)))),
       data: (authorities) {
         final sorted = sortByAuthority(authorities, (a) => a.title);
         final entries = sorted
@@ -1527,7 +1531,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
             .toList();
         return _authoritiesCard(
           entries,
-          firstTag: 'PRÉSIDENT DE LA RÉPUBLIQUE',
+          firstTag: af('head_drc'),
           onAction: () => _go('/mon-pays/authorities'),
           onAdd: () => _go('/mon-pays/admin/authorities'),
         );
@@ -1539,14 +1543,14 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     final async = ref.watch(newsProvider);
     return async.when(
       loading: () => _padded(_card(const AdSkeleton(200))),
-      error: (e, _) => _padded(_card(_errorState('Erreur de chargement des actualités', () => ref.invalidate(newsProvider)))),
+      error: (e, _) => _padded(_card(_errorState(af('load_err_news'), () => ref.invalidate(newsProvider)))),
       data: (articles) {
         final entries = articles
             .map((a) => _Entry(
                   id: '${a.id}',
                   title: '${a.title}',
                   imageUrl: a.coverImageUrl,
-                  tag: a.publishedAt != null ? DateFormat('dd MMM yyyy', 'fr_FR').format(a.publishedAt!) : null,
+                  tag: a.publishedAt != null ? afDate(a.publishedAt!) : null,
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => NewsDetailPage(article: a)),
@@ -1563,7 +1567,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     return async.when(
       loading: () => _padded(_card(const AdSkeleton(70))),
       error: (e, st) => _padded(_card(_errorState(
-        _isAdmin ? 'Provinces : ${e.runtimeType} — $e' : 'Erreur de chargement',
+        _isAdmin ? 'Provinces : ${e.runtimeType} — $e' : af('load_err'),
         () => ref.invalidate(provincesProvider),
       ))),
       data: (list) {
@@ -1679,9 +1683,9 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
             const SizedBox(height: 14),
             if (items.isEmpty)
               AdEmpty(
-                message: 'Aucun contenu publié pour le moment.',
+                message: af('none_pub'),
                 icon: AdIcons.forLabel(title),
-                actionLabel: _isAdmin ? 'Publier' : null,
+                actionLabel: _isAdmin ? af('publish') : null,
                 onAction: _isAdmin ? () => _openAdmin(kind: kind) : null,
               )
             else
@@ -1721,13 +1725,13 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _sectionHeader('Figures emblématiques', onAdd: _isAdmin ? () => _openAdmin(kind: 'figure') : null),
+            _sectionHeader(af('figures'), onAdd: _isAdmin ? () => _openAdmin(kind: 'figure') : null),
             const SizedBox(height: 14),
             if (figures.isEmpty)
               AdEmpty(
-                message: 'Aucune figure publiée.',
+                message: af('fig_none'),
                 icon: Icons.history_edu_outlined,
-                actionLabel: _isAdmin ? 'Publier' : null,
+                actionLabel: _isAdmin ? af('publish') : null,
                 onAction: _isAdmin ? () => _openAdmin(kind: 'figure') : null,
               )
             else
@@ -1785,7 +1789,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                "Le contenu de ${withArt(_c)} (autorités, actualités, provinces, figures…) est en cours d'enrichissement.",
+                af('soon_card', {'c': _countryRef(_c)}),
                 style: const TextStyle(color: Ad.muted, fontSize: 12.5, height: 1.4),
               ),
             ),
@@ -1840,7 +1844,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           OutlinedButton.icon(
             onPressed: onRetry,
             icon: const Icon(Icons.refresh_rounded, size: 15),
-            label: const Text('Réessayer', style: TextStyle(fontSize: 12)),
+            label: Text(af('retry'), style: const TextStyle(fontSize: 12)),
             style: OutlinedButton.styleFrom(
               foregroundColor: Ad.danger,
               side: const BorderSide(color: Ad.danger),
@@ -1920,8 +1924,8 @@ class _AuthorityListPage extends ConsumerWidget {
                         margin: const EdgeInsets.only(bottom: 6),
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(color: Ad.red, borderRadius: BorderRadius.circular(6)),
-                        child: const Text("CHEF DE L'ÉTAT",
-                            style: TextStyle(
+                        child: Text(af('head_state'),
+                            style: const TextStyle(
                                 color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                       ),
                     Text(it.title,
@@ -1937,63 +1941,63 @@ class _AuthorityListPage extends ConsumerWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: Ad.muted),
+              Icon(afIsAr() ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: Ad.muted),
             ],
           ),
         ),
       );
     }
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Ad.ink,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: Text('Institutions & Autorités • ${country.name}',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-      ),
-      floatingActionButton: isAdmin
-          ? FloatingActionButton.extended(
-              backgroundColor: Ad.ink,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Ajouter', style: TextStyle(fontWeight: FontWeight.w800)),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) => AdminSheet(initialKind: 'authority', initialCountry: country.code),
-              ),
-            )
-          : null,
-      body: (authorities.isEmpty && institutions.isEmpty)
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(30),
-                child: Text(
-                  isAdmin
-                      ? 'Rien de publié. Utilisez « Ajouter » (type Autorité).'
-                      : 'Le contenu arrive bientôt.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Ad.muted, fontSize: 13, height: 1.4),
+    return afDirection(
+      Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          backgroundColor: Ad.ink,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          title: Text(af('inst_auth_title', {'c': country.name}),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+        ),
+        floatingActionButton: isAdmin
+            ? FloatingActionButton.extended(
+                backgroundColor: Ad.ink,
+                foregroundColor: Colors.white,
+                icon: const Icon(Icons.add_rounded),
+                label: Text(af('add'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => AdminSheet(initialKind: 'authority', initialCountry: country.code),
                 ),
+              )
+            : null,
+        body: (authorities.isEmpty && institutions.isEmpty)
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(30),
+                  child: Text(
+                    isAdmin ? af('inst_empty_admin') : af('inst_empty_user'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Ad.muted, fontSize: 13, height: 1.4),
+                  ),
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+                children: [
+                  if (authorities.isNotEmpty) ...[
+                    label(af('auth')),
+                    for (final a in authorities) tile(a),
+                  ],
+                  if (institutions.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    label(af('inst')),
+                    for (final i in institutions) tile(i),
+                  ],
+                ],
               ),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
-              children: [
-                if (authorities.isNotEmpty) ...[
-                  label('Hautes Autorités'),
-                  for (final a in authorities) tile(a),
-                ],
-                if (institutions.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  label('Institutions'),
-                  for (final i in institutions) tile(i),
-                ],
-              ],
-            ),
+      ),
     );
   }
 }
@@ -2020,131 +2024,133 @@ class _WantedPage extends ConsumerWidget {
     final all = ref.watch(africaContentProvider).valueOrNull ?? const <AfricaItem>[];
     final items = all.where(_isWanted).toList();
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Ad.ink,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: Text('Personnes recherchées • ${country.name}',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-      ),
-      floatingActionButton: isAdmin
-          ? FloatingActionButton.extended(
-              backgroundColor: Ad.red,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Ajouter', style: TextStyle(fontWeight: FontWeight.w800)),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) => AdminSheet(initialKind: 'info', initialCountry: country.code),
-              ),
-            )
-          : null,
-      body: items.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(30),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(color: Ad.red.withOpacity(0.08), shape: BoxShape.circle),
-                      child: const Icon(Icons.verified_user_outlined, color: Ad.red, size: 34),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text('Aucun avis de recherche en cours',
-                        style: TextStyle(color: Ad.ink, fontSize: 15, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 6),
-                    Text(
-                      isAdmin
-                          ? 'Utilisez « Ajouter » (type Info, étiquette : RECHERCHÉ).'
-                          : 'Les avis officiels publiés apparaîtront ici.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Ad.muted, fontSize: 12.5, height: 1.4),
-                    ),
-                  ],
+    return afDirection(
+      Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          backgroundColor: Ad.ink,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          title: Text(af('wanted_title', {'c': country.name}),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+        ),
+        floatingActionButton: isAdmin
+            ? FloatingActionButton.extended(
+                backgroundColor: Ad.red,
+                foregroundColor: Colors.white,
+                icon: const Icon(Icons.add_rounded),
+                label: Text(af('add'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => AdminSheet(initialKind: 'info', initialCountry: country.code),
                 ),
-              ),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) {
-                final it = items[i];
-                return InkWell(
-                  onTap: () => showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (_) => ItemDetailSheet(item: it, theme: theme, onOpenCountry: (_) {}),
+              )
+            : null,
+        body: items.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(30),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(color: Ad.red.withOpacity(0.08), shape: BoxShape.circle),
+                        child: const Icon(Icons.verified_user_outlined, color: Ad.red, size: 34),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(af('wanted_none'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Ad.ink, fontSize: 15, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      Text(
+                        isAdmin ? af('wanted_admin') : af('wanted_user'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Ad.muted, fontSize: 12.5, height: 1.4),
+                      ),
+                    ],
                   ),
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Ad.red.withOpacity(0.35)),
-                      boxShadow: Ad.shadow(0.04),
+                ),
+              )
+            : ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (_, i) {
+                  final it = items[i];
+                  return InkWell(
+                    onTap: () => showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => ItemDetailSheet(item: it, theme: theme, onOpenCountry: (_) {}),
                     ),
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: SizedBox(
-                            width: 72,
-                            height: 82,
-                            child: AdPhoto(
-                              url: it.thumbnailUrl,
-                              alignment: Alignment.topCenter,
-                              fallback: const AdGradientBox(icon: Icons.person_search_outlined),
+                    borderRadius: BorderRadius.circular(18),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Ad.red.withOpacity(0.35)),
+                        boxShadow: Ad.shadow(0.04),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: SizedBox(
+                              width: 72,
+                              height: 82,
+                              child: AdPhoto(
+                                url: it.thumbnailUrl,
+                                alignment: Alignment.topCenter,
+                                fallback: const AdGradientBox(icon: Icons.person_search_outlined),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(color: Ad.red, borderRadius: BorderRadius.circular(6)),
-                                child: const Text('RECHERCHÉ',
-                                    style: TextStyle(
-                                        color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(it.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      color: Ad.ink, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.2)),
-                              if (it.subtitle != null)
-                                Text(it.subtitle!,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(color: Ad.red, borderRadius: BorderRadius.circular(6)),
+                                  child: Text(af('wanted_badge'),
+                                      style: const TextStyle(
+                                          color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(it.title,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: Ad.muted, fontSize: 12)),
-                            ],
+                                    style: const TextStyle(
+                                        color: Ad.ink, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.2)),
+                                if (it.subtitle != null)
+                                  Text(it.subtitle!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(color: Ad.muted, fontSize: 12)),
+                              ],
+                            ),
                           ),
-                        ),
-                        const Icon(Icons.chevron_right_rounded, color: Ad.muted),
-                      ],
+                          Icon(afIsAr() ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: Ad.muted),
+                        ],
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+              ),
+      ),
     );
   }
 }
 
 // ============================================================================
 // PAGE D'UNE CATÉGORIE D'INSTITUTIONS (Présidence, Gouvernement, …)
+// `category` = clé française (sert au filtrage) ; le titre affiché est traduit.
 // ============================================================================
 class _InstitutionPage extends ConsumerWidget {
   final Country country;
@@ -2165,110 +2171,113 @@ class _InstitutionPage extends ConsumerWidget {
     final isAdmin = ref.watch(isAdminProvider).value ?? false;
     final all = ref.watch(africaContentProvider).valueOrNull ?? const <AfricaItem>[];
     final items = all.where(_matches).toList();
+    final shown = afOr('inst_$category', category);
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Ad.ink,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: Text('$category • ${country.name}',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-      ),
-      floatingActionButton: isAdmin
-          ? FloatingActionButton.extended(
-              backgroundColor: Ad.ink,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Ajouter', style: TextStyle(fontWeight: FontWeight.w800)),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) => AdminSheet(initialKind: 'institution', initialCountry: country.code),
-              ),
-            )
-          : null,
-      body: items.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(30),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(country.flag, style: const TextStyle(fontSize: 48)),
-                    const SizedBox(height: 12),
-                    Text(
-                      isAdmin
-                          ? 'Rien de publié. Utilisez « Ajouter » (type Institution, étiquette : $category).'
-                          : 'Le contenu « $category » arrive bientôt.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Ad.muted, fontSize: 13, height: 1.4),
-                    ),
-                  ],
+    return afDirection(
+      Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          backgroundColor: Ad.ink,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          title: Text('$shown • ${country.name}',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+        ),
+        floatingActionButton: isAdmin
+            ? FloatingActionButton.extended(
+                backgroundColor: Ad.ink,
+                foregroundColor: Colors.white,
+                icon: const Icon(Icons.add_rounded),
+                label: Text(af('add'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => AdminSheet(initialKind: 'institution', initialCountry: country.code),
                 ),
-              ),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) {
-                final it = items[i];
-                return InkWell(
-                  onTap: () => showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (_) => ItemDetailSheet(item: it, theme: theme, onOpenCountry: (_) {}),
+              )
+            : null,
+        body: items.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(30),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(country.flag, style: const TextStyle(fontSize: 48)),
+                      const SizedBox(height: 12),
+                      Text(
+                        isAdmin
+                            ? af('cat_empty_admin', {'t': category})
+                            : af('cat_empty_user', {'t': shown}),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Ad.muted, fontSize: 13, height: 1.4),
+                      ),
+                    ],
                   ),
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Ad.line),
-                      boxShadow: Ad.shadow(0.04),
+                ),
+              )
+            : ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (_, i) {
+                  final it = items[i];
+                  return InkWell(
+                    onTap: () => showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => ItemDetailSheet(item: it, theme: theme, onOpenCountry: (_) {}),
                     ),
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: SizedBox(
-                            width: 64,
-                            height: 64,
-                            child: AdPhoto(
-                              url: it.thumbnailUrl,
-                              fallback: AdGradientBox(colors: theme.gradient, icon: Icons.account_balance_outlined),
+                    borderRadius: BorderRadius.circular(18),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Ad.line),
+                        boxShadow: Ad.shadow(0.04),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: SizedBox(
+                              width: 64,
+                              height: 64,
+                              child: AdPhoto(
+                                url: it.thumbnailUrl,
+                                fallback: AdGradientBox(colors: theme.gradient, icon: Icons.account_balance_outlined),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(it.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700, color: Ad.ink, fontSize: 13.5, height: 1.2)),
-                              if (it.subtitle != null)
-                                Text(it.subtitle!,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(it.title,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: Ad.muted, fontSize: 11.5)),
-                            ],
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700, color: Ad.ink, fontSize: 13.5, height: 1.2)),
+                                if (it.subtitle != null)
+                                  Text(it.subtitle!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(color: Ad.muted, fontSize: 11.5)),
+                              ],
+                            ),
                           ),
-                        ),
-                        const Icon(Icons.chevron_right_rounded, color: Ad.muted),
-                      ],
+                          Icon(afIsAr() ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: Ad.muted),
+                        ],
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+              ),
+      ),
     );
   }
 }
