@@ -1,9 +1,10 @@
 // lib/presentation/mon_pays/mon_pays_page.dart
 //
-// AFRIQUE DÉCOUVERTE v8 — HOME AFRIQUE (THIX HUB)
+// AFRIQUE DÉCOUVERTE v9 — HOME AFRIQUE (THIX HUB)
+// fr · en · sw · ar selon la langue du système (arabe en lecture RTL)
 // • Fond blanc, aucune couleur or
-// • Pays en petits cercles (photo ou drapeau) au lieu de grands cadres
-// • Figures emblématiques remontées sous les catégories
+// • Pays en petits cercles
+// • Figures emblématiques sous les catégories
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -19,6 +20,7 @@ import 'africa/africa_admin_sheet.dart';
 import 'africa/africa_modules.dart';
 import 'africa/africa_country_page.dart';
 import 'africa/africa_design.dart';
+import 'africa/africa_i18n.dart';
 
 export 'africa/africa_core.dart' show isAdminProvider, AfricaItem, africaContentProvider;
 
@@ -32,26 +34,22 @@ class MonPaysPage extends StatelessWidget {
   Widget build(BuildContext context) => const AfricaDecouvertePage();
 }
 
+/// Catégorie : clés de traduction (titre / sous-titre) + types de contenu.
 class _Cat {
-  final String title;
-  final String subtitle;
+  final String titleKey;
+  final String subKey;
   final IconData icon;
   final List<String> kinds;
-  const _Cat(this.title, this.subtitle, this.icon, this.kinds);
+  const _Cat(this.titleKey, this.subKey, this.icon, this.kinds);
 }
 
 const List<_Cat> _kCats = [
-  _Cat('Culture & Patrimoine', 'Traditions, langues, peuples', Icons.museum_outlined,
-      ['culture', 'wonder', 'people', 'language']),
-  _Cat('Tourisme & Destinations', 'Sites, reportages, événements', Icons.travel_explore_outlined,
-      ['wonder', 'video', 'event']),
-  _Cat('Économie & Investissement', 'Secteurs et opportunités', Icons.trending_up_rounded,
-      ['economy', 'opportunity']),
-  _Cat('Institutions', 'Gouvernance et autorités', Icons.account_balance_outlined,
-      ['authority', 'institution']),
-  _Cat('Actualités', 'Ce qui marque le temps', Icons.newspaper_outlined, ['news', 'moment']),
-  _Cat('Histoire & Civilisations', 'Figures et grands moments', Icons.history_edu_outlined,
-      ['historical', 'figure', 'moment']),
+  _Cat('cat1', 'cat1s', Icons.museum_outlined, ['culture', 'wonder', 'people', 'language']),
+  _Cat('cat2', 'cat2s', Icons.travel_explore_outlined, ['wonder', 'video', 'event']),
+  _Cat('cat3', 'cat3s', Icons.trending_up_rounded, ['economy', 'opportunity']),
+  _Cat('cat4', 'cat4s', Icons.account_balance_outlined, ['authority', 'institution']),
+  _Cat('cat5', 'cat5s', Icons.newspaper_outlined, ['news', 'moment']),
+  _Cat('cat6', 'cat6s', Icons.history_edu_outlined, ['historical', 'figure', 'moment']),
 ];
 
 class AfricaDecouvertePage extends ConsumerStatefulWidget {
@@ -61,7 +59,7 @@ class AfricaDecouvertePage extends ConsumerStatefulWidget {
   ConsumerState<AfricaDecouvertePage> createState() => _AfricaDecouvertePageState();
 }
 
-class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
+class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> with WidgetsBindingObserver {
   final ScrollController _scrollCtrl = ScrollController();
   final GlobalKey _exploreKey = GlobalKey();
 
@@ -81,6 +79,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _featTimer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (mounted) setState(() => _featIdx++);
     });
@@ -91,10 +90,16 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _featTimer?.cancel();
     _heroTimer?.cancel();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (mounted) setState(() {});
   }
 
   // ─── Actions ────────────────────────────────────────────────────────────
@@ -169,7 +174,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     if (path != null) {
       _go(path);
     } else {
-      _toast('Hub CAN 2027 : bientôt branché ici');
+      _toast(af('afcon_soon'));
     }
   }
 
@@ -180,98 +185,98 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheetCtx) => DraggableScrollableSheet(
-        initialChildSize: 0.82,
-        minChildSize: 0.4,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (_, ctrl) => Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: Ad.line, borderRadius: BorderRadius.circular(2)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
-                child: Row(
-                  children: [
-                    Icon(cat.icon, color: Ad.goldDeep, size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(cat.title,
-                          style: const TextStyle(
-                              fontFamily: Ad.serif, fontSize: 21, fontWeight: FontWeight.w700, color: Ad.ink)),
-                    ),
-                    if (_isAdmin)
-                      IconButton(
-                        onPressed: () {
-                          Navigator.pop(sheetCtx);
-                          _openAdmin(kind: cat.kinds.first);
-                        },
-                        icon: const Icon(Icons.add_circle_outline_rounded, color: Ad.goldDeep),
-                      ),
-                  ],
+      builder: (sheetCtx) => afDirection(
+        DraggableScrollableSheet(
+          initialChildSize: 0.82,
+          minChildSize: 0.4,
+          maxChildSize: 0.95,
+          expand: false,
+          builder: (_, ctrl) => Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: Ad.line, borderRadius: BorderRadius.circular(2)),
                 ),
-              ),
-              Expanded(
-                child: items.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(28),
-                          child: AdEmpty(
-                            message: 'Aucun contenu publié dans cette catégorie pour le moment.',
-                            icon: cat.icon,
-                          ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
+                  child: Row(
+                    children: [
+                      Icon(cat.icon, color: Ad.goldDeep, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(af(cat.titleKey),
+                            style: const TextStyle(
+                                fontFamily: Ad.serif, fontSize: 21, fontWeight: FontWeight.w700, color: Ad.ink)),
+                      ),
+                      if (_isAdmin)
+                        IconButton(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            _openAdmin(kind: cat.kinds.first);
+                          },
+                          icon: const Icon(Icons.add_circle_outline_rounded, color: Ad.goldDeep),
                         ),
-                      )
-                    : ListView.separated(
-                        controller: ctrl,
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                        itemCount: items.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1, color: Ad.line),
-                        itemBuilder: (_, i) {
-                          final it = items[i];
-                          final c = countryByCode(it.countryCode);
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                            leading: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: SizedBox(
-                                width: 54,
-                                height: 54,
-                                child: AdPhoto(
-                                  url: it.thumbnailUrl,
-                                  fallback: AdGradientBox(icon: AdIcons.forLabel(it.kind)),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: items.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(28),
+                            child: AdEmpty(message: af('cat_empty'), icon: cat.icon),
+                          ),
+                        )
+                      : ListView.separated(
+                          controller: ctrl,
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                          itemCount: items.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1, color: Ad.line),
+                          itemBuilder: (_, i) {
+                            final it = items[i];
+                            final c = countryByCode(it.countryCode);
+                            return ListTile(
+                              contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                              leading: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: SizedBox(
+                                  width: 54,
+                                  height: 54,
+                                  child: AdPhoto(
+                                    url: it.thumbnailUrl,
+                                    fallback: AdGradientBox(icon: AdIcons.forLabel(it.kind)),
+                                  ),
                                 ),
                               ),
-                            ),
-                            title: Text(it.title,
+                              title: Text(it.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w700, color: Ad.ink, fontSize: 14)),
+                              subtitle: Text(
+                                [if (c != null) '${c.flag} ${c.name}', if (it.subtitle != null) it.subtitle!].join(' • '),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.w700, color: Ad.ink, fontSize: 14)),
-                            subtitle: Text(
-                              [if (c != null) '${c.flag} ${c.name}', if (it.subtitle != null) it.subtitle!].join(' • '),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Ad.muted, fontSize: 12),
-                            ),
-                            trailing: const Icon(Icons.chevron_right_rounded, color: Ad.muted),
-                            onTap: () {
-                              Navigator.pop(sheetCtx);
-                              _showDetail(it);
-                            },
-                          );
-                        },
-                      ),
-              ),
-            ],
+                                style: const TextStyle(color: Ad.muted, fontSize: 12),
+                              ),
+                              trailing: Icon(afIsAr() ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                                  color: Ad.muted),
+                              onTap: () {
+                                Navigator.pop(sheetCtx);
+                                _showDetail(it);
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -318,7 +323,6 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
       _featuredCountry(),
       const SizedBox(height: 26),
       _categoriesSection(),
-      // Figures emblématiques : remontées juste sous les catégories
       if (_show(figures)) ...[
         const SizedBox(height: 26),
         _figuresSection(figures),
@@ -334,53 +338,55 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
       _statsStrip(),
       if (_show(moments)) ...[
         const SizedBox(height: 26),
-        _mediaSection('moment', 'Ce qui marque le temps', moments),
+        _mediaSection('moment', af('moments_home'), moments),
       ],
       if (_show(wonders)) ...[
         const SizedBox(height: 26),
-        _mediaSection('wonder', 'Merveilles d’Afrique', wonders),
+        _mediaSection('wonder', af('wonders_home'), wonders),
       ],
       if (_show(videos)) ...[
         const SizedBox(height: 26),
-        _mediaSection('video', 'Vidéos & Reportages', videos),
+        _mediaSection('video', af('videos_title'), videos),
       ],
       if (_show(cultures)) ...[
         const SizedBox(height: 26),
-        _mediaSection('culture', 'Cultures & Traditions', cultures),
+        _mediaSection('culture', af('cultures'), cultures),
       ],
       if (_show(languages)) ...[
         const SizedBox(height: 26),
-        _mediaSection('language', 'Langues d’Afrique', languages),
+        _mediaSection('language', af('langs_home'), languages),
       ],
       if (_show(peoples)) ...[
         const SizedBox(height: 26),
-        _mediaSection('people', 'Peuples & Communautés', peoples),
+        _mediaSection('people', af('peoples'), peoples),
       ],
     ];
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      extendBodyBehindAppBar: true,
-      floatingActionButton: _isAdmin
-          ? FloatingActionButton.small(
-              onPressed: () => _openAdmin(kind: 'hero'),
-              backgroundColor: Ad.ink,
-              foregroundColor: Colors.white,
-              tooltip: 'Publier',
-              child: const Icon(Icons.add_rounded, size: 22),
-            )
-          : null,
-      body: SingleChildScrollView(
-        controller: _scrollCtrl,
-        physics: const BouncingScrollPhysics(),
-        child: Column(
-          children: [
-            _hero(mapImages),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 24, 16, 120),
-              child: Column(children: sheetChildren),
-            ),
-          ],
+    return afDirection(
+      Scaffold(
+        backgroundColor: Colors.white,
+        extendBodyBehindAppBar: true,
+        floatingActionButton: _isAdmin
+            ? FloatingActionButton.small(
+                onPressed: () => _openAdmin(kind: 'hero'),
+                backgroundColor: Ad.ink,
+                foregroundColor: Colors.white,
+                tooltip: af('publish'),
+                child: const Icon(Icons.add_rounded, size: 22),
+              )
+            : null,
+        body: SingleChildScrollView(
+          controller: _scrollCtrl,
+          physics: const BouncingScrollPhysics(),
+          child: Column(
+            children: [
+              _hero(mapImages),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 120),
+                child: Column(children: sheetChildren),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -435,14 +441,15 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                 ),
               ),
             ),
-            Positioned(
-              left: 16,
-              right: 12,
+            PositionedDirectional(
+              start: 16,
+              end: 12,
               top: top + 10,
               child: Row(
                 children: [
                   if (Navigator.of(context).canPop()) ...[
-                    glassIcon(Icons.arrow_back_ios_new_rounded, () => Navigator.of(context).maybePop()),
+                    glassIcon(afIsAr() ? Icons.arrow_forward_ios_rounded : Icons.arrow_back_ios_new_rounded,
+                        () => Navigator.of(context).maybePop()),
                     const SizedBox(width: 10),
                   ],
                   Container(
@@ -462,7 +469,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                       children: [
                         FittedBox(
                           fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
+                          alignment: AlignmentDirectional.centerStart,
                           child: Text('AFRIQUE DÉCOUVERTE',
                               style: TextStyle(
                                   color: Colors.white,
@@ -480,21 +487,21 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                 ],
               ),
             ),
-            Positioned(
-              left: 22,
-              right: 22,
+            PositionedDirectional(
+              start: 22,
+              end: 22,
               bottom: 92,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('PLATEFORME PANAFRICAINE',
-                      style: TextStyle(
+                  Text(af('hero_kicker'),
+                      style: const TextStyle(
                           color: Ad.gold, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 2.2)),
                   const SizedBox(height: 10),
-                  const Text(
-                    'Découvrez l’Afrique\nautrement',
-                    style: TextStyle(
+                  Text(
+                    af('hero_title'),
+                    style: const TextStyle(
                         fontFamily: Ad.serif,
                         color: Colors.white,
                         fontSize: 34,
@@ -503,15 +510,15 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Les pays du continent, leurs cultures, leurs institutions et leurs opportunités.',
+                    af('hero_desc'),
                     style: TextStyle(color: Colors.white.withOpacity(0.86), fontSize: 13.5, height: 1.4),
                   ),
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
                     onPressed: _scrollToExplore,
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                    label: const Text('Explorer les pays',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                    icon: Icon(afIsAr() ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded, size: 18),
+                    label: Text(af('hero_cta'),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.white,
                       foregroundColor: Ad.ink,
@@ -523,9 +530,9 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                 ],
               ),
             ),
-            Positioned(
-              left: 16,
-              right: 16,
+            PositionedDirectional(
+              start: 16,
+              end: 16,
               bottom: 22,
               child: GestureDetector(
                 onTap: _openPicker,
@@ -538,7 +545,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                       const Icon(Icons.search_rounded, color: Colors.white, size: 20),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text('Rechercher un pays, une capitale…',
+                        child: Text(af('search_ph'),
                             style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13.5)),
                       ),
                       const Icon(Icons.tune_rounded, color: Colors.white70, size: 18),
@@ -555,18 +562,18 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
 
   Widget _adminMenu() {
     return PopupMenuButton<String>(
-      tooltip: 'Espace Admin',
+      tooltip: af('admin_tip'),
       onSelected: (v) => v == 'africa' ? _openAdmin() : _go('/mon-pays/admin'),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'africa', child: Text('Publier du contenu Africa')),
-        PopupMenuItem(value: 'drc', child: Text('Espace admin RDC')),
+      itemBuilder: (_) => [
+        PopupMenuItem(value: 'africa', child: Text(af('admin_pub_africa'))),
+        PopupMenuItem(value: 'drc', child: Text(af('admin_drc'))),
       ],
-      child: AdGlass(
+      child: const AdGlass(
         radius: 22,
         blur: 12,
         tintOpacity: 0.2,
-        padding: const EdgeInsets.all(9),
-        child: const Icon(Icons.admin_panel_settings_outlined, color: Colors.white, size: 19),
+        padding: EdgeInsets.all(9),
+        child: Icon(Icons.admin_panel_settings_outlined, color: Colors.white, size: 19),
       ),
     );
   }
@@ -585,9 +592,9 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     return Column(
       children: [
         AdSectionHeader(
-          title: 'Explorer les ${kCountries.length} pays',
-          subtitle: 'Ouvrez la page d’un pays : culture, institutions, actualités',
-          actionText: 'Rechercher',
+          title: af('countries_title', {'n': '${kCountries.length}'}),
+          subtitle: af('countries_sub'),
+          actionText: af('search'),
           onAction: _openPicker,
         ),
         const SizedBox(height: 14),
@@ -597,8 +604,8 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             children: [
-              _regionChip('Tous', _region == null, () => setState(() => _region = null)),
-              for (final r in regions) _regionChip(r, _region == r, () => setState(() => _region = r)),
+              _regionChip(af('all'), _region == null, () => setState(() => _region = null)),
+              for (final r in regions) _regionChip(afRegionShort(r), _region == r, () => setState(() => _region = r)),
             ],
           ),
         ),
@@ -617,7 +624,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
           OutlinedButton.icon(
             onPressed: () => setState(() => _showAllCountries = !_showAllCountries),
             icon: Icon(_showAllCountries ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded, size: 20),
-            label: Text(_showAllCountries ? 'Réduire' : 'Afficher les ${filtered.length} pays',
+            label: Text(_showAllCountries ? af('collapse') : af('show_all', {'n': '${filtered.length}'}),
                 style: const TextStyle(fontWeight: FontWeight.w700)),
             style: OutlinedButton.styleFrom(
               foregroundColor: Ad.ink,
@@ -633,7 +640,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
 
   Widget _regionChip(String label, bool selected, VoidCallback onTap) {
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsetsDirectional.only(end: 8),
       child: InkWell(
         onTap: () {
           HapticFeedback.selectionClick();
@@ -713,7 +720,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     final f = factsFor(c, _profiles);
     final profile = _profiles[c.code];
     final title = (profile?.title.isNotEmpty == true) ? profile!.title : c.name;
-    final motto = (th.motto ?? '').isNotEmpty ? th.motto! : 'Capitale : ${c.capital}';
+    final motto = (th.motto ?? '').isNotEmpty ? th.motto! : af('cap_of', {'c': c.capital});
 
     Widget stat(IconData icon, String label, String value) => Expanded(
           child: Column(
@@ -758,8 +765,8 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 14,
+                PositionedDirectional(
+                  start: 14,
                   top: 14,
                   child: AdGlass(
                     radius: 18,
@@ -771,16 +778,16 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                       children: [
                         Text(c.flag, style: const TextStyle(fontSize: 15)),
                         const SizedBox(width: 7),
-                        const Text('PAYS À LA UNE',
-                            style: TextStyle(
+                        Text(af('featured'),
+                            style: const TextStyle(
                                 color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
                       ],
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 18,
-                  right: 18,
+                PositionedDirectional(
+                  start: 18,
+                  end: 18,
                   bottom: 82,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -802,9 +809,9 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                     ],
                   ),
                 ),
-                Positioned(
-                  left: 12,
-                  right: 12,
+                PositionedDirectional(
+                  start: 12,
+                  end: 12,
                   bottom: 12,
                   child: AdGlass(
                     radius: 16,
@@ -812,11 +819,11 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                     child: Row(
                       children: [
-                        stat(Icons.groups_outlined, 'Population', f.population),
+                        stat(Icons.groups_outlined, af('pop'), f.population),
                         const SizedBox(width: 10),
-                        stat(Icons.location_city_rounded, 'Capitale', f.capital),
+                        stat(Icons.location_city_rounded, af('cap'), f.capital),
                         const SizedBox(width: 10),
-                        stat(Icons.translate_rounded, 'Langues', f.languages),
+                        stat(Icons.translate_rounded, af('langs'), f.languages),
                       ],
                     ),
                   ),
@@ -839,9 +846,9 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
   Widget _categoriesSection() {
     return Column(
       children: [
-        const AdSectionHeader(
-          title: 'Explorer par catégories',
-          subtitle: 'Six portes d’entrée vers l’Afrique',
+        AdSectionHeader(
+          title: af('cats_title'),
+          subtitle: af('cats_sub'),
         ),
         const SizedBox(height: 14),
         GridView.count(
@@ -881,13 +888,13 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(cat.title,
+                            Text(af(cat.titleKey),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                     color: Ad.ink, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.15)),
                             const SizedBox(height: 3),
-                            Text(cat.subtitle,
+                            Text(af(cat.subKey),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(color: Ad.muted, fontSize: 10)),
@@ -942,16 +949,16 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
       child: Column(
         children: [
           AdSectionHeader(
-            title: 'Découvertes à la une',
-            subtitle: 'Sélection éditoriale de la rédaction',
+            title: af('disc'),
+            subtitle: af('disc_sub'),
             onAdd: _isAdmin ? () => _openAdmin(kind: 'wonder') : null,
           ),
           const SizedBox(height: 14),
           if (merged.isEmpty)
             AdEmpty(
-              message: 'Aucune découverte publiée.',
+              message: af('disc_none'),
               icon: Icons.photo_library_outlined,
-              actionLabel: 'Publier',
+              actionLabel: af('publish'),
               onAction: () => _openAdmin(kind: 'wonder'),
             )
           else ...[
@@ -989,8 +996,8 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     return Column(
       children: [
         AdSectionHeader(
-          title: 'Services & outils',
-          actionText: 'Voir plus',
+          title: af('svc'),
+          actionText: af('see_more'),
           onAction: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const AllServicesPage()),
@@ -1072,26 +1079,26 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                 child: const Icon(Icons.emoji_events_outlined, color: Ad.gold, size: 24),
               ),
               const SizedBox(width: 14),
-              const Expanded(
+              Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('AFCON 2027',
+                    const Text('AFCON 2027',
                         style: TextStyle(
                             fontFamily: Ad.serif,
                             color: Colors.white,
                             fontSize: 19,
                             fontWeight: FontWeight.w700)),
-                    SizedBox(height: 3),
-                    Text("L'Afrique vibe au rythme du football africain",
+                    const SizedBox(height: 3),
+                    Text(af('afcon_sub'),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.25)),
+                        style: const TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.25)),
                   ],
                 ),
               ),
-              const Icon(Icons.arrow_forward_rounded, color: Ad.gold, size: 20),
+              Icon(afIsAr() ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded, color: Ad.gold, size: 20),
             ],
           ),
         ),
@@ -1106,8 +1113,8 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     return Column(
       children: [
         AdSectionHeader(
-          title: 'Préparez votre voyage',
-          actionText: 'Tous les services',
+          title: af('travel'),
+          actionText: af('all_services'),
           onAction: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const AllServicesPage()),
@@ -1171,8 +1178,8 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     final moments = _itemsBy('moment').map((m) => m.title).toList();
     final texts = <String>[
       ...moments,
-      "Journée de l'Afrique • 25 mai",
-      '54 pays • 1 continent',
+      af('africa_day'),
+      af('n_countries'),
       'ZLECAf',
       'Agenda 2063',
     ];
@@ -1195,14 +1202,14 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                 child: Ticker(texts: texts),
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
               child: Row(
                 children: [
-                  Expanded(child: AnimatedStat(value: 54, decimals: 0, suffix: '', label: 'Pays')),
-                  Expanded(child: AnimatedStat(value: 5, decimals: 0, suffix: '', label: 'Régions')),
-                  Expanded(child: AnimatedStat(value: 1.5, decimals: 1, suffix: ' Md', label: 'Habitants')),
-                  Expanded(child: AnimatedStat(value: 30.3, decimals: 1, suffix: ' M km²', label: 'Superficie')),
+                  Expanded(child: AnimatedStat(value: 54, decimals: 0, suffix: '', label: af('st_countries'))),
+                  Expanded(child: AnimatedStat(value: 5, decimals: 0, suffix: '', label: af('st_regions'))),
+                  Expanded(child: AnimatedStat(value: 1.5, decimals: 1, suffix: ' Md', label: af('st_people'))),
+                  Expanded(child: AnimatedStat(value: 30.3, decimals: 1, suffix: ' M km²', label: af('st_area'))),
                 ],
               ),
             ),
@@ -1220,9 +1227,9 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
         const SizedBox(height: 14),
         if (items.isEmpty)
           AdEmpty(
-            message: 'Aucun contenu publié pour le moment.',
+            message: af('none_pub'),
             icon: AdIcons.forLabel(title),
-            actionLabel: _isAdmin ? 'Publier' : null,
+            actionLabel: _isAdmin ? af('publish') : null,
             onAction: _isAdmin ? () => _openAdmin(kind: kind) : null,
           )
         else
@@ -1261,15 +1268,15 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     return Column(
       children: [
         AdSectionHeader(
-          title: 'Figures emblématiques',
+          title: af('figures'),
           onAdd: _isAdmin ? () => _openAdmin(kind: 'figure') : null,
         ),
         const SizedBox(height: 14),
         if (figures.isEmpty)
           AdEmpty(
-            message: 'Aucune figure publiée.',
+            message: af('fig_none'),
             icon: Icons.history_edu_outlined,
-            actionLabel: _isAdmin ? 'Publier' : null,
+            actionLabel: _isAdmin ? af('publish') : null,
             onAction: _isAdmin ? () => _openAdmin(kind: 'figure') : null,
           )
         else
