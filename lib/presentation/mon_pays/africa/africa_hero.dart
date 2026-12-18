@@ -1,7 +1,8 @@
 // lib/presentation/mon_pays/africa/africa_hero.dart
 //
-// AFRICA DÉCOUVERTE v5 — Hero « THIX HUB » avec carte de l'Afrique (les
+// AFRICA DÉCOUVERTE v5.1 — Hero « THIX HUB » avec carte de l'Afrique (les
 // bannières publiées par l'admin remplissent la carte) + carte pays.
+// v5.1 : icônes et textes plus compacts.
 
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
@@ -213,7 +214,7 @@ class AfricaHeroHeader extends StatelessWidget {
       borderRadius: BorderRadius.circular(30),
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: Icon(icon, color: Colors.white, size: 26),
+        child: Icon(icon, color: Colors.white, size: 22),
       ),
     );
   }
@@ -255,15 +256,15 @@ class AfricaHeroHeader extends StatelessWidget {
                 if (onBack != null) _circle(Icons.arrow_back_rounded, onBack!),
                 const SizedBox(width: 6),
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 30,
+                  height: 30,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(9),
                     gradient: const LinearGradient(colors: [Af.gold, Color(0xFF38BDF8)]),
                   ),
                   child: const Text('T',
-                      style: TextStyle(color: Af.navyDeep, fontWeight: FontWeight.w900, fontSize: 22)),
+                      style: TextStyle(color: Af.navyDeep, fontWeight: FontWeight.w900, fontSize: 19)),
                 ),
                 const SizedBox(width: 8),
                 const Expanded(
@@ -272,9 +273,9 @@ class AfricaHeroHeader extends StatelessWidget {
                     children: [
                       Text('THIX HUB',
                           style: TextStyle(
-                              color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800, height: 1.1)),
+                              color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, height: 1.1)),
                       Text('Votre Hub, Votre Univers',
-                          style: TextStyle(color: Colors.white70, fontSize: 9.5)),
+                          style: TextStyle(color: Colors.white70, fontSize: 9)),
                     ],
                   ),
                 ),
@@ -323,7 +324,7 @@ class AfricaHeroHeader extends StatelessWidget {
               'Explorez l’Afrique.\nDécouvrez ses peuples.\nComprenez ses nations.',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 17,
+                fontSize: 16,
                 height: 1.35,
                 fontStyle: FontStyle.italic,
                 fontFamily: 'serif',
@@ -338,7 +339,7 @@ class AfricaHeroHeader extends StatelessWidget {
               onTap: onCta,
               borderRadius: BorderRadius.circular(30),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(colors: [Color(0xFFFFD36A), Af.gold]),
                   borderRadius: BorderRadius.circular(30),
@@ -347,12 +348,12 @@ class AfricaHeroHeader extends StatelessWidget {
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.navigation_rounded, color: Af.navyDeep, size: 20),
-                    SizedBox(width: 10),
+                    Icon(Icons.navigation_rounded, color: Af.navyDeep, size: 17),
+                    SizedBox(width: 8),
                     Text("Découvrir l'Afrique",
-                        style: TextStyle(color: Af.navyDeep, fontWeight: FontWeight.w900, fontSize: 15)),
-                    SizedBox(width: 6),
-                    Icon(Icons.chevron_right_rounded, color: Af.navyDeep, size: 20),
+                        style: TextStyle(color: Af.navyDeep, fontWeight: FontWeight.w900, fontSize: 14)),
+                    SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, color: Af.navyDeep, size: 18),
                   ],
                 ),
               ),
@@ -500,8 +501,8 @@ class _CountryHeroCardState extends State<CountryHeroCard> {
           right: 24,
           top: 40,
           child: hasEmblem
-              ? CachedNetworkImage(imageUrl: th.emblemUrl!, height: 110, fit: BoxFit.contain)
-              : Opacity(opacity: 0.22, child: Text(widget.flag, style: const TextStyle(fontSize: 120))),
+              ? CachedNetworkImage(imageUrl: th.emblemUrl!, height: 90, fit: BoxFit.contain)
+              : Opacity(opacity: 0.2, child: Text(widget.flag, style: const TextStyle(fontSize: 96))),
         ),
       ],
     );
@@ -515,7 +516,7 @@ class _CountryHeroCardState extends State<CountryHeroCard> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
       child: SizedBox(
-        height: 275,
+        height: 262,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -554,9 +555,9 @@ class _CountryHeroCardState extends State<CountryHeroCard> {
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(8),
-                    boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 10, offset: Offset(0, 4))],
+                    boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 8, offset: Offset(0, 3))],
                   ),
-                  child: Text(widget.flag, style: const TextStyle(fontSize: 52)),
+                  child: Text(widget.flag, style: const TextStyle(fontSize: 40)),
                 ),
               ),
             ),
@@ -564,7 +565,7 @@ class _CountryHeroCardState extends State<CountryHeroCard> {
               right: 12,
               top: 12,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: Colors.black.withOpacity(0.5),
                   borderRadius: BorderRadius.circular(20),
@@ -572,18 +573,18 @@ class _CountryHeroCardState extends State<CountryHeroCard> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.location_on_rounded, color: th.accent, size: 16),
-                    const SizedBox(width: 5),
+                    Icon(Icons.location_on_rounded, color: th.accent, size: 14),
+                    const SizedBox(width: 4),
                     Text(widget.locationLabel,
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11.5)),
                   ],
                 ),
               ),
             ),
             Positioned(
-              left: 18,
-              bottom: 34,
-              width: w * 0.5,
+              left: 16,
+              bottom: 30,
+              width: w * 0.52,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -595,50 +596,54 @@ class _CountryHeroCardState extends State<CountryHeroCard> {
                       widget.title,
                       maxLines: 1,
                       style: const TextStyle(
-                          color: Colors.white, fontSize: 36, fontWeight: FontWeight.w900, height: 1.05),
+                          color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900, height: 1.05),
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(width: 3, height: 34, color: th.accent),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          widget.motto,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.25),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(width: 3, color: th.accent),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            widget.motto,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.25),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   InkWell(
                     onTap: widget.onCta,
                     borderRadius: BorderRadius.circular(24),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: Colors.white, width: 1.6),
+                        border: Border.all(color: Colors.white, width: 1.5),
                         color: Colors.black.withOpacity(0.25),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 18),
-                          const SizedBox(width: 6),
+                          const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 15),
+                          const SizedBox(width: 5),
                           Flexible(
-                            child: Text(widget.ctaLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(widget.ctaLabel,
+                                  maxLines: 1,
+                                  style: const TextStyle(
+                                      color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                            ),
                           ),
-                          const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 18),
+                          const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 16),
                         ],
                       ),
                     ),
@@ -648,36 +653,43 @@ class _CountryHeroCardState extends State<CountryHeroCard> {
             ),
             Positioned(
               right: 12,
-              bottom: 34,
-              width: 148,
+              bottom: 30,
+              width: 136,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(14),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
                   child: Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
                     color: Colors.black.withOpacity(0.5),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         for (var i = 0; i < widget.stats.length; i++) ...[
-                          if (i > 0) const SizedBox(height: 7),
+                          if (i > 0) const SizedBox(height: 6),
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(widget.stats[i].icon, color: th.accent, size: 20),
-                              const SizedBox(width: 8),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(widget.stats[i].icon, color: th.accent, size: 14),
+                              ),
+                              const SizedBox(width: 7),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(widget.stats[i].label,
-                                        style: const TextStyle(color: Colors.white70, fontSize: 9.5)),
+                                        style: const TextStyle(color: Colors.white70, fontSize: 8.5)),
                                     Text(
                                       widget.stats[i].value,
-                                      maxLines: 1,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                          color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12),
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 11,
+                                          height: 1.15),
                                     ),
                                   ],
                                 ),
@@ -693,8 +705,8 @@ class _CountryHeroCardState extends State<CountryHeroCard> {
             ),
             if (widget.slides.length > 1)
               Positioned(
-                left: 18,
-                bottom: 12,
+                left: 16,
+                bottom: 10,
                 child: Row(
                   children: List.generate(
                     widget.slides.length,
