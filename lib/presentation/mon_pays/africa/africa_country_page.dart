@@ -1,13 +1,13 @@
 // lib/presentation/mon_pays/africa/africa_country_page.dart
 //
-// AFRIQUE DÉCOUVERTE v7 — PAGE D'UN PAYS (refonte institutionnelle premium)
-// Header verre dépoli • Hero photo • Identité • Explorer • HAUTES AUTORITÉS
-// (classement hiérarchique : le chef de l'État en tête, puis 2, 3, 4…) •
-// À la Une • Institutions • Découpage territorial • Fierté de la Nation •
-// Accès rapides • Alertes • Figures historiques • contenus admin.
-//
-// RDC  : providers / routes / admin existants conservés.
-// Autre pays : contenu publié via l'Espace Admin (africa_content).
+// AFRIQUE DÉCOUVERTE v8 — PAGE D'UN PAYS
+// • Fond blanc, aucune couleur or
+// • Hautes Autorités : classement hiérarchique, sans numéros,
+//   Chef de l'État en tête avec cadre ROUGE
+// • Institutions & Autorités : page triée par rang
+// • Personne recherchée : page fonctionnelle (Recherche citoyenne supprimée)
+// • Lois / Annuaire / Provinces + admin : pages et formulaires de la RDC
+//   pour tous les pays (route + ?country=CODE)
 
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
@@ -98,6 +98,9 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
 
   Country get _c => countryByCode(widget.code) ?? kCountries.first;
   bool get _isDrc => widget.code == kDrcCode;
+
+  /// Route RDC réutilisée pour tous les pays (le pays est passé en query).
+  String _rdc(String path) => _isDrc ? path : '$path?country=${widget.code}';
 
   @override
   void initState() {
@@ -280,8 +283,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
   List<_Entry> _entries(String kind) {
     var items = _itemsBy(kind);
     if (kind == 'authority') {
-      // Classement hiérarchique : chef de l'État d'abord.
-      items = sortByAuthority<AfricaItem>(items, (i) => '${i.tag ?? ''} ${i.subtitle ?? ''}');
+      items = sortByAuthority<AfricaItem>(items, (i) => '${i.subtitle ?? ''} ${i.tag ?? ''}');
     }
     return items.map(_entryOf).toList();
   }
@@ -357,10 +359,24 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
       _hero(slides),
       _identityCard(),
       _exploreSection(),
-      if (_isDrc) _drcAuthorities() else if (_show(authorities)) _authoritiesCard(authorities),
+      if (_isDrc)
+        _drcAuthorities()
+      else if (_show(authorities))
+        _authoritiesCard(
+          authorities,
+          onAction: () => _go(_rdc('/mon-pays/authorities')),
+          onAdd: () => _go(_rdc('/mon-pays/admin/authorities')),
+        ),
       if (_isDrc) _drcNews() else if (_show(news)) _newsCard(news),
       _institutionsGrid(),
-      if (_isDrc) _drcProvinces() else if (_show(provinces)) _provincesCard(provinces),
+      if (_isDrc)
+        _drcProvinces()
+      else if (_show(provinces))
+        _provincesCard(
+          provinces,
+          onAction: () => _go(_rdc('/mon-pays/provinces')),
+          onAdd: () => _go(_rdc('/mon-pays/admin/provinces')),
+        ),
       if (_isDrc) _drcCitizens() else if (_show(citizens)) _citizensCard(citizens),
       _quickAccessDock(),
       _alertsRow(),
@@ -376,13 +392,13 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     ];
 
     return Scaffold(
-      backgroundColor: Ad.ivory,
+      backgroundColor: Colors.white,
       extendBodyBehindAppBar: true,
       floatingActionButton: _isAdmin
           ? FloatingActionButton.small(
               onPressed: () => _openAdmin(),
               backgroundColor: Ad.ink,
-              foregroundColor: Ad.gold,
+              foregroundColor: Colors.white,
               tooltip: 'Publier',
               child: const Icon(Icons.add_rounded, size: 22),
             )
@@ -411,7 +427,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     );
   }
 
-  // ─── HEADER INSTITUTIONNEL (verre dépoli) ──────────────────────────────
+  // ─── HEADER ────────────────────────────────────────────────────────────
   SliverAppBar _topBar() {
     return SliverAppBar(
       pinned: true,
@@ -426,7 +442,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
           child: Container(
             decoration: BoxDecoration(
-              color: Ad.ivory.withOpacity(0.86),
+              color: Colors.white.withOpacity(0.92),
               border: const Border(bottom: BorderSide(color: Ad.line, width: 1)),
             ),
           ),
@@ -541,8 +557,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
         padding: const EdgeInsets.all(7),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Ad.goldSoft.withOpacity(0.6),
-          border: Border.all(color: Ad.gold),
+          color: Ad.goldSoft,
+          border: Border.all(color: Ad.goldDeep),
         ),
         child: const Icon(Icons.admin_panel_settings_outlined, color: Ad.goldDeep, size: 17),
       ),
@@ -736,7 +752,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           ),
         );
 
-    Widget divider() => Container(width: 1, height: 46, margin: const EdgeInsets.symmetric(horizontal: 10), color: Ad.line);
+    Widget divider() =>
+        Container(width: 1, height: 46, margin: const EdgeInsets.symmetric(horizontal: 10), color: Ad.line);
 
     return _padded(
       AdCard(
@@ -784,7 +801,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                     borderRadius: BorderRadius.circular(20),
                     child: Container(
                       padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ad.gold)),
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ad.goldDeep)),
                       child: const Icon(Icons.edit_outlined, size: 15, color: Ad.goldDeep),
                     ),
                   ),
@@ -796,7 +813,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(width: 3, color: Ad.gold),
+                    Container(width: 3, color: Ad.goldDeep),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text('« ${_t.motto} »',
@@ -875,9 +892,26 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     return first;
   }
 
+  void _openTile(HubTile t) {
+    // « Institutions & Autorités » : page classée par ordre protocolaire
+    if (adNorm(t.label).contains('institution')) {
+      HapticFeedback.lightImpact();
+      if (_isDrc) {
+        _go('/mon-pays/authorities');
+      } else {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => _AuthorityListPage(country: _c, theme: _t)),
+        );
+      }
+      return;
+    }
+    openCountryTile(context, t, _c);
+  }
+
   Widget _exploreTile(HubTile t) {
     return InkWell(
-      onTap: () => openCountryTile(context, t, _c),
+      onTap: () => _openTile(t),
       borderRadius: BorderRadius.circular(16),
       child: Column(
         children: [
@@ -948,7 +982,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                   borderRadius: BorderRadius.circular(16),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: Ad.ivory,
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: Ad.line),
                     ),
@@ -989,7 +1023,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
       {
         'icon': Icons.gavel_rounded,
         'label': 'Lois',
-        'run': () => _isDrc ? _go('/mon-pays/laws') : _toast('Bientôt disponible'),
+        // Même page que la RDC pour tous les pays
+        'run': () => _go(_rdc('/mon-pays/laws')),
       },
       {'icon': Icons.campaign_outlined, 'label': 'Participer', 'run': () => _toast('Bientôt disponible')},
     ];
@@ -1032,51 +1067,55 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
     );
   }
 
-  // ─── ALERTES ───────────────────────────────────────────────────────────
+  // ─── PERSONNE RECHERCHÉE (fonctionnelle) ───────────────────────────────
   Widget _alertsRow() {
-    Widget alert(Color color, String title, IconData icon) => Expanded(
-          child: InkWell(
-            onTap: () => _toast('Bientôt disponible'),
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Ad.line),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: color.withOpacity(0.1), shape: BoxShape.circle),
-                    child: Icon(icon, color: color, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(title,
-                        maxLines: 2,
-                        style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700, height: 1.25)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-
     return _padded(
-      Row(
-        children: [
-          alert(Ad.danger, 'Personne\nRecherchée', Icons.warning_amber_rounded),
-          const SizedBox(width: 12),
-          alert(Ad.ink, 'Recherche\nCitoyenne', Icons.person_search_outlined),
-        ],
+      InkWell(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => _WantedPage(country: _c, theme: _t)),
+          );
+        },
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Ad.red.withOpacity(0.35)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: Ad.red.withOpacity(0.1), shape: BoxShape.circle),
+                child: const Icon(Icons.warning_amber_rounded, color: Ad.red, size: 20),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Personne recherchée',
+                        style: TextStyle(color: Ad.red, fontSize: 14, fontWeight: FontWeight.w800)),
+                    SizedBox(height: 2),
+                    Text('Avis de recherche officiels',
+                        style: TextStyle(color: Ad.muted, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Ad.red),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // HAUTES AUTORITÉS — classement hiérarchique
+  // HAUTES AUTORITÉS — classement hiérarchique, sans numéros
   // ═══════════════════════════════════════════════════════════════════════
   Widget _authoritiesCard(List<_Entry> list, {String? firstTag, VoidCallback? onAction, VoidCallback? onAdd}) {
     return _padded(
@@ -1105,27 +1144,21 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
   Widget _authoritiesBlock(List<_Entry> list, String? firstTag) {
     final first = list.first;
     final others = list.skip(1).take(3).toList();
-    final firstIsHead = authorityRank('${first.tag ?? ''} ${first.subtitle ?? ''}') == 1;
-    final tag = firstIsHead
-        ? (firstTag ?? first.tag ?? "CHEF DE L'ÉTAT")
-        : (first.tag ?? 'HAUTE AUTORITÉ');
+    final isHead = authorityRank('${first.subtitle ?? ''} ${first.tag ?? ''}') == 1;
+    final tag = isHead ? (firstTag ?? "CHEF DE L'ÉTAT") : (first.tag ?? 'HAUTE AUTORITÉ');
+    final accent = isHead ? Ad.red : Ad.line;
 
     return Column(
       children: [
-        // 1 — Chef de l'État (en tête, en grand)
         InkWell(
           onTap: first.onTap,
           borderRadius: BorderRadius.circular(22),
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Ad.ivory, Colors.white],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: Colors.white,
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: Ad.gold.withOpacity(0.8), width: 1.2),
+              border: Border.all(color: accent, width: isHead ? 1.8 : 1.2),
               boxShadow: Ad.shadow(0.05),
             ),
             child: Row(
@@ -1134,9 +1167,8 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                   url: first.imageUrl,
                   name: first.title,
                   size: 96,
-                  ringColor: Ad.gold,
+                  ringColor: isHead ? Ad.red : Ad.goldSoft,
                   ringWidth: 2.5,
-                  badge: '1',
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -1145,11 +1177,12 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                        decoration: BoxDecoration(color: Ad.ink, borderRadius: BorderRadius.circular(6)),
+                        decoration: BoxDecoration(
+                            color: isHead ? Ad.red : Ad.ink, borderRadius: BorderRadius.circular(6)),
                         child: Text(
                           tag.toUpperCase(),
                           style: const TextStyle(
-                              fontSize: 8.5, fontWeight: FontWeight.w800, color: Ad.gold, letterSpacing: 0.8),
+                              fontSize: 8.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.8),
                         ),
                       ),
                       const SizedBox(height: 9),
@@ -1179,31 +1212,24 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
             ),
           ),
         ),
-        // 2, 3, 4 … — suite hiérarchique
         if (others.isNotEmpty) ...[
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (var i = 0; i < others.length; i++)
+              for (final e in others)
                 Expanded(
                   child: InkWell(
-                    onTap: others[i].onTap,
+                    onTap: e.onTap,
                     borderRadius: BorderRadius.circular(14),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                       child: Column(
                         children: [
-                          AdPortrait(
-                            url: others[i].imageUrl,
-                            name: others[i].title,
-                            size: 68,
-                            ringColor: Ad.goldSoft,
-                            badge: '${i + 2}',
-                          ),
+                          AdPortrait(url: e.imageUrl, name: e.title, size: 68, ringColor: Ad.goldSoft),
                           const SizedBox(height: 9),
                           Text(
-                            others[i].title,
+                            e.title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
@@ -1212,7 +1238,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            others[i].subtitle ?? '',
+                            e.subtitle ?? '',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
@@ -1308,7 +1334,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                         width: 176,
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Ad.ivory,
+                          color: Colors.white,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: Ad.line),
                         ),
@@ -1395,7 +1421,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            AdPortrait(url: e.imageUrl, name: e.title, size: 62, ringColor: Ad.gold, ringWidth: 1.6),
+                            AdPortrait(url: e.imageUrl, name: e.title, size: 62, ringColor: Ad.goldDeep, ringWidth: 1.6),
                             const SizedBox(height: 7),
                             Text(e.title,
                                 maxLines: 1,
@@ -1489,7 +1515,6 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
       loading: () => _padded(_card(const AdSkeleton(190))),
       error: (_, __) => _padded(_card(_errorState('Erreur de chargement', () => ref.invalidate(topAuthoritiesProvider)))),
       data: (authorities) {
-        // Copie triée : le Président de la République en tête, puis le protocole.
         final sorted = sortByAuthority(authorities, (a) => a.title);
         final entries = sorted
             .map((a) => _Entry(
@@ -1754,7 +1779,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
           children: [
             Container(
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Ad.goldSoft.withOpacity(0.7), shape: BoxShape.circle),
+              decoration: const BoxDecoration(color: Ad.goldSoft, shape: BoxShape.circle),
               child: const Icon(Icons.hourglass_empty_rounded, color: Ad.goldDeep, size: 20),
             ),
             const SizedBox(width: 12),
@@ -1829,6 +1854,296 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage> with Widg
 }
 
 // ============================================================================
+// PAGE « INSTITUTIONS & AUTORITÉS » — classée par ordre protocolaire
+// ============================================================================
+class _AuthorityListPage extends ConsumerWidget {
+  final Country country;
+  final CountryTheme theme;
+  const _AuthorityListPage({required this.country, required this.theme});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
+    final all = ref.watch(africaContentProvider).valueOrNull ?? const <AfricaItem>[];
+
+    final authorities = sortByAuthority<AfricaItem>(
+      all.where((i) => i.kind == 'authority' && i.countryCode == country.code),
+      (i) => '${i.subtitle ?? ''} ${i.tag ?? ''}',
+    );
+    final institutions = all.where((i) => i.kind == 'institution' && i.countryCode == country.code).toList();
+
+    void detail(AfricaItem it) => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => ItemDetailSheet(item: it, theme: theme, onOpenCountry: (_) {}),
+        );
+
+    Widget label(String t) => Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+          child: Text(t,
+              style: const TextStyle(
+                  fontFamily: Ad.serif, fontSize: 18, fontWeight: FontWeight.w700, color: Ad.ink)),
+        );
+
+    Widget tile(AfricaItem it) {
+      final subtitle = it.kind == 'authority' ? adTitleCase(it.subtitle) : (it.subtitle ?? '');
+      final head = it.kind == 'authority' && authorityRank('${it.subtitle ?? ''} ${it.tag ?? ''}') == 1;
+      return InkWell(
+        onTap: () => detail(it),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: head ? Ad.red : Ad.line, width: head ? 1.8 : 1),
+            boxShadow: Ad.shadow(0.04),
+          ),
+          child: Row(
+            children: [
+              AdPortrait(
+                url: it.thumbnailUrl,
+                name: it.title,
+                size: head ? 72 : 58,
+                ringColor: head ? Ad.red : Ad.goldSoft,
+                ringWidth: head ? 2.4 : 2,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (head)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: Ad.red, borderRadius: BorderRadius.circular(6)),
+                        child: const Text("CHEF DE L'ÉTAT",
+                            style: TextStyle(
+                                color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                      ),
+                    Text(it.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Ad.ink, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.2)),
+                    if (subtitle.isNotEmpty)
+                      Text(subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Ad.muted, fontSize: 12)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Ad.muted),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Ad.ink,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: Text('Institutions & Autorités • ${country.name}',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+      ),
+      floatingActionButton: isAdmin
+          ? FloatingActionButton.extended(
+              backgroundColor: Ad.ink,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Ajouter', style: TextStyle(fontWeight: FontWeight.w800)),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => AdminSheet(initialKind: 'authority', initialCountry: country.code),
+              ),
+            )
+          : null,
+      body: (authorities.isEmpty && institutions.isEmpty)
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(30),
+                child: Text(
+                  isAdmin
+                      ? 'Rien de publié. Utilisez « Ajouter » (type Autorité).'
+                      : 'Le contenu arrive bientôt.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Ad.muted, fontSize: 13, height: 1.4),
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+              children: [
+                if (authorities.isNotEmpty) ...[
+                  label('Hautes Autorités'),
+                  for (final a in authorities) tile(a),
+                ],
+                if (institutions.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  label('Institutions'),
+                  for (final i in institutions) tile(i),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+// ============================================================================
+// PAGE « PERSONNE RECHERCHÉE »
+// Lit les contenus du pays de type `wanted`, ou `info` avec l'étiquette
+// « RECHERCHÉ ». Publication : bouton Ajouter (admin).
+// ============================================================================
+class _WantedPage extends ConsumerWidget {
+  final Country country;
+  final CountryTheme theme;
+  const _WantedPage({required this.country, required this.theme});
+
+  bool _isWanted(AfricaItem i) {
+    if (i.countryCode != country.code) return false;
+    if (i.kind == 'wanted') return true;
+    return i.kind == 'info' && adNorm(i.tag ?? '').contains('recherch');
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
+    final all = ref.watch(africaContentProvider).valueOrNull ?? const <AfricaItem>[];
+    final items = all.where(_isWanted).toList();
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Ad.ink,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: Text('Personnes recherchées • ${country.name}',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+      ),
+      floatingActionButton: isAdmin
+          ? FloatingActionButton.extended(
+              backgroundColor: Ad.red,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Ajouter', style: TextStyle(fontWeight: FontWeight.w800)),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => AdminSheet(initialKind: 'info', initialCountry: country.code),
+              ),
+            )
+          : null,
+      body: items.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(30),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(color: Ad.red.withOpacity(0.08), shape: BoxShape.circle),
+                      child: const Icon(Icons.verified_user_outlined, color: Ad.red, size: 34),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text('Aucun avis de recherche en cours',
+                        style: TextStyle(color: Ad.ink, fontSize: 15, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    Text(
+                      isAdmin
+                          ? 'Utilisez « Ajouter » (type Info, étiquette : RECHERCHÉ).'
+                          : 'Les avis officiels publiés apparaîtront ici.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Ad.muted, fontSize: 12.5, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (_, i) {
+                final it = items[i];
+                return InkWell(
+                  onTap: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => ItemDetailSheet(item: it, theme: theme, onOpenCountry: (_) {}),
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Ad.red.withOpacity(0.35)),
+                      boxShadow: Ad.shadow(0.04),
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: SizedBox(
+                            width: 72,
+                            height: 82,
+                            child: AdPhoto(
+                              url: it.thumbnailUrl,
+                              alignment: Alignment.topCenter,
+                              fallback: const AdGradientBox(icon: Icons.person_search_outlined),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(color: Ad.red, borderRadius: BorderRadius.circular(6)),
+                                child: const Text('RECHERCHÉ',
+                                    style: TextStyle(
+                                        color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(it.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Ad.ink, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.2)),
+                              if (it.subtitle != null)
+                                Text(it.subtitle!,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Ad.muted, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, color: Ad.muted),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+// ============================================================================
 // PAGE D'UNE CATÉGORIE D'INSTITUTIONS (Présidence, Gouvernement, …)
 // ============================================================================
 class _InstitutionPage extends ConsumerWidget {
@@ -1852,7 +2167,7 @@ class _InstitutionPage extends ConsumerWidget {
     final items = all.where(_matches).toList();
 
     return Scaffold(
-      backgroundColor: Ad.ivory,
+      backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Ad.ink,
         foregroundColor: Colors.white,
@@ -1863,7 +2178,7 @@ class _InstitutionPage extends ConsumerWidget {
       floatingActionButton: isAdmin
           ? FloatingActionButton.extended(
               backgroundColor: Ad.ink,
-              foregroundColor: Ad.gold,
+              foregroundColor: Colors.white,
               icon: const Icon(Icons.add_rounded),
               label: const Text('Ajouter', style: TextStyle(fontWeight: FontWeight.w800)),
               onPressed: () => showModalBottomSheet<void>(
