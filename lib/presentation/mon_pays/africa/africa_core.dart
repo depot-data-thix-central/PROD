@@ -1,6 +1,6 @@
 // lib/presentation/mon_pays/africa/africa_core.dart
 //
-// AFRICA DÉCOUVERTE v5 — Noyau : pays, faits, thèmes, types de contenu,
+// AFRICA DÉCOUVERTE v6 — Noyau : pays, faits, thèmes, types de contenu,
 // modèle dynamique, providers.
 
 import 'package:flutter/foundation.dart';
@@ -379,6 +379,13 @@ const List<KindSpec> kKindSpecs = [
   KindSpec('news', 'Actualité', '📰', Icons.newspaper_rounded,
       titleLabel: "Titre de l'article", subLabel: 'Résumé court',
       bodyLabel: "Contenu de l'article", countryScoped: true),
+  KindSpec('institution', 'Institution (étiquette = catégorie)', '🏢',
+      Icons.domain_rounded,
+      titleLabel: 'Institution (ex : Cour constitutionnelle)',
+      subLabel: 'Responsable / mission',
+      bodyLabel: 'Présentation',
+      countryScoped: true,
+      showVideo: false),
   KindSpec('province', 'Province / région', '🗺️', Icons.map_rounded,
       titleLabel: 'Nom', subLabel: 'Capitale / chef-lieu',
       bodyLabel: 'Description', countryScoped: true, showVideo: false),
