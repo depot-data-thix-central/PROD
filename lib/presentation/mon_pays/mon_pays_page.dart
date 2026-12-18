@@ -1462,25 +1462,23 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage>
   }
 
   Widget _footer() {
-    return Column(
-      children: [
-        const _PanAfricanRibbon(),
-        const SizedBox(height: 12),
-        const Text('AFRIQUE DÉCOUVERTE',
-            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
-                letterSpacing: 2.2, color: _D.ink)),
-        const SizedBox(height: 4),
-        const Text('THIX HUB — 54 États, un continent, un patrimoine.',
-            textAlign: TextAlign.center, style: ThixPolicy.microStyle),
-        const SizedBox(height: 3),
-        Text('Union africaine • ZLECAf • Agenda 2063',
-            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700,
-                letterSpacing: 0.6, color: _D.goldDeep)),
-      ],
-    );
-  }
+  return Column(
+    children: [
+      const _PanAfricanRibbon(),
+      const SizedBox(height: 12),
+      const Text('AFRIQUE DÉCOUVERTE',
+          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+              letterSpacing: 2.2, color: _D.ink)),
+      const SizedBox(height: 4),
+      Text('THIX HUB — 54 États, un continent, un patrimoine.',
+          textAlign: TextAlign.center, style: ThixPolicy.microStyle),
+      const SizedBox(height: 3),
+      Text('Union africaine • ZLECAf • Agenda 2063',
+          style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700,
+              letterSpacing: 0.6, color: _D.goldDeep)),
+    ],
+  );
 }
-
 // ============================================================================
 // BRIQUES GRAPHIQUES
 // ============================================================================
