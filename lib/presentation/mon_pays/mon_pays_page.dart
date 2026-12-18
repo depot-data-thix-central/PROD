@@ -1,12 +1,9 @@
-
 // lib/presentation/mon_pays/mon_pays_page.dart
 //
-// AFRIQUE DÉCOUVERTE v7 — HOME AFRIQUE (THIX HUB) — refonte institutionnelle
-// • Hero photo « Découvrez l'Afrique autrement » (photos publiées par l'admin)
-// • Explorer les pays : filtres par région, grille photo, pays à la une
-// • Explorer par catégories (6 entrées), Découvertes à la une
-// • Services, AFCON 2027, outils voyageur, chiffres clés, contenus admin
-// • Admin : bouton détecté par le rôle (publier bannières, contenus, pays…)
+// AFRIQUE DÉCOUVERTE v8 — HOME AFRIQUE (THIX HUB)
+// • Fond blanc, aucune couleur or
+// • Pays en petits cercles (photo ou drapeau) au lieu de grands cadres
+// • Figures emblématiques remontées sous les catégories
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -321,6 +318,11 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
       _featuredCountry(),
       const SizedBox(height: 26),
       _categoriesSection(),
+      // Figures emblématiques : remontées juste sous les catégories
+      if (_show(figures)) ...[
+        const SizedBox(height: 26),
+        _figuresSection(figures),
+      ],
       const SizedBox(height: 26),
       _editorial(),
       _servicesSection(),
@@ -333,10 +335,6 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
       if (_show(moments)) ...[
         const SizedBox(height: 26),
         _mediaSection('moment', 'Ce qui marque le temps', moments),
-      ],
-      if (_show(figures)) ...[
-        const SizedBox(height: 26),
-        _figuresSection(figures),
       ],
       if (_show(wonders)) ...[
         const SizedBox(height: 26),
@@ -361,13 +359,13 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     ];
 
     return Scaffold(
-      backgroundColor: Ad.ivory,
+      backgroundColor: Colors.white,
       extendBodyBehindAppBar: true,
       floatingActionButton: _isAdmin
           ? FloatingActionButton.small(
               onPressed: () => _openAdmin(kind: 'hero'),
-              backgroundColor: Ad.gold,
-              foregroundColor: Ad.ink,
+              backgroundColor: Ad.ink,
+              foregroundColor: Colors.white,
               tooltip: 'Publier',
               child: const Icon(Icons.add_rounded, size: 22),
             )
@@ -437,7 +435,6 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                 ),
               ),
             ),
-            // Header institutionnel
             Positioned(
               left: 16,
               right: 12,
@@ -483,7 +480,6 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                 ],
               ),
             ),
-            // Message éditorial
             Positioned(
               left: 22,
               right: 22,
@@ -517,7 +513,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                     label: const Text('Explorer les pays',
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Ad.gold,
+                      backgroundColor: Colors.white,
                       foregroundColor: Ad.ink,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
@@ -527,7 +523,6 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                 ],
               ),
             ),
-            // Barre de recherche flottante (verre dépoli)
             Positioned(
               left: 16,
               right: 16,
@@ -571,20 +566,20 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
         blur: 12,
         tintOpacity: 0.2,
         padding: const EdgeInsets.all(9),
-        child: const Icon(Icons.admin_panel_settings_outlined, color: Ad.gold, size: 19),
+        child: const Icon(Icons.admin_panel_settings_outlined, color: Colors.white, size: 19),
       ),
     );
   }
 
-  // ─── EXPLORER LES PAYS ─────────────────────────────────────────────────
+  // ─── EXPLORER LES PAYS (petits cercles) ────────────────────────────────
   Widget _countriesSection() {
     final regions = <String>[];
     for (final c in kCountries) {
       if (!regions.contains(c.region)) regions.add(c.region);
     }
     final filtered = orderedCountries().where((c) => _region == null || c.region == _region).toList();
-    final canCollapse = _region == null && filtered.length > 9;
-    final limit = (!canCollapse || _showAllCountries) ? filtered.length : math.min(9, filtered.length);
+    final canCollapse = _region == null && filtered.length > 12;
+    final limit = (!canCollapse || _showAllCountries) ? filtered.length : math.min(12, filtered.length);
     final visible = filtered.take(limit).toList();
 
     return Column(
@@ -603,22 +598,19 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
             physics: const BouncingScrollPhysics(),
             children: [
               _regionChip('Tous', _region == null, () => setState(() => _region = null)),
-              for (final r in regions)
-                _regionChip(r, _region == r, () => setState(() {
-                      _region = r;
-                    })),
+              for (final r in regions) _regionChip(r, _region == r, () => setState(() => _region = r)),
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         GridView.count(
-          crossAxisCount: 3,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 0.82,
+          crossAxisCount: 4,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 8,
+          childAspectRatio: 0.78,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          children: [for (final c in visible) _countryCard(c)],
+          children: [for (final c in visible) _countryCircle(c)],
         ),
         if (canCollapse) ...[
           const SizedBox(height: 14),
@@ -669,17 +661,47 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     );
   }
 
-  Widget _countryCard(Country c) {
+  Widget _countryCircle(Country c) {
     final th = themeFor(c.code, _profiles);
-    return AdPhotoCard(
-      imageUrl: _countryImg[c.code],
-      title: c.name,
-      subtitle: c.capital,
-      flag: c.flag,
-      titleSize: 12.5,
-      radius: 18,
-      fallback: th.gradient,
+    final flagFill = Container(
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: th.gradient.length >= 2 ? th.gradient : [Ad.inkSoft, Ad.ink],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Text(c.flag, style: const TextStyle(fontSize: 28)),
+    );
+
+    return InkWell(
       onTap: () => _openCountry(c.code),
+      borderRadius: BorderRadius.circular(16),
+      child: Column(
+        children: [
+          Container(
+            width: 62,
+            height: 62,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Ad.line, width: 1.5),
+              boxShadow: Ad.shadow(0.05),
+            ),
+            child: ClipOval(
+              child: AdPhoto(url: _countryImg[c.code], fallback: flagFill),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            c.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Ad.ink, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.15),
+          ),
+        ],
+      ),
     );
   }
 
@@ -851,7 +873,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                           color: Ad.ink,
                           borderRadius: BorderRadius.circular(13),
                         ),
-                        child: Icon(cat.icon, color: Ad.gold, size: 21),
+                        child: Icon(cat.icon, color: Colors.white, size: 21),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -953,7 +975,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
     );
   }
 
-  // ─── SERVICES (Explorez l'Afrique) ─────────────────────────────────────
+  // ─── SERVICES ──────────────────────────────────────────────────────────
   String _tileText(String label) {
     final lines = label.split('\n');
     final first = lines.first.replaceAll(RegExp(r'\s*&\s*$'), '').trim();
@@ -1062,7 +1084,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                             fontSize: 19,
                             fontWeight: FontWeight.w700)),
                     SizedBox(height: 3),
-                    Text("L'Afrique vibre au rythme du football africain",
+                    Text("L'Afrique vibe au rythme du football africain",
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.25)),
@@ -1120,7 +1142,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
-                          color: Ad.goldSoft.withOpacity(0.7),
+                          color: Ad.goldSoft,
                           borderRadius: BorderRadius.circular(11),
                         ),
                         child: Icon(AdIcons.forLabel('${keys[i]} ${s.title}'), size: 19, color: Ad.goldDeep),
@@ -1169,7 +1191,7 @@ class _AfricaDecouvertePageState extends ConsumerState<AfricaDecouvertePage> {
             SizedBox(
               height: 34,
               child: DecoratedBox(
-                decoration: BoxDecoration(color: Ad.gold.withOpacity(0.2)),
+                decoration: BoxDecoration(color: Colors.white.withOpacity(0.12)),
                 child: Ticker(texts: texts),
               ),
             ),
