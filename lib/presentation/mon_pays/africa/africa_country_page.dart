@@ -1,6 +1,6 @@
 // lib/presentation/mon_pays/africa/africa_country_page.dart
 //
-// AFRIQUE DÉCOUVERTE v11 : PAGE D'UN PAYS COMPACTE (THIX HUB)
+// AFRIQUE DÉCOUVERTE v11.1 : PAGE D'UN PAYS COMPACTE (THIX HUB)
 // fr · en · sw · ar selon la langue du système (arabe en lecture RTL)
 // • Fond sable, motifs africains, kente, savane et animaux en CustomPainter
 // • Glassmorphism, couleurs institutionnelles, icônes réduites
@@ -55,6 +55,10 @@ class _Cp {
   static const Color indigo = Color(0xFF1E3A5F);
   static const Color line = Color(0xFFE4D5B8);
   static const Color muted = Color(0xFF6F7A72);
+
+  // Couleur unique (équivalent de deep[1]) pour les icônes et textes dorés.
+  // Nécessaire car deep est une List<Color>, pas une Color.
+  static const Color deepGold = Color(0xFF9A650F);
 
   static const List<List<Color>> gradients = [
     [Color(0xFF0E5B3F), Color(0xFF15946B)],
@@ -859,7 +863,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage>
         ),
         child: const Icon(
           Icons.admin_panel_settings_outlined,
-          color: _Cp.deep,
+          color: _Cp.deepGold,
           size: 16,
         ),
       ),
@@ -1241,7 +1245,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage>
                       child: const Icon(
                         Icons.edit_outlined,
                         size: 14,
-                        color: _Cp.deep,
+                        color: _Cp.deepGold,
                       ),
                     ),
                   ),
@@ -2174,7 +2178,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage>
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 fontSize: 9,
-                                color: _Cp.deep,
+                                color: _Cp.deepGold,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -2257,7 +2261,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                color: _Cp.deep,
+                                color: _Cp.deepGold,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -2653,7 +2657,7 @@ class _AfricaCountryPageState extends ConsumerState<AfricaCountryPage>
               ),
               child: const Icon(
                 Icons.hourglass_empty_rounded,
-                color: _Cp.deep,
+                color: _Cp.deepGold,
                 size: 19,
               ),
             ),
