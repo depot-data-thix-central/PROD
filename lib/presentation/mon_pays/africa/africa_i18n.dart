@@ -5,7 +5,7 @@
 // Usage : af('cle')  ·  af('cle', {'c': 'Rwanda'})  ·  afOr('cle', 'repli')
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
 const List<String> kAfLangs = ['fr', 'en', 'sw', 'ar'];
 
