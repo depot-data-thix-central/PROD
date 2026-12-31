@@ -3,11 +3,12 @@
 // THIX HUB — Home « Fusion Premium » VERTE (vert NYIKA + noir)
 // ✅ Barres haut/bas RÉTRACTABLES (cachées au scroll, retour à l'arrêt)
 // ✅ Feed BORD À BORD (hairline 1px entre les cartes)
-// ✅ Onglet APPS : feuille « Tous les services » + rail rapide (routes app_router)
-// ✅ SWIPE ◀ ▶ sur une carte = publications précédentes de son auteur (compteur)
-// ✅ FIX stories : ma story REMPLACE la tuile « Ajouter » (plus de chevauchement)
-// ✅ Radar vert (bande + bouton noir « Activer ») · Reels · Stats réelles ·
-//    Composer 4 chips · Héros Statut · Spaces · nav 5 slots + FAB vert
+// ✅ Onglet APPS : feuille « Tous les services » + rail rapide
+// ✅ SWIPE ◀ ▶ sur une carte = publications précédentes de son auteur
+// ✅ FIX stories : ma story REMPLACE la tuile « Ajouter »
+// ✅ Radar vert · Reels · Stats · Composer · Héros · Spaces · Nav FAB
+// 🆕 Flash News · Tendances · Événements · Opportunités · Marché · Groupes
+// 🆕 Anniversaires · Mentors · Objectifs · Météo · Agenda · Suggestions
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'dart:async';
@@ -32,6 +33,8 @@ import 'package:thix_id/features/auth/presentation/providers/auth_controller.dar
 import 'package:thix_id/presentation/chat/providers/presence_provider.dart';
 import 'package:thix_id/presentation/chat/providers/chat_list_provider.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
+import 'package:thix_id/l10n/locale_controller.dart';
+import 'package:thix_id/widgets/language_sheet.dart';
 
 import 'widgets/create_post_dialog.dart';
 import 'widgets/create_story_dialog.dart';
@@ -48,31 +51,33 @@ import 'package:thix_id/presentation/network/live/create_audio_space_sheet.dart'
 class Ent {
   Ent._();
 
-  static const Color green     = Color(0xFF16A34A);
+  static const Color green = Color(0xFF16A34A);
   static const Color greenDeep = Color(0xFF15803D);
   static const Color greenSoft = Color(0xFF4ADE80);
   static const Color greenPale = Color(0xFFDCFCE7);
 
-  static const Color ink       = Color(0xFF0A0A0B);
-  static const Color inkSoft   = Color(0xFF1F2023);
-  static const Color zinc      = Color(0xFF6B7280);
+  static const Color ink = Color(0xFF0A0A0B);
+  static const Color inkSoft = Color(0xFF1F2023);
+  static const Color zinc = Color(0xFF6B7280);
   static const Color zincLight = Color(0xFF9CA3AF);
-  static const Color mist      = Color(0xFFE5E7EB);
+  static const Color mist = Color(0xFFE5E7EB);
 
-  static const Color live    = Color(0xFFE5484D);
+  static const Color live = Color(0xFFE5484D);
   static const Color success = green;
 
-  // Alias compat (or/bleu historiques → vert)
-  static const Color gold     = green;
+  // Alias compat
+  static const Color gold = green;
   static const Color goldDeep = greenDeep;
-  static const Color blue     = green;
+  static const Color blue = green;
   static const Color blueDeep = greenDeep;
 
-  // Pastels des tuiles Apps / chips composer
-  static const Color rose  = Color(0xFFFBE9EC);
-  static const Color mint  = Color(0xFFE5F6EB);
+  // Pastels pour cartes variées
+  static const Color rose = Color(0xFFFBE9EC);
+  static const Color mint = Color(0xFFE5F6EB);
   static const Color amber = Color(0xFFFDF3E0);
   static const Color lilas = Color(0xFFF3E8FF);
+  static const Color sky = Color(0xFFDBEAFE);
+  static const Color peach = Color(0xFFFFEDD5);
 
   static const LinearGradient brandGradient = LinearGradient(
     colors: [Color(0xFF22C55E), greenDeep],
@@ -86,7 +91,12 @@ class Ent {
 
   static List<BoxShadow> shadow(Color base,
           {double a = 0.05, double blur = 12, double y = 3}) =>
-      [BoxShadow(color: base.withValues(alpha: a), blurRadius: blur, offset: Offset(0, y))];
+      [
+        BoxShadow(
+            color: base.withValues(alpha: a),
+            blurRadius: blur,
+            offset: Offset(0, y))
+      ];
 
   static Color surface(BuildContext c) =>
       Theme.of(c).brightness == Brightness.dark
@@ -107,7 +117,6 @@ class Ent {
           ? Colors.white.withValues(alpha: 0.07)
           : const Color(0xFFE7E9EE);
 
-  /// Anneau « story non vue » — signature verte
   static const Gradient storyRing = LinearGradient(
     colors: [Color(0xFF22C55E), greenSoft, greenDeep],
     begin: Alignment.topLeft,
@@ -115,13 +124,14 @@ class Ent {
   );
 }
 
-String _t(AppLocalizations l10n, String key, String fb, {List<String>? args}) {
+String _t(AppLocalizations l10n, String key, String fb,
+    {List<String>? args}) {
   final v = l10n.t(key, args: args);
   return (v.isEmpty || v == key) ? fb : v;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// CATALOGUE APPS THIX (routes = app_router.dart)
+// CATALOGUE APPS THIX
 // ════════════════════════════════════════════════════════════════════════════
 class _ThixApp {
   final IconData icon;
@@ -133,24 +143,42 @@ class _ThixApp {
 }
 
 const List<_ThixApp> _kThixApps = <_ThixApp>[
-  _ThixApp(Icons.people_alt_rounded, 'THIX Pro', '/network', Ent.greenPale, Color(0xFF15803D)),
-  _ThixApp(Icons.chat_bubble_rounded, 'THIX Chat', '/chat', Ent.mint, Color(0xFF15803D)),
-  _ThixApp(Icons.play_circle_rounded, 'Thidia', '/thix-media', Ent.rose, Color(0xFFB42318)),
-  _ThixApp(Icons.emergency_rounded, 'THIX SOS', '/thix-sos', Ent.rose, Color(0xFFDC2626)),
-  _ThixApp(Icons.storefront_rounded, 'Market', '/market', Ent.amber, Color(0xFFB54708)),
-  _ThixApp(Icons.event_rounded, 'Events', '/thix-event', Ent.greenPale, Color(0xFF1D4ED8)),
-  _ThixApp(Icons.memory_rounded, 'SONA SI', '/thix-ia', Ent.lilas, Color(0xFF7C3AED)),
-  _ThixApp(Icons.school_rounded, 'Learning', '/education', Ent.greenPale, Color(0xFF3538CD)),
-  _ThixApp(Icons.newspaper_rounded, 'News', '/thix-info', Ent.mint, Color(0xFF15803D)),
-  _ThixApp(Icons.work_outline_rounded, 'Opps', '/opportunities', Ent.amber, Color(0xFFB54708)),
-  _ThixApp(Icons.calendar_month_rounded, 'Booking', '/reservation', Ent.greenPale, Color(0xFF1D4ED8)),
-  _ThixApp(Icons.flag_rounded, 'Country', '/mon-pays', Ent.mint, Color(0xFF15803D)),
-  _ThixApp(Icons.account_balance_wallet_rounded, 'Wallet', '/thix-money', Ent.amber, Color(0xFFB54708)),
-  _ThixApp(Icons.favorite_rounded, 'Health', '/thix-sante', Ent.rose, Color(0xFFDC2626)),
-  _ThixApp(Icons.folder_rounded, 'THIX Doc', '/vault', Ent.greenPale, Color(0xFF3538CD)),
-  _ThixApp(Icons.qr_code_scanner_rounded, 'Scan QR', '/scanner_activation', Ent.lilas, Color(0xFF7C3AED)),
-  _ThixApp(Icons.ring_volume_rounded, 'THIX WED', '/thix-weeding', Ent.rose, Color(0xFFB42318)),
-  _ThixApp(Icons.verified_rounded, 'Certification', '/certification', Ent.amber, Color(0xFFB54708)),
+  _ThixApp(Icons.people_alt_rounded, 'THIX Pro', '/network', Ent.greenPale,
+      Color(0xFF15803D)),
+  _ThixApp(Icons.chat_bubble_rounded, 'THIX Chat', '/chat', Ent.mint,
+      Color(0xFF15803D)),
+  _ThixApp(Icons.play_circle_rounded, 'Thidia', '/thix-media', Ent.rose,
+      Color(0xFFB42318)),
+  _ThixApp(Icons.emergency_rounded, 'THIX SOS', '/thix-sos', Ent.rose,
+      Color(0xFFDC2626)),
+  _ThixApp(Icons.storefront_rounded, 'Market', '/market', Ent.amber,
+      Color(0xFFB54708)),
+  _ThixApp(Icons.event_rounded, 'Events', '/thix-event', Ent.sky,
+      Color(0xFF1D4ED8)),
+  _ThixApp(Icons.memory_rounded, 'SONA SI', '/thix-ia', Ent.lilas,
+      Color(0xFF7C3AED)),
+  _ThixApp(Icons.school_rounded, 'Learning', '/education', Ent.greenPale,
+      Color(0xFF3538CD)),
+  _ThixApp(Icons.newspaper_rounded, 'News', '/thix-info', Ent.mint,
+      Color(0xFF15803D)),
+  _ThixApp(Icons.work_outline_rounded, 'Opps', '/opportunities', Ent.amber,
+      Color(0xFFB54708)),
+  _ThixApp(Icons.calendar_month_rounded, 'Booking', '/reservation',
+      Ent.sky, Color(0xFF1D4ED8)),
+  _ThixApp(Icons.flag_rounded, 'Country', '/mon-pays', Ent.mint,
+      Color(0xFF15803D)),
+  _ThixApp(Icons.account_balance_wallet_rounded, 'Wallet', '/thix-money',
+      Ent.amber, Color(0xFFB54708)),
+  _ThixApp(Icons.favorite_rounded, 'Health', '/thix-sante', Ent.rose,
+      Color(0xFFDC2626)),
+  _ThixApp(Icons.folder_rounded, 'THIX Doc', '/vault', Ent.sky,
+      Color(0xFF3538CD)),
+  _ThixApp(Icons.qr_code_scanner_rounded, 'Scan QR', '/scanner_activation',
+      Ent.lilas, Color(0xFF7C3AED)),
+  _ThixApp(Icons.ring_volume_rounded, 'THIX WED', '/thix-weeding', Ent.rose,
+      Color(0xFFB42318)),
+  _ThixApp(Icons.verified_rounded, 'Certification', '/certification',
+      Ent.amber, Color(0xFFB54708)),
 ];
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -162,9 +190,31 @@ final _feedTypeProvider = StateProvider<String>((ref) => 'foryou');
 final _suggestionsProvider = StateProvider<List<dynamic>>((ref) => []);
 final _navVisibleProvider = StateProvider<bool>((ref) => true);
 
+// 🆕 Providers pour nouvelles fonctionnalités
+final _trendingHashtagsProvider =
+    StateProvider<List<String>>((ref) => [
+          'Innovation',
+          'Tech',
+          'Business',
+          'Startup',
+          'Digital',
+          'Africa',
+          'Success'
+        ]);
+final _flashNewsProvider = StateProvider<List<Map<String, dynamic>>>(
+    (ref) => []);
+final _eventsProvider = StateProvider<List<Map<String, dynamic>>>((ref) => []);
+final _opportunitiesProvider =
+    StateProvider<List<Map<String, dynamic>>>((ref) => []);
+final _marketDealsProvider =
+    StateProvider<List<Map<String, dynamic>>>((ref) => []);
+final _groupsProvider = StateProvider<List<Map<String, dynamic>>>((ref) => []);
+final _birthdaysProvider =
+    StateProvider<List<Map<String, dynamic>>>((ref) => []);
+final _mentorsProvider = StateProvider<List<Map<String, dynamic>>>((ref) => []);
+
 final activeLiveSessionsProvider =
     StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) async* {
-  // PGRST205 / RLS / réseau : erreurs ASYNCHRONES → liste vide, jamais de crash.
   try {
     await for (final rows in Supabase.instance.client
         .from('live_sessions')
@@ -274,7 +324,7 @@ class EntAvatar extends StatelessWidget {
               ? CachedNetworkImage(
                   imageUrl: imageUrl!,
                   fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(color: Ent.surface(context)),
+                  placeholder: (_) => Container(color: Ent.surface(context)),
                   errorWidget: (_, __, ___) => Icon(Icons.person_rounded,
                       size: size * 0.45, color: Ent.zincLight),
                 )
@@ -337,7 +387,8 @@ class EntStoryCard extends StatelessWidget {
         width: 104,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(Ent.rMd),
-          boxShadow: Ent.shadow(Ent.ink, a: isDark ? 0.35 : 0.10, blur: 10, y: 3),
+          boxShadow:
+              Ent.shadow(Ent.ink, a: isDark ? 0.35 : 0.10, blur: 10, y: 3),
         ),
         child: Stack(
           children: [
@@ -348,8 +399,10 @@ class EntStoryCard extends StatelessWidget {
                     ? CachedNetworkImage(
                         imageUrl: bg,
                         fit: BoxFit.cover,
-                        placeholder: (_, __) => Container(color: Ent.surface(context)),
-                        errorWidget: (_, __, ___) => Container(color: Ent.surface(context)),
+                        placeholder: (_) =>
+                            Container(color: Ent.surface(context)),
+                        errorWidget: (_, __, ___) =>
+                            Container(color: Ent.surface(context)),
                       )
                     : Container(color: Ent.surface(context)),
               ),
@@ -361,7 +414,10 @@ class EntStoryCard extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Ent.ink.withValues(alpha: 0.72)],
+                    colors: [
+                      Colors.transparent,
+                      Ent.ink.withValues(alpha: 0.72)
+                    ],
                   ),
                 ),
               ),
@@ -369,7 +425,11 @@ class EntStoryCard extends StatelessWidget {
             Positioned(
               top: Ent.s2,
               left: Ent.s2,
-              child: EntAvatar(size: 30, imageUrl: avatarUrl, isLive: isLive, showRing: !isMe && !isLive),
+              child: EntAvatar(
+                  size: 30,
+                  imageUrl: avatarUrl,
+                  isLive: isLive,
+                  showRing: !isMe && !isLive),
             ),
             if (isMe)
               Positioned(
@@ -385,7 +445,8 @@ class EntStoryCard extends StatelessWidget {
                       color: Ent.green,
                       border: Border.all(color: Colors.white, width: 1.6),
                     ),
-                    child: const Icon(Icons.add_rounded, size: 12, color: Colors.white),
+                    child: const Icon(Icons.add_rounded,
+                        size: 12, color: Colors.white),
                   ),
                 ),
               ),
@@ -401,7 +462,9 @@ class EntStoryCard extends StatelessWidget {
                   color: Colors.white,
                   fontWeight: FontWeight.w700,
                   fontSize: 11.5,
-                  shadows: const [Shadow(color: Colors.black45, blurRadius: 4)],
+                  shadows: const [
+                    Shadow(color: Colors.black45, blurRadius: 4)
+                  ],
                 ),
               ),
             ),
@@ -413,7 +476,7 @@ class EntStoryCard extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// LOGO THIX — squircle VERT, T blanc, point blanc (icône mockup)
+// LOGO THIX — squircle VERT, T blanc, point blanc
 // ════════════════════════════════════════════════════════════════════════════
 class _ThixLogo extends StatelessWidget {
   final double size;
@@ -461,7 +524,7 @@ class _ThixLogo extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// ICÔNE RADAR LINE-ART (couleur paramétrable)
+// ICÔNE RADAR LINE-ART
 // ════════════════════════════════════════════════════════════════════════════
 class _RadarArt extends StatelessWidget {
   final double size;
@@ -496,13 +559,17 @@ class _RadarPainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 2.6
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(c, c + Offset(size.width * 0.34, -size.width * 0.34), needle);
+    canvas.drawLine(
+        c, c + Offset(size.width * 0.34, -size.width * 0.34), needle);
     final dot = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
-    canvas.drawCircle(c + Offset(-size.width * 0.22, size.width * 0.16), 4.0, dot);
-    canvas.drawCircle(c + Offset(size.width * 0.16, size.width * 0.30), 4.0, dot);
-    canvas.drawCircle(c + Offset(size.width * 0.34, -size.width * 0.34), 4.4, dot);
+    canvas.drawCircle(
+        c + Offset(-size.width * 0.22, size.width * 0.16), 4.0, dot);
+    canvas.drawCircle(
+        c + Offset(size.width * 0.16, size.width * 0.30), 4.0, dot);
+    canvas.drawCircle(
+        c + Offset(size.width * 0.34, -size.width * 0.34), 4.4, dot);
   }
 
   @override
@@ -545,7 +612,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
-  // ── Scroll : infinite load + barres rétractables ──
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
@@ -588,7 +654,17 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
         .read(feedProvider.notifier)
         .loadFeed(feedType: feedType, force: needsRefresh);
     if (needsRefresh) _lastRefreshTime = now;
-    await Future.wait([_loadStories(), _loadSuggestions()]);
+    await Future.wait([
+      _loadStories(),
+      _loadSuggestions(),
+      _loadFlashNews(),
+      _loadEvents(),
+      _loadOpportunities(),
+      _loadMarketDeals(),
+      _loadGroups(),
+      _loadBirthdays(),
+      _loadMentors(),
+    ]);
   }
 
   Future<void> _loadStories() async {
@@ -627,6 +703,147 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     }
   }
 
+  // 🆕 Loaders pour nouvelles sections
+  Future<void> _loadFlashNews() async {
+    // Mock data - remplacer par appel API réel
+    ref.read(_flashNewsProvider.notifier).state = [
+      {
+        'id': '1',
+        'title': 'L\'IA transforme l\'Afrique',
+        'excerpt': 'Découvrez comment l\'intelligence artificielle révolutionne...',
+        'image': 'https://via.placeholder.com/400x200',
+        'category': 'Tech',
+        'time': 'Il y a 2h'
+      },
+      {
+        'id': '2',
+        'title': 'Nouveau record économique',
+        'excerpt': 'Le PIB africain atteint des sommets historiques...',
+        'image': 'https://via.placeholder.com/400x200',
+        'category': 'Économie',
+        'time': 'Il y a 4h'
+      },
+    ];
+  }
+
+  Future<void> _loadEvents() async {
+    ref.read(_eventsProvider.notifier).state = [
+      {
+        'id': '1',
+        'title': 'Conférence Tech Africa 2026',
+        'date': '15 Jan 2026',
+        'location': 'Kinshasa, RDC',
+        'type': 'Conférence',
+        'price': 'Gratuit'
+      },
+      {
+        'id': '2',
+        'title': 'Formation Blockchain Avancée',
+        'date': '20 Jan 2026',
+        'location': 'En ligne',
+        'type': 'Formation',
+        'price': '50 USD'
+      },
+    ];
+  }
+
+  Future<void> _loadOpportunities() async {
+    ref.read(_opportunitiesProvider.notifier).state = [
+      {
+        'id': '1',
+        'title': 'Développeur Flutter Senior',
+        'company': 'TechCorp Africa',
+        'location': 'Remote',
+        'salary': '3000-5000 USD/mois',
+        'type': 'CDI'
+      },
+      {
+        'id': '2',
+        'title': 'Stage Marketing Digital',
+        'company': 'StartupHub',
+        'location': 'Lubumbashi',
+        'salary': '500 USD/mois',
+        'type': 'Stage'
+      },
+    ];
+  }
+
+  Future<void> _loadMarketDeals() async {
+    ref.read(_marketDealsProvider.notifier).state = [
+      {
+        'id': '1',
+        'name': 'iPhone 15 Pro Max',
+        'price': '1200 USD',
+        'oldPrice': '1500 USD',
+        'discount': '-20%',
+        'image': 'https://via.placeholder.com/200x200'
+      },
+      {
+        'id': '2',
+        'name': 'MacBook Air M3',
+        'price': '999 USD',
+        'oldPrice': '1299 USD',
+        'discount': '-23%',
+        'image': 'https://via.placeholder.com/200x200'
+      },
+    ];
+  }
+
+  Future<void> _loadGroups() async {
+    ref.read(_groupsProvider.notifier).state = [
+      {
+        'id': '1',
+        'name': 'Développeurs RDC',
+        'members': 1250,
+        'image': 'https://via.placeholder.com/100x100',
+        'category': 'Tech'
+      },
+      {
+        'id': '2',
+        'name': 'Entrepreneurs Africa',
+        'members': 3420,
+        'image': 'https://via.placeholder.com/100x100',
+        'category': 'Business'
+      },
+    ];
+  }
+
+  Future<void> _loadBirthdays() async {
+    ref.read(_birthdaysProvider.notifier).state = [
+      {
+        'id': '1',
+        'name': 'Marie K.',
+        'avatar': 'https://via.placeholder.com/50x50',
+        'message': 'Joyeux anniversaire !'
+      },
+      {
+        'id': '2',
+        'name': 'Jean P.',
+        'avatar': 'https://via.placeholder.com/50x50',
+        'message': 'C\'est son anniversaire aujourd\'hui'
+      },
+    ];
+  }
+
+  Future<void> _loadMentors() async {
+    ref.read(_mentorsProvider.notifier).state = [
+      {
+        'id': '1',
+        'name': 'Dr. Sarah M.',
+        'expertise': 'Intelligence Artificielle',
+        'avatar': 'https://via.placeholder.com/50x50',
+        'rating': 4.9
+      },
+      {
+        'id': '2',
+        'name': 'Prof. David K.',
+        'expertise': 'Blockchain & Crypto',
+        'avatar': 'https://via.placeholder.com/50x50',
+        'rating': 4.8
+      },
+    ];
+  }
+
   void _shuffleSuggestions() {
     final suggestions = ref.read(_suggestionsProvider);
     if (suggestions.isEmpty || !mounted) return;
@@ -656,7 +873,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         behavior: SnackBarBehavior.floating,
         backgroundColor: Ent.green,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
         content: Text('Demande envoyée à $name'),
       ));
     } catch (e) {
@@ -665,7 +883,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           behavior: SnackBarBehavior.floating,
           backgroundColor: Ent.live,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(Ent.rPill)),
           content: const Text('Connexion impossible. Réessayez.'),
         ));
       }
@@ -679,7 +898,17 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
         .read(feedProvider.notifier)
         .loadFeed(feedType: feedType, force: true);
     _lastRefreshTime = DateTime.now();
-    await Future.wait([_loadStories(), _loadSuggestions()]);
+    await Future.wait([
+      _loadStories(),
+      _loadSuggestions(),
+      _loadFlashNews(),
+      _loadEvents(),
+      _loadOpportunities(),
+      _loadMarketDeals(),
+      _loadGroups(),
+      _loadBirthdays(),
+      _loadMentors(),
+    ]);
     ref.invalidate(activeLiveSessionsProvider);
   }
 
@@ -758,7 +987,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // FEUILLE « TOUS LES SERVICES » (grille complète)
+  // FEUILLE « TOUS LES SERVICES »
   // ══════════════════════════════════════════════════════════════════════
   void _openAppsSheet(AppLocalizations l10n) {
     HapticFeedback.selectionClick();
@@ -833,7 +1062,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                 border: Border.all(
                                     color: app.fg.withValues(alpha: 0.25)),
                               ),
-                              child: Icon(app.icon, size: 20, color: app.fg),
+                              child:
+                                  Icon(app.icon, size: 20, color: app.fg),
                             ),
                             const SizedBox(height: 5),
                             Text(
@@ -858,6 +1088,17 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
           ),
         ),
       ),
+    );
+  }
+
+  // 🆕 Feuille de sélection de langue
+  void _openLanguageSheet() {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => const LanguageSheet(),
     );
   }
 
@@ -895,7 +1136,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               const SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2.5, color: Ent.green),
+                child: CircularProgressIndicator(
+                    strokeWidth: 2.5, color: Ent.green),
               ),
             ],
           ),
@@ -917,7 +1159,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
         backgroundColor: Ent.surface(context),
         body: Stack(
           children: [
-            // Aurora verte (ambiance hub)
+            // Aurora verte
             Positioned(
               top: 0,
               left: 0,
@@ -964,10 +1206,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                         l10n, currentUser.photoUrl, currentUser.id),
                   ),
 
-                  // ── Reels ──
-                  if (feedPosts.any((p) => p.hasVideos && p.videoUrls.isNotEmpty))
-                    SliverToBoxAdapter(child: _buildReels(l10n, feedPosts)),
-
                   // ── Héros Statut ──
                   SliverToBoxAdapter(
                     child: _buildHeroStatut(
@@ -982,11 +1220,45 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                         ref.watch(_storiesProvider).length),
                   ),
 
-                  // ── Rail APPS rapide ──
-                  SliverToBoxAdapter(child: _buildAppsRail(l10n)),
+                  // 🆕 ── Flash News THIX Info ──
+                  SliverToBoxAdapter(child: _buildFlashNews(l10n)),
 
-                  // ── Radar (bande verte) ──
-                  SliverToBoxAdapter(child: _buildRadarBand(l10n, liveHostIds)),
+                  // 🆕 ── Tendances Hashtags ──
+                  SliverToBoxAdapter(child: _buildTrendingHashtags(l10n)),
+
+                  // ── Radar ──
+                  SliverToBoxAdapter(
+                      child: _buildRadarBand(l10n, liveHostIds)),
+
+                  // ── Reels (déplacé au milieu) ──
+                  if (feedPosts
+                      .any((p) => p.hasVideos && p.videoUrls.isNotEmpty))
+                    SliverToBoxAdapter(child: _buildReels(l10n, feedPosts)),
+
+                  // 🆕 ── Événements & Formations ──
+                  SliverToBoxAdapter(child: _buildEvents(l10n)),
+
+                  // 🆕 ── Opportunités Emploi ──
+                  SliverToBoxAdapter(child: _buildOpportunities(l10n)),
+
+                  // 🆕 ── Marché du Jour ──
+                  SliverToBoxAdapter(child: _buildMarketDeals(l10n)),
+
+                  // ── Suggestions d'amis (petites cartes) ──
+                  SliverToBoxAdapter(
+                      child: _buildFriendSuggestions(l10n, liveHostIds)),
+
+                  // 🆕 ── Groupes Suggérés ──
+                  SliverToBoxAdapter(child: _buildGroups(l10n)),
+
+                  // 🆕 ── Anniversaires & Célébrations ──
+                  SliverToBoxAdapter(child: _buildBirthdays(l10n)),
+
+                  // 🆕 ── Mentors Disponibles ──
+                  SliverToBoxAdapter(child: _buildMentors(l10n)),
+
+                  // ── Rail APPS ──
+                  SliverToBoxAdapter(child: _buildAppsRail(l10n)),
 
                   // ── Spaces live ──
                   const SliverToBoxAdapter(child: AudioSpacesStrip()),
@@ -1005,8 +1277,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                           padding: const EdgeInsets.all(Ent.s5),
                           child: Center(
                             child: Text(
-                              _t(l10n, 'network_error_generic', 'Erreur : $e',
-                                  args: ['$e']),
+                              _t(l10n, 'network_error_generic',
+                                  'Erreur : $e', args: ['$e']),
                               style: ThixPolicy.bodyStyle.copyWith(
                                   color: Ent.live, fontSize: 12.5),
                             ),
@@ -1038,7 +1310,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                   currentProfileId: currentUser.id,
                                   isFirst: i == 0,
                                   onComment: _openComments,
-                                  onShare: (p) => _showShareSheet(l10n, p),
+                                  onShare: (p) =>
+                                      _showShareSheet(l10n, p),
                                   onDelete: (id) => ref
                                       .read(feedProvider.notifier)
                                       .deletePost(id),
@@ -1089,7 +1362,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   opacity: barsVisible ? 1 : 0,
                   child: IgnorePointer(
                     ignoring: !barsVisible,
-                    child: _buildBottomNav(l10n, currentUser.id, unreadChats),
+                    child:
+                        _buildBottomNav(l10n, currentUser.id, unreadChats),
                   ),
                 ),
               ),
@@ -1100,12 +1374,27 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     );
   }
 
+  Widget _feedCard({required Widget child}) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      decoration: BoxDecoration(
+        color: Ent.card(context),
+        borderRadius: BorderRadius.circular(Ent.rXl),
+        boxShadow: Ent.shadow(Ent.ink, a: 0.06, blur: 14, y: 4),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+
   // ══════════════════════════════════════════════════════════════════════
-  // HEADER — logo THIX vert + wordmark + recherche + cloche + chat
+  // HEADER — logo + wordmark + recherche + cloche + LANGUE
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildHeader(AppLocalizations l10n, int unreadChats) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final top = MediaQuery.of(context).padding.top;
+    final localeCode =
+        context.select<LocaleController, String>((c) => c.locale.languageCode);
 
     return ClipRect(
       child: BackdropFilter(
@@ -1150,9 +1439,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     onTap: () => _safePush('/network/search'),
                     child: Container(
                       height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: Ent.s3),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: Ent.s3),
                       decoration: BoxDecoration(
-                        color: isDark ? Ent.inkSoft : const Color(0xFFF1F4F9),
+                        color:
+                            isDark ? Ent.inkSoft : const Color(0xFFF1F4F9),
                         borderRadius: BorderRadius.circular(Ent.rPill),
                       ),
                       child: Row(
@@ -1162,7 +1453,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              _t(l10n, 'network_search_hint', 'Rechercher...'),
+                              _t(l10n, 'network_search_hint',
+                                  'Rechercher...'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1182,10 +1474,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   onTap: () => _safePush('/network/notifications'),
                 ),
                 const SizedBox(width: Ent.s2),
-                _HeaderBtn(
-                  icon: Icons.messenger_outline_rounded,
-                  badgeCount: unreadChats,
-                  onTap: _openChat,
+                // 🆕 Bouton LANGUE au lieu de Messages
+                _LanguageBtn(
+                  localeCode: localeCode.toUpperCase(),
+                  onTap: _openLanguageSheet,
                 ),
               ],
             ),
@@ -1196,7 +1488,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // STORIES — ✅ FIX : ma story REMPLACE la tuile « Ajouter » (plus de overlap)
+  // STORIES
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildStories(
       AppLocalizations l10n,
@@ -1219,20 +1511,22 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             Container(
                 width: 62,
                 height: 62,
-                decoration:
-                    const BoxDecoration(color: Ent.mist, shape: BoxShape.circle)),
+                decoration: const BoxDecoration(
+                    color: Ent.mist, shape: BoxShape.circle)),
             const SizedBox(height: 6),
             Container(
                 width: 40,
                 height: 8,
                 decoration: BoxDecoration(
-                    color: Ent.mist, borderRadius: BorderRadius.circular(4))),
+                    color: Ent.mist,
+                    borderRadius: BorderRadius.circular(4))),
           ]),
         ),
       );
     }
 
-    final myStories = stories.where((s) => s.userId == currentUserId).toList();
+    final myStories =
+        stories.where((s) => s.userId == currentUserId).toList();
     final Map<String, List<NetworkStory>> grouped = {};
     for (final s in stories) {
       if (s.userId != currentUserId) {
@@ -1253,7 +1547,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             separatorBuilder: (_, __) => const SizedBox(width: Ent.s3),
             itemBuilder: (c, i) {
               if (i == 0) {
-                // ✅ Si j'ai une story : elle prend la première place (badge +)
+                // ✅ Si j'ai une story : elle prend la première place
                 if (myStories.isNotEmpty) {
                   return _StoryCircle(
                     label: _t(l10n, 'nyika_you', 'Vous'),
@@ -1262,13 +1556,15 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     isLive: liveHostIds.contains(currentUserId),
                     addBadge: true,
                     onAdd: _openCreateStory,
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => StoryViewer(
-                            stories: myStories, initialIndex: 0))),
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => StoryViewer(
+                                stories: myStories, initialIndex: 0))),
                   );
                 }
                 return _StoryAddTile(
-                  label: _t(l10n, 'nyika_add_story', 'Ajouter\nune story'),
+                  label:
+                      _t(l10n, 'nyika_add_story', 'Ajouter\nune story'),
                   onTap: _openCreateStory,
                 );
               }
@@ -1281,8 +1577,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                 online: onlineIds.contains(userId),
                 isLive: liveHostIds.contains(userId),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) =>
-                        StoryViewer(stories: userStories, initialIndex: 0))),
+                    builder: (_) => StoryViewer(
+                        stories: userStories, initialIndex: 0))),
               );
             },
           ),
@@ -1310,7 +1606,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // COMPOSER — champ 2 lignes + 4 chips
+  // COMPOSER
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildComposer(
       AppLocalizations l10n, String? avatarUrl, String currentUserId) {
@@ -1322,7 +1618,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
       decoration: BoxDecoration(
         color: Ent.card(context),
         borderRadius: BorderRadius.circular(Ent.rXl),
-        boxShadow: Ent.shadow(Ent.ink, a: isDark ? 0.30 : 0.06, blur: 14, y: 4),
+        boxShadow:
+            Ent.shadow(Ent.ink, a: isDark ? 0.30 : 0.06, blur: 14, y: 4),
       ),
       child: Column(
         children: [
@@ -1364,7 +1661,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     padding: const EdgeInsets.symmetric(
                         horizontal: Ent.s3, vertical: 7),
                     decoration: BoxDecoration(
-                      color: isDark ? Ent.inkSoft : const Color(0xFFF1F4F9),
+                      color:
+                          isDark ? Ent.inkSoft : const Color(0xFFF1F4F9),
                       borderRadius: BorderRadius.circular(Ent.rMd),
                     ),
                     child: Column(
@@ -1372,7 +1670,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          _t(l10n, 'network_quick_post_hint', 'Quoi de neuf ?'),
+                          _t(l10n, 'network_quick_post_hint',
+                              'Quoi de neuf ?'),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -1404,7 +1703,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   decoration: BoxDecoration(
                     gradient: Ent.brandGradient,
                     borderRadius: BorderRadius.circular(12),
-                    boxShadow: Ent.shadow(Ent.green, a: 0.30, blur: 8, y: 2),
+                    boxShadow:
+                        Ent.shadow(Ent.green, a: 0.30, blur: 8, y: 2),
                   ),
                   child: const Icon(Icons.image_rounded,
                       size: 18, color: Colors.white),
@@ -1454,154 +1754,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // REELS
-  // ══════════════════════════════════════════════════════════════════════
-  Widget _buildReels(AppLocalizations l10n, List<NetworkPost> posts) {
-    final reels = posts
-        .where((p) => p.hasVideos && p.videoUrls.isNotEmpty)
-        .take(10)
-        .toList();
-    if (reels.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: Row(children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: Ent.ink,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(Icons.movie_filter_rounded,
-                    size: 13, color: Colors.white),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                _t(l10n, 'nyika_reels', 'Reels'),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: Ent.textMain(context),
-                  letterSpacing: -0.2,
-                ),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: () => _safePush('/thix-media'),
-                child: Text(
-                  _t(l10n, 'nyika_see_all', 'Tout voir'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: Ent.green,
-                    decoration: TextDecoration.underline,
-                  ),
-                ),
-              ),
-            ]),
-          ),
-          SizedBox(
-            height: 148,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              itemCount: reels.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (c, i) {
-                final post = reels[i];
-                final url = post.videoUrls.first;
-                final caption = pcPlainText(post.content).split('\n').first;
-                return GestureDetector(
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => PcFullScreenVideoPlayer(videoUrl: url))),
-                  child: Container(
-                    width: 92,
-                    decoration: BoxDecoration(
-                      color: Ent.ink,
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: Ent.shadow(Ent.ink, a: 0.18, blur: 10, y: 4),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        PcVideoThumbTile(
-                          videoUrl: url,
-                          onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      PcFullScreenVideoPlayer(videoUrl: url))),
-                        ),
-                        Positioned(
-                          top: 5,
-                          right: 5,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.bolt_rounded,
-                                    size: 9, color: Colors.white),
-                                const SizedBox(width: 2),
-                                Text(
-                                  pcCount(post.likesCount),
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w800),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 6,
-                          right: 6,
-                          bottom: 6,
-                          child: Text(
-                            caption.isEmpty ? 'Reel' : caption,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              height: 1.2,
-                              shadows: [
-                                Shadow(color: Colors.black54, blurRadius: 4)
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ══════════════════════════════════════════════════════════════════════
   // HÉROS STATUT
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildHeroStatut(
       AppLocalizations l10n, String currentUserId, String? avatarUrl) {
     final stories = ref.watch(_storiesProvider);
-    final myStories = stories.where((s) => s.userId == currentUserId).toList();
+    final myStories =
+        stories.where((s) => s.userId == currentUserId).toList();
     final hasStory = myStories.isNotEmpty;
     final cover = hasStory
         ? (myStories.first.imageUrl.isNotEmpty
@@ -1631,7 +1790,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                 CachedNetworkImage(
                   imageUrl: cover,
                   fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(color: Ent.ink),
+                  placeholder: (_) => Container(color: Ent.ink),
                   errorWidget: (_, __, ___) => Container(color: Ent.ink),
                 )
               else
@@ -1644,7 +1803,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     ),
                   ),
                 ),
-              // halo vert signature
               Positioned(
                 right: -30,
                 top: -30,
@@ -1680,8 +1838,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                 top: 10,
                 left: 12,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.92),
                     borderRadius: BorderRadius.circular(Ent.rPill),
@@ -1698,8 +1856,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                       const SizedBox(width: 5),
                       Text(
                         hasStory
-                            ? _t(l10n, 'nyika_statut_live', 'Statut en ligne')
-                            : _t(l10n, 'nyika_statut_idle', 'Aucun statut actif'),
+                            ? _t(l10n, 'nyika_statut_live',
+                                'Statut en ligne')
+                            : _t(l10n, 'nyika_statut_idle',
+                                'Aucun statut actif'),
                         style: const TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
@@ -1755,7 +1915,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 10.5,
-                                color: Colors.white.withValues(alpha: 0.8)),
+                                color: Colors.white
+                                    .withValues(alpha: 0.8)),
                           ),
                         ],
                       ),
@@ -1763,9 +1924,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     const SizedBox(width: Ent.s2),
                     GestureDetector(
                       onTap: hasStory
-                          ? () => Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => StoryViewer(
-                                  stories: myStories, initialIndex: 0)))
+                          ? () => Navigator.of(context)
+                              .push(MaterialPageRoute(
+                                  builder: (_) => StoryViewer(
+                                      stories: myStories,
+                                      initialIndex: 0)))
                           : _openCreateStory,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -1773,8 +1936,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(Ent.rPill),
-                          boxShadow:
-                              Ent.shadow(Ent.ink, a: 0.3, blur: 10, y: 3),
+                          boxShadow: Ent.shadow(Ent.ink,
+                              a: 0.3, blur: 10, y: 3),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1789,8 +1952,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                             const SizedBox(width: 5),
                             Text(
                               hasStory
-                                  ? _t(l10n, 'nyika_hero_cta_view', 'Voir')
-                                  : _t(l10n, 'nyika_hero_cta_post', 'Statut'),
+                                  ? _t(l10n, 'nyika_hero_cta_view',
+                                      'Voir')
+                                  : _t(l10n, 'nyika_hero_cta_post',
+                                      'Statut'),
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
@@ -1839,30 +2004,33 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     );
   }
 
+  // 🆕 ══════════════════════════════════════════════════════════════════
+  // FLASH NEWS THIX INFO
   // ══════════════════════════════════════════════════════════════════════
-  // RAIL APPS RAPIDE
-  // ══════════════════════════════════════════════════════════════════════
-  Widget _buildAppsRail(AppLocalizations l10n) {
+  Widget _buildFlashNews(AppLocalizations l10n) {
+    final news = ref.watch(_flashNewsProvider);
+    if (news.isEmpty) return const SizedBox.shrink();
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
             child: Row(children: [
               Container(
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  color: Ent.greenPale,
+                  color: Ent.live,
                   borderRadius: BorderRadius.circular(9),
                 ),
-                child: const Icon(Icons.apps_rounded,
-                    size: 13, color: Ent.greenDeep),
+                child: const Icon(Icons.flash_on_rounded,
+                    size: 13, color: Colors.white),
               ),
               const SizedBox(width: 7),
               Text(
-                _t(l10n, 'thix_apps_rail', 'Applications'),
+                _t(l10n, 'thix_flash_news', 'Flash News'),
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,
@@ -1872,9 +2040,9 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               ),
               const Spacer(),
               GestureDetector(
-                onTap: () => _openAppsSheet(l10n),
+                onTap: () => _safePush('/thix-info'),
                 child: Text(
-                  _t(l10n, 'thix_apps_all', 'Tout voir'),
+                  _t(l10n, 'nyika_see_all', 'Tout voir'),
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
@@ -1886,55 +2054,81 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             ]),
           ),
           SizedBox(
-            height: 84,
+            height: 180,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              itemCount: _kThixApps.length,
+              itemCount: news.length,
               separatorBuilder: (_, __) => const SizedBox(width: 10),
               itemBuilder: (c, i) {
-                final app = _kThixApps[i];
+                final article = news[i];
                 return GestureDetector(
-                  onTap: () => _openApp(app),
-                  behavior: HitTestBehavior.opaque,
-                  child: SizedBox(
-                    width: 58,
+                  onTap: () =>
+                      _safePush('/thix-info/article/${article['id']}'),
+                  child: Container(
+                    width: 260,
+                    decoration: BoxDecoration(
+                      color: Ent.card(context),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow:
+                          Ent.shadow(Ent.ink, a: 0.12, blur: 12, y: 4),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 46,
-                          height: 46,
-                          decoration: BoxDecoration(
-                            color: Ent.card(context),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                                color: app.fg.withValues(alpha: 0.25)),
-                            boxShadow:
-                                Ent.shadow(Ent.ink, a: 0.08, blur: 8, y: 2),
-                          ),
-                          child: Center(
-                            child: Container(
-                              width: 30,
-                              height: 30,
-                              decoration: BoxDecoration(
-                                color: app.bg,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(app.icon, size: 15, color: app.fg),
-                            ),
-                          ),
+                        CachedNetworkImage(
+                          imageUrl: article['image'] ?? '',
+                          height: 90,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          placeholder: (_) =>
+                              Container(color: Ent.mist, height: 90),
+                          errorWidget: (_, __, ___) =>
+                              Container(color: Ent.mist, height: 90),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          app.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w700,
-                            color: Ent.textMain(context),
+                        Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Ent.live.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  article['category'] ?? 'News',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                    color: Ent.live,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                article['title'] ?? '',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: Ent.textMain(context),
+                                  height: 1.2,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                article['time'] ?? '',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: Ent.textSecondary(context),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -1949,10 +2143,83 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     );
   }
 
+  // 🆕 ══════════════════════════════════════════════════════════════════
+  // TENDANCES HASHTAGS
   // ══════════════════════════════════════════════════════════════════════
-  // RADAR — bande VERTE + radar noir + bouton noir (maquette)
+  Widget _buildTrendingHashtags(AppLocalizations l10n) {
+    final hashtags = ref.watch(_trendingHashtagsProvider);
+    if (hashtags.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Ent.greenPale, Ent.green.withValues(alpha: 0.1)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Ent.green.withValues(alpha: 0.2)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.trending_up_rounded,
+                    size: 18, color: Ent.greenDeep),
+                const SizedBox(width: 6),
+                Text(
+                  _t(l10n, 'thix_trending', 'Tendances'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Ent.greenDeep,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: hashtags.take(8).map((tag) {
+                return GestureDetector(
+                  onTap: () => _safePush('/hashtag/$tag'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(Ent.rPill),
+                      boxShadow:
+                          Ent.shadow(Ent.green, a: 0.15, blur: 6, y: 2),
+                    ),
+                    child: Text(
+                      '#$tag',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Ent.greenDeep,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ══════════════════════════════════════════════════════════════════════
-  Widget _buildRadarBand(AppLocalizations l10n, Set<String> liveHostIds) {
+  // RADAR
+  // ══════════════════════════════════════════════════════════════════════
+  Widget _buildRadarBand(
+      AppLocalizations l10n, Set<String> liveHostIds) {
     final suggestions = ref.watch(_suggestionsProvider);
 
     return Padding(
@@ -1968,7 +2235,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(22),
-              boxShadow: Ent.shadow(Ent.greenDeep, a: 0.35, blur: 16, y: 6),
+              boxShadow:
+                  Ent.shadow(Ent.greenDeep, a: 0.35, blur: 16, y: 6),
             ),
             child: Row(
               children: [
@@ -2005,7 +2273,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                               horizontal: 18, vertical: 8),
                           decoration: BoxDecoration(
                             color: Ent.ink,
-                            borderRadius: BorderRadius.circular(Ent.rPill),
+                            borderRadius:
+                                BorderRadius.circular(Ent.rPill),
                           ),
                           child: _scanning
                               ? Row(
@@ -2014,8 +2283,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                     const SizedBox(
                                         width: 12,
                                         height: 12,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2, color: Colors.white)),
+                                        child:
+                                            CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white)),
                                     const SizedBox(width: 7),
                                     Text(
                                       _t(l10n, 'nyika_radar_scanning',
@@ -2028,7 +2299,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                   ],
                                 )
                               : Text(
-                                  _t(l10n, 'nyika_radar_activate', 'Activer'),
+                                  _t(l10n, 'nyika_radar_activate',
+                                      'Activer'),
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 12,
@@ -2051,7 +2323,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: suggestions.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(width: 8),
                   itemBuilder: (c, i) {
                     final u = suggestions[i];
                     final name = '${u.name}';
@@ -2062,11 +2335,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                       onTap: () => _safePush('/network/profile/$id'),
                       child: Container(
                         width: 76,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding:
+                            const EdgeInsets.symmetric(vertical: 8),
                         decoration: BoxDecoration(
                           color: Ent.card(context),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Ent.hairline(context)),
+                          border:
+                              Border.all(color: Ent.hairline(context)),
                         ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -2074,7 +2349,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                             Stack(
                               clipBehavior: Clip.none,
                               children: [
-                                EntAvatar(size: 40, imageUrl: avatar, isLive: isLive),
+                                EntAvatar(
+                                    size: 40,
+                                    imageUrl: avatar,
+                                    isLive: isLive),
                                 Positioned(
                                   bottom: -3,
                                   right: -3,
@@ -2087,11 +2365,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                         color: Ent.green,
                                         shape: BoxShape.circle,
                                         border: Border.all(
-                                            color: Ent.card(context), width: 1.6),
+                                            color: Ent.card(context),
+                                            width: 1.6),
                                       ),
-                                      child: const Icon(Icons.add_rounded,
-                                          size: 11, color: Colors.white),
-                                    ),
+                                      child: const Icon(
+                                        ),
                                   ),
                                 ),
                               ],
@@ -2236,14 +2514,16 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                   width: 130,
                                   decoration: BoxDecoration(
                                       color: Ent.mist,
-                                      borderRadius: BorderRadius.circular(5))),
+                                      borderRadius:
+                                          BorderRadius.circular(5))),
                               const SizedBox(height: 5),
                               Container(
                                   height: 8,
                                   width: 84,
                                   decoration: BoxDecoration(
                                       color: Ent.mist,
-                                      borderRadius: BorderRadius.circular(4))),
+                                      borderRadius:
+                                          BorderRadius.circular(4))),
                             ],
                           ),
                         ),
@@ -2266,7 +2546,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                           height: 140,
                           decoration: BoxDecoration(
                               color: Ent.mist,
-                              borderRadius: BorderRadius.circular(Ent.rMd))),
+                              borderRadius:
+                                  BorderRadius.circular(Ent.rMd))),
                     ],
                   ),
                 ),
@@ -2289,11 +2570,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               shape: BoxShape.circle,
               color: Ent.green.withValues(alpha: 0.10),
             ),
-            child: const Icon(Icons.feed_outlined, size: 26, color: Ent.green),
+            child:
+                const Icon(Icons.feed_outlined, size: 26, color: Ent.green),
           ),
           const SizedBox(height: Ent.s2),
           Text(
-            _t(l10n, 'network_empty_feed', 'Rien à afficher pour le moment'),
+            _t(l10n, 'network_empty_feed',
+                'Rien à afficher pour le moment'),
             style: ThixPolicy.bodyStyle.copyWith(
               color: Ent.textSecondary(context),
               fontWeight: FontWeight.w600,
@@ -2306,13 +2589,14 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             icon: const Icon(Icons.refresh_rounded, size: 15),
             style: OutlinedButton.styleFrom(
               foregroundColor: Ent.green,
-              side: BorderSide(color: Ent.green.withValues(alpha: 0.35)),
+              side:
+                  BorderSide(color: Ent.green.withValues(alpha: 0.35)),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(Ent.rPill)),
               padding: const EdgeInsets.symmetric(
                   horizontal: Ent.s3, vertical: 6),
-              textStyle:
-                  const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              textStyle: const TextStyle(
+                  fontSize: 12.5, fontWeight: FontWeight.w700),
             ),
             label: Text(_t(l10n, 'common_refresh', 'Actualiser')),
           ),
@@ -2351,8 +2635,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     color: Ent.green.withValues(alpha: 0.12),
                     shape: BoxShape.circle,
                   ),
-                  child:
-                      const Icon(Icons.link_rounded, color: Ent.green, size: 18),
+                  child: const Icon(Icons.link_rounded,
+                      color: Ent.green, size: 18),
                 ),
                 title: Text(
                   _t(l10n, 'network_copy_link', 'Copier le lien'),
@@ -2377,9 +2661,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                       behavior: SnackBarBehavior.floating,
                       backgroundColor: Ent.ink,
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(Ent.rPill)),
-                      content:
-                          Text(_t(l10n, 'network_link_copied', 'Lien copié')),
+                          borderRadius:
+                              BorderRadius.circular(Ent.rPill)),
+                      content: Text(_t(l10n, 'network_link_copied',
+                          'Lien copié')),
                     ));
                   }
                 },
@@ -2392,8 +2677,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     color: Ent.zincLight.withValues(alpha: 0.12),
                     shape: BoxShape.circle,
                   ),
-                  child:
-                      const Icon(Icons.close_rounded, color: Ent.zinc, size: 18),
+                  child: const Icon(Icons.close_rounded,
+                      color: Ent.zinc, size: 18),
                 ),
                 title: Text(
                   _t(l10n, 'common_close', 'Fermer'),
@@ -2419,7 +2704,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     return Container(
       decoration: BoxDecoration(
         color: isDark ? Ent.inkSoft : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius:
+            const BorderRadius.vertical(top: Radius.circular(24)),
         boxShadow: Ent.shadow(Ent.ink,
             a: isDark ? 0.5 : 0.12, blur: 22, y: -4),
       ),
@@ -2433,7 +2719,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                 icon: _activeNav == 0
                     ? Icons.home_rounded
                     : Icons.home_outlined,
-                label: _t(l10n, 'network_nav_home', 'Accueil'),
+                label:
+                    _t(l10n, 'network_nav_home', 'Accueil'),
                 active: _activeNav == 0,
                 onTap: () {
                   setState(() => _activeNav = 0);
@@ -2462,10 +2749,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                           gradient: Ent.brandGradient,
                           shape: BoxShape.circle,
                           border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.6),
+                              color: Colors.white
+                                  .withValues(alpha: 0.6),
                               width: 2),
-                          boxShadow:
-                              Ent.shadow(Ent.greenDeep, a: 0.45, blur: 16, y: 6),
+                          boxShadow: Ent.shadow(Ent.greenDeep,
+                              a: 0.45, blur: 16, y: 6),
                         ),
                         child: const Icon(Icons.add_rounded,
                             color: Colors.white, size: 25),
@@ -2486,9 +2774,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               ),
               _NavTab(
                 icon: Icons.person_outline_rounded,
-                label: _t(l10n, 'nyika_nav_profile', 'Profil'),
+                label:
+                    _t(l10n, 'nyika_nav_profile', 'Profil'),
                 active: false,
-                onTap: () => _safePush('/network/profile/$currentUserId'),
+                onTap: () =>
+                    _safePush('/network/profile/$currentUserId'),
               ),
             ],
           ),
@@ -2520,22 +2810,26 @@ class _AuthorPostPager extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<_AuthorPostPager> createState() => _AuthorPostPagerState();
+  ConsumerState<_AuthorPostPager> createState() =>
+      _AuthorPostPagerState();
 }
 
 class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
   String? _shownId;
   double _dx = 0;
-  int _moveDir = 0; // 1 = vers la gauche (post suivant), -1 = vers la droite
+  int _moveDir = 0;
 
   String get _currentId => _shownId ?? widget.post.id;
 
   List<NetworkPost> _merged() {
-    final authorPosts =
-        ref.read(userPostsProvider(widget.post.userId)).valueOrNull ?? const <NetworkPost>[];
+    final authorPosts = ref
+            .read(userPostsProvider(widget.post.userId))
+            .valueOrNull ??
+        const <NetworkPost>[];
     final list = <NetworkPost>[widget.post];
     for (final p in authorPosts) {
-      if (p.id != widget.post.id && !list.any((x) => x.id == p.id)) {
+      if (p.id != widget.post.id &&
+          !list.any((x) => x.id == p.id)) {
         list.add(p);
       }
     }
@@ -2569,7 +2863,8 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
       children: [
         GestureDetector(
           onHorizontalDragUpdate: (d) {
-            setState(() => _dx = (_dx + d.delta.dx).clamp(-110.0, 110.0));
+            setState(() =>
+                _dx = (_dx + d.delta.dx).clamp(-110.0, 110.0));
           },
           onHorizontalDragEnd: (d) {
             final v = d.velocity.pixelsPerSecond.dx;
@@ -2595,14 +2890,16 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
                     begin: Offset(dx * 0.12, 0),
                     end: Offset.zero,
                   ).animate(anim),
-                  child: FadeTransition(opacity: anim, child: child),
+                  child:
+                      FadeTransition(opacity: anim, child: child),
                 );
               },
               child: PostCard(
                 key: ValueKey('pager_${shown.id}'),
                 post: shown,
                 currentProfileId: widget.currentProfileId,
-                isFirst: widget.isFirst && shown.id == widget.post.id,
+                isFirst:
+                    widget.isFirst && shown.id == widget.post.id,
                 onLike: null,
                 onComment: () => widget.onComment(shown.id),
                 onShare: () => widget.onShare(shown),
@@ -2622,7 +2919,9 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
                 child: AnimatedOpacity(
                   duration: const Duration(milliseconds: 200),
                   opacity: _dx != 0 ||
-                          safeIdx != posts.indexWhere((p) => p.id == widget.post.id)
+                          safeIdx !=
+                              posts.indexWhere(
+                                  (p) => p.id == widget.post.id)
                       ? 1
                       : 0.55,
                   child: Container(
@@ -2637,7 +2936,9 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
                       children: [
                         Icon(Icons.chevron_left_rounded,
                             size: 12,
-                            color: safeIdx > 0 ? Ent.greenSoft : Colors.white38),
+                            color: safeIdx > 0
+                                ? Ent.greenSoft
+                                : Colors.white38),
                         Text(
                           '${safeIdx + 1}/${posts.length}',
                           style: const TextStyle(
@@ -2697,19 +2998,24 @@ class _HeaderBtn extends StatelessWidget {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            Icon(icon, size: 19, color: isDark ? Colors.white : Ent.ink),
+            Icon(icon,
+                size: 19,
+                color: isDark ? Colors.white : Ent.ink),
             if (badgeCount > 0)
               Positioned(
                 top: 5,
                 right: 4,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 4, vertical: 1),
                   decoration: BoxDecoration(
                     color: Ent.live,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                        color: isDark ? Ent.inkSoft : Colors.white, width: 1.4),
+                        color: isDark
+                            ? Ent.inkSoft
+                            : Colors.white,
+                        width: 1.4),
                   ),
                   child: Text(
                     badgeCount > 9 ? '9+' : '$badgeCount',
@@ -2731,7 +3037,10 @@ class _HeaderBtn extends StatelessWidget {
                     color: Ent.live,
                     shape: BoxShape.circle,
                     border: Border.all(
-                        color: isDark ? Ent.inkSoft : Colors.white, width: 1.2),
+                        color: isDark
+                            ? Ent.inkSoft
+                            : Colors.white,
+                        width: 1.2),
                   ),
                 ),
               ),
@@ -2742,7 +3051,6 @@ class _HeaderBtn extends StatelessWidget {
   }
 }
 
-/// Tuile « Ajouter une story » (anneau vert + cœur dégradé)
 class _StoryAddTile extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
@@ -2797,7 +3105,6 @@ class _StoryAddTile extends StatelessWidget {
   }
 }
 
-/// Story circulaire : anneau vert, point en-ligne, badge « + » bleu, LIVE
 class _StoryCircle extends StatelessWidget {
   final String label;
   final String? imageUrl;
@@ -2837,33 +3144,41 @@ class _StoryCircle extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: isLive
-                        ? const LinearGradient(
-                            colors: [Ent.live, Color(0xFFB91C1C)])
+                        ? const LinearGradient(colors: [
+                            Ent.live, Color(0xFFB91C1C)
+                          ])
                         : Ent.storyRing,
                   ),
                   child: Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border:
-                          Border.all(color: Ent.surface(context), width: 2),
+                      border: Border.all(
+                          color: Ent.surface(context), width: 2),
                     ),
                     child: ClipOval(
-                      child: (imageUrl != null && imageUrl!.isNotEmpty)
-                          ? CachedNetworkImage(
-                              imageUrl: imageUrl!,
-                              fit: BoxFit.cover,
-                              placeholder: (_, __) => Container(color: Ent.mist),
-                              errorWidget: (_, __, ___) => Container(
-                                color: Ent.mist,
-                                child: const Icon(Icons.person_rounded,
-                                    size: 25, color: Ent.zincLight),
-                              ),
-                            )
-                          : Container(
-                              color: Ent.mist,
-                              child: const Icon(Icons.person_rounded,
-                                  size: 25, color: Ent.zincLight),
-                            ),
+                      child:
+                          (imageUrl != null && imageUrl!.isNotEmpty)
+                              ? CachedNetworkImage(
+                                  imageUrl: imageUrl!,
+                                  fit: BoxFit.cover,
+                                  placeholder: (_, __) =>
+                                      Container(color: Ent.mist),
+                                  errorWidget: (_, __, ___) =>
+                                      Container(
+                                    color: Ent.mist,
+                                    child: const Icon(
+                                        Icons.person_rounded,
+                                        size: 25,
+                                        color: Ent.zincLight),
+                                  ),
+                                )
+                              : Container(
+                                  color: Ent.mist,
+                                  child: const Icon(
+                                      Icons.person_rounded,
+                                      size: 25,
+                                      color: Ent.zincLight),
+                                ),
                     ),
                   ),
                 ),
@@ -2879,7 +3194,8 @@ class _StoryCircle extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: const Color(0xFF1877F2),
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                          border: Border.all(
+                              color: Colors.white, width: 2),
                         ),
                         child: const Icon(Icons.add_rounded,
                             size: 12, color: Colors.white),
@@ -2898,7 +3214,8 @@ class _StoryCircle extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: Ent.live,
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: Colors.white, width: 1),
+                          border: Border.all(
+                              color: Colors.white, width: 1),
                         ),
                         child: const Text(
                           'LIVE',
@@ -2931,7 +3248,9 @@ class _StoryCircle extends StatelessWidget {
               width: 6,
               height: 6,
               decoration: BoxDecoration(
-                color: isLive ? Ent.live : (online ? Ent.success : Ent.mist),
+                color: isLive
+                    ? Ent.live
+                    : (online ? Ent.success : Ent.mist),
                 shape: BoxShape.circle,
               ),
             ),
@@ -2942,7 +3261,6 @@ class _StoryCircle extends StatelessWidget {
   }
 }
 
-/// Chip du composer : icône colorée dans carré + label
 class _ComposerChip extends StatelessWidget {
   final IconData icon;
   final Color iconBg;
@@ -3000,27 +3318,29 @@ class _ComposerChip extends StatelessWidget {
   }
 }
 
-/// Chip de statistique réelle
 class _StatChip extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String value;
   final String label;
-  const _StatChip(
-      {required this.icon,
-      required this.color,
-      required this.value,
-      required this.label});
+  const _StatChip({
+    required this.icon,
+    required this.color,
+    required this.value,
+    required this.label,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.symmetric(
+            horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: Ent.card(context),
           borderRadius: BorderRadius.circular(15),
-          boxShadow: Ent.shadow(Ent.ink, a: 0.05, blur: 10, y: 3),
+          boxShadow:
+              Ent.shadow(Ent.ink, a: 0.05, blur: 10, y: 3),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3043,8 +3363,9 @@ class _StatChip extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style:
-                  TextStyle(fontSize: 9.5, color: Ent.textSecondary(context)),
+              style: TextStyle(
+                  fontSize: 9.5,
+                  color: Ent.textSecondary(context)),
             ),
           ],
         ),
@@ -3053,7 +3374,6 @@ class _StatChip extends StatelessWidget {
   }
 }
 
-/// Onglet de nav : icône + label + soulignement vert si actif + badge réel
 class _NavTab extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -3074,7 +3394,9 @@ class _NavTab extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final color = active
         ? Ent.green
-        : (isDark ? Colors.white70 : Ent.ink.withValues(alpha: 0.72));
+        : (isDark
+            ? Colors.white70
+            : Ent.ink.withValues(alpha: 0.72));
     return Expanded(
       child: GestureDetector(
         onTap: () {
@@ -3100,7 +3422,9 @@ class _NavTab extends StatelessWidget {
                         color: Ent.live,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                            color: isDark ? Ent.inkSoft : Colors.white,
+                            color: isDark
+                                ? Ent.inkSoft
+                                : Colors.white,
                             width: 1.2),
                       ),
                       child: Text(
@@ -3121,7 +3445,8 @@ class _NavTab extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 9.5,
-                fontWeight: active ? FontWeight.w900 : FontWeight.w600,
+                fontWeight:
+                    active ? FontWeight.w900 : FontWeight.w600,
                 color: color,
               ),
             ),
@@ -3141,7 +3466,6 @@ class _NavTab extends StatelessWidget {
   }
 }
 
-/// Shimmer animé (squelettes de chargement)
 class _Shimmer extends StatefulWidget {
   final Widget child;
   const _Shimmer({required this.child});
