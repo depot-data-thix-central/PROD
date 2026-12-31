@@ -2325,84 +2325,80 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   itemCount: suggestions.length,
                   separatorBuilder: (_, __) =>
                       const SizedBox(width: 8),
+                  
                   itemBuilder: (c, i) {
-                    final u = suggestions[i];
-                    final name = '${u.name}';
-                    final avatar = u.avatar as String?;
-                    final id = '${u.id}';
-                    final isLive = liveHostIds.contains(id);
-                    return GestureDetector(
-                      onTap: () => _safePush('/network/profile/$id'),
-                      child: Container(
-                        width: 76,
-                        padding:
-                            const EdgeInsets.symmetric(vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Ent.card(context),
-                          borderRadius: BorderRadius.circular(16),
-                          border:
-                              Border.all(color: Ent.hairline(context)),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                EntAvatar(
-                                    size: 40,
-                                    imageUrl: avatar,
-                                    isLive: isLive),
-                                Positioned(
-                                  bottom: -3,
-                                  right: -3,
-                                  child: GestureDetector(
-                                    onTap: () => _connect(u),
-                                    child: Container(
-                                      width: 18,
-                                      height: 18,
-                                      decoration: BoxDecoration(
-                                        color: Ent.green,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                            color: Ent.card(context),
-                                            width: 1.6),
-                                      ),
-                                      child: const Icon(
-                                        ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 5),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 4),
-                              child: Text(
-                                name.split(' ').first,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Ent.textMain(context),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+  final u = suggestions[i];
+  final name = '${u.name}';
+  final avatar = u.avatar as String?;
+  final id = '${u.id}';
+  final isLive = liveHostIds.contains(id);
+  return GestureDetector(
+    onTap: () => _safePush('/network/profile/$id'),
+    child: Container(
+      width: 76,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: Ent.card(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Ent.hairline(context)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              EntAvatar(
+                size: 40,
+                imageUrl: avatar,
+                isLive: isLive,
+              ),
+              Positioned(
+                bottom: -3,
+                right: -3,
+                child: GestureDetector(
+                  onTap: () => _connect(u),
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: Ent.green,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Ent.card(context),
+                        width: 1.6,
                       ),
-                    );
-                  },
+                    ),
+                    child: const Icon(
+                      Icons.add_rounded,
+                      size: 12,
+                      color: Colors.white,
+                    ),
+                  ),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              name.split(' ').first,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: Ent.textMain(context),
+              ),
             ),
+          ),
         ],
       ),
-    );
-  }
-
+    ),
+  );
+},
   // ══════════════════════════════════════════════════════════════════════
   // FIL — titre + filtres (actif vert)
   // ══════════════════════════════════════════════════════════════════════
