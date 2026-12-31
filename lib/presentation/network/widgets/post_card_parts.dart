@@ -1,20 +1,8 @@
 // lib/presentation/network/widgets/post_card_parts.dart
 //
-// Parties communes de PostCard : config, thème, validateurs, cache, notifier
-// (compteurs réels like/commentaires), image adaptative, galerie, vidéo,
-// badges, audio, aperçu de lien, miniature vidéo, likers, boutons, réactions.
-//
-// v2.2 :
-//  ✅ FIX MINIATURES VIDÉO NOIRES :
-//     - miniature NATIVE JPEG via video_thumbnail (déjà dans le pubspec)
-//     - edge function 'video-thumbnail' conservée (Web + secours)
-//     - fallback première frame avec RETRY (plus d'abandon silencieux)
-//     - placeholder lisible (spinner / icône) au lieu du dégradé noir
-//     - maxVideoFrameFallbacks 3 → 6
-//  ✅ FIX SYNTAXE : séquences '\r\n' / '\n' restaurées dans PcValidators.
-//  ✅ PcActionBtn accepte un [labelWidget] optionnel (compteurs animés).
-//  ✅ PcAnimatedCount : compteur avec pop animé.
-//  ✅ SpaceLiveBus + PcSpaceLiveBand + PcSpaceLiveBandHost.
+// Parties communes de PostCard — THIX HUB (vert/noir premium, compact).
+// v4.0 : palette verte THIX, actions labelisées, feed bord à bord,
+// logique inchangée (cache, optimistic likes, réactions, spaces, vidéo).
 import 'dart:async';
 import 'dart:collection';
 import 'dart:math';
@@ -41,25 +29,31 @@ import 'package:thix_id/models/network_post.dart';
 import 'package:thix_id/services/media_saver.dart';
 
 // ============================================================================
-// PALETTE + THÈME (aligné sur la home « Enterprise » : zinc + or)
+// PALETTE + THÈME — THIX HUB (vert premium)
 // ============================================================================
 class PcMono {
   PcMono._();
-  static const Color accent = Color(0xFFA16207); // or profond (liens, accents)
-  static const Color accentDeep = Color(0xFF713F12);
-  static const Color accentSoft = Color(0xFFEAB308);
+  static const Color accent = Color(0xFF16A34A);     // vert THIX
+  static const Color accentDeep = Color(0xFF15803D); // vert profond
+  static const Color accentSoft = Color(0xFF4ADE80); // vert clair
 }
 
 class PcTheme {
   PcTheme._();
-  static const Color gold = Color(0xFFEAB308);
-  static const Color goldDeep = Color(0xFFA16207);
+  static const Color gold = Color(0xFF16A34A);     // alias → vert
+  static const Color goldDeep = Color(0xFF15803D); // alias → vert profond
   static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-  static Color card(BuildContext c) => dark(c) ? const Color(0xFF18181B) : Colors.white;
-  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF27272A) : const Color(0xFFF4F4F5);
-  static Color text(BuildContext c) => dark(c) ? const Color(0xFFFAFAFA) : const Color(0xFF09090B);
-  static Color text2(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF52525B);
-  static Color line(BuildContext c) => dark(c) ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE4E4E7);
+  static Color card(BuildContext c) =>
+      dark(c) ? const Color(0xFF17181C) : Colors.white;
+  static Color soft(BuildContext c) =>
+      dark(c) ? const Color(0xFF212227) : const Color(0xFFF4F5F7);
+  static Color text(BuildContext c) =>
+      dark(c) ? const Color(0xFFF5F6F7) : const Color(0xFF0A0A0B);
+  static Color text2(BuildContext c) =>
+      dark(c) ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+  static Color line(BuildContext c) => dark(c)
+      ? Colors.white.withValues(alpha: 0.08)
+      : const Color(0xFFE5E7EB);
 }
 
 class PcConfig {
@@ -76,8 +70,8 @@ class PcConfig {
   static const Duration likeVerifyTimeout = Duration(seconds: 6);
   static const Duration countsTtl = Duration(seconds: 45);
   static const Duration cacheTtl = Duration(minutes: 5);
-  static const int maxContentChars = 250;
-  static const int maxContentLines = 7;
+  static const int maxContentChars = 220;
+  static const int maxContentLines = 6;
   static const int maxParseDepth = 6;
   static const int maxSanitizedLength = 5000;
   static const int maxReportDetailsLength = 500;
@@ -86,16 +80,13 @@ class PcConfig {
   static const int imageRatioCacheMax = 400;
   static const int maxLikersFetched = 5;
   static const int avatarFallbackSize = 256;
-  // ✅ v2.2 : 3 → 6 (moins de miniatures noires dans les feeds denses)
   static const int maxVideoFrameFallbacks = 6;
-  static const double cardBottomBorderWidth = 1.0;
-  static const double cardFirstTopBorderWidth = 1.5;
+  static const double cardBottomBorderWidth = 0.0;
+  static const double cardFirstTopBorderWidth = 0.0;
   static const String permalinkBase = 'https://thix.id/network/post/';
-  /// ⚠️ Nom de la table des commentaires (adapte si différent)
   static const String commentsTable = 'post_comments';
-  // Médias : ratio réel de la photo, borné (façon Facebook)
-  static const double minImageRatio = 0.75; // 3:4 (plus haut → coupé en bas)
-  static const double maxImageRatio = 1.91; // paysage max
+  static const double minImageRatio = 0.75;
+  static const double maxImageRatio = 1.91;
   static const double videoRatio = 16 / 9;
   static const double twoMediaRatio = 1.6;
   static const double multiMediaRatio = 1.4;
@@ -111,7 +102,9 @@ class PcLog {
   static void error(String m, [Map<String, Object?>? d]) => _log('ERROR', m, d);
   static void _log(String level, String m, Map<String, Object?>? d) {
     if (!kDebugMode && level == 'INFO') return;
-    final s = d != null ? ' ${d.entries.map((e) => '${e.key}=${e.value}').join(', ')}' : '';
+    final s = d != null
+        ? ' ${d.entries.map((e) => '${e.key}=${e.value}').join(', ')}'
+        : '';
     debugPrint('[$_tag][$level] $m$s');
   }
 }
@@ -131,18 +124,21 @@ class PcValidators {
     caseSensitive: false,
   );
 
-  // ✅ FIX SYNTAXE v2.1/v2.2 : '\r\n' / '\n' sont de vraies séquences d'échappement.
-  static String sanitize(String? input, {int maxLength = PcConfig.maxSanitizedLength, bool multiline = true}) {
+  static String sanitize(String? input,
+      {int maxLength = PcConfig.maxSanitizedLength, bool multiline = true}) {
     if (input == null || input.trim().isEmpty) return '';
     final doc = html_parser.parse(input);
     var s = (doc.body?.text ?? input)
         .replaceAll('\r\n', '\n')
         .replaceAll('\r', '\n')
         .replaceAll(RegExp(r'<[^>]*>'), '')
-        .replaceAll(RegExp(r'(javascript|data|vbscript):', caseSensitive: false), '')
+        .replaceAll(RegExp(r'(javascript|data|vbscript):',
+            caseSensitive: false), '')
         .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), '');
     if (multiline) {
-      s = s.replaceAll(RegExp(r'[ \t]+\n'), '\n').replaceAll(RegExp(r'\n{3,}'), '\n');
+      s = s
+          .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+          .replaceAll(RegExp(r'\n{3,}'), '\n');
     } else {
       s = s.replaceAll(RegExp(r'\s+'), ' ');
     }
@@ -159,7 +155,9 @@ class PcValidators {
     if (url.length > 2048) return false;
     try {
       final u = Uri.parse(url);
-      return (u.scheme == 'http' || u.scheme == 'https') && u.host.isNotEmpty && !u.host.contains('..');
+      return (u.scheme == 'http' || u.scheme == 'https') &&
+          u.host.isNotEmpty &&
+          !u.host.contains('..');
     } catch (_) {
       return false;
     }
@@ -170,25 +168,28 @@ class PcValidators {
     return !_privateHost.hasMatch(Uri.tryParse(url)?.host ?? '');
   }
 
-  static bool isValidRichTextUrl(String url) => isValidUrl(url) && !url.toLowerCase().contains('javascript:');
+  static bool isValidRichTextUrl(String url) =>
+      isValidUrl(url) && !url.toLowerCase().contains('javascript:');
 
   static bool isValidPollData(Map<String, dynamic>? p) {
     if (p == null) return false;
     final o = p['options'];
     if (o is! List || o.isEmpty) return false;
-    return o.every((x) => x is Map && x.containsKey('text') && x.containsKey('votes'));
+    return o.every(
+        (x) => x is Map && x.containsKey('text') && x.containsKey('votes'));
   }
 
   static bool isKnownRedirectDomain(String url) {
-    final host = Uri.tryParse(url)?.host.toLowerCase().replaceFirst('www.', '') ?? '';
-    return PcConfig.knownRedirectDomains.any((d) => host == d || host.endsWith('.$d'));
+    final host =
+        Uri.tryParse(url)?.host.toLowerCase().replaceFirst('www.', '') ?? '';
+    return PcConfig.knownRedirectDomains
+        .any((d) => host == d || host.endsWith('.$d'));
   }
 }
 
 // ============================================================================
 // HELPERS
 // ============================================================================
-/// Groupes : 1-2 couleur · 3 gras · 4 italique · 5 @mention · 6 #tag · 7 lien
 final RegExp kRichContentRegex = RegExp(
   r'\{c:(#[0-9A-Fa-f]{6,8})\}([\s\S]*?)\{c\}|'
   r'\*\*([\s\S]+?)\*\*|'
@@ -202,20 +203,28 @@ final RegExp kRichContentRegex = RegExp(
 final RegExp kUrlFinder = RegExp(r'((?:https?:\/\/|www\.)[^\s]+)');
 final RegExp kUrlTrailingPunct = RegExp(r'[.,;:!?)\]]+$');
 
-String pcNormalizeUrl(String url) => url.toLowerCase().startsWith('www.') ? 'https://$url' : url;
+String pcNormalizeUrl(String url) =>
+    url.toLowerCase().startsWith('www.') ? 'https://$url' : url;
 
 String pcPlainText(String content) {
-  var s = content.replaceAll(RegExp(r'\{c:#[0-9A-Fa-f]{6,8}\}'), '').replaceAll('{c}', '');
-  s = s.replaceAllMapped(RegExp(r'\*\*([\s\S]+?)\*\*'), (m) => m.group(1) ?? '');
-  s = s.replaceAllMapped(RegExp(r'\*([\s\S]+?)\*'), (m) => m.group(1) ?? '');
+  var s = content
+      .replaceAll(RegExp(r'\{c:#[0-9A-Fa-f]{6,8}\}'), '')
+      .replaceAll('{c}', '');
+  s = s.replaceAllMapped(
+      RegExp(r'\*\*([\s\S]+?)\*\*'), (m) => m.group(1) ?? '');
+  s = s.replaceAllMapped(
+      RegExp(r'\*([\s\S]+?)\*'), (m) => m.group(1) ?? '');
   return s.trim();
 }
 
-/// Affiche toujours le nombre (0 inclus)
 String pcCount(int count) {
   if (count <= 0) return '0';
-  if (count >= 1000000) return '${(count / 1000000).toStringAsFixed(1)}M';
-  if (count >= 1000) return '${(count / 1000).toStringAsFixed(1)}k';
+  if (count >= 1000000) {
+    return '${(count / 1000000).toStringAsFixed(1).replaceAll('.', ',')}M';
+  }
+  if (count >= 1000) {
+    return '${(count / 1000).toStringAsFixed(1).replaceAll('.', ',')}K';
+  }
   return '$count';
 }
 
@@ -223,7 +232,9 @@ bool pcIsVideoUrl(String url) {
   try {
     final path = Uri.parse(url).path.toLowerCase();
     const ext = ['.mp4', '.mov', '.m4v', '.webm', '.avi', '.mkv'];
-    return ext.any(path.endsWith) || path.contains('/videos/') || path.contains('/video/');
+    return ext.any(path.endsWith) ||
+        path.contains('/videos/') ||
+        path.contains('/video/');
   } catch (_) {
     return false;
   }
@@ -234,7 +245,8 @@ String? pcSafeImageUrl(String? url) {
   return PcValidators.isValidUrl(url) ? url : null;
 }
 
-bool pcIsGhostRepost(NetworkPost post) => post.isRepostCard && post.content.trim().toLowerCase() == 'true';
+bool pcIsGhostRepost(NetworkPost post) =>
+    post.isRepostCard && post.content.trim().toLowerCase() == 'true';
 
 String pcPostLink(String postId) => '${PcConfig.permalinkBase}$postId';
 
@@ -259,13 +271,15 @@ String pcTimeAgo(BuildContext context, DateTime dt) {
   return timeago.format(dt.toLocal(), locale: code == 'fr' ? 'fr' : 'en');
 }
 
-/// Largeur de décodage = largeur écran × densité (qualité nette)
 int pcCacheWidth(BuildContext context, {double fraction = 1}) {
-  final w = MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context) * fraction;
+  final w = MediaQuery.sizeOf(context).width *
+      MediaQuery.devicePixelRatioOf(context) *
+      fraction;
   return w.clamp(300, 1600).round();
 }
 
-void pcToast(BuildContext context, String message, {Color? bg, int seconds = 2}) {
+void pcToast(BuildContext context, String message,
+    {Color? bg, int seconds = 2}) {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
@@ -307,24 +321,29 @@ Future<void> pcDownloadMedia(BuildContext context, String url) async {
           SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2, value: v > 0 ? v : null, color: Colors.white),
+            child: CircularProgressIndicator(
+                strokeWidth: 2, value: v > 0 ? v : null, color: Colors.white),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Text('${pcTr(l10n, 'post_downloading', 'Téléchargement…')}${v > 0 ? ' ${(v * 100).round()}%' : ''}'),
+            child: Text(
+                '${pcTr(l10n, 'post_downloading', 'Téléchargement…')}${v > 0 ? ' ${(v * 100).round()}%' : ''}'),
           ),
         ]),
       ),
     ));
 
-  final result = await MediaSaver.save(url, isVideo: isVideo, onProgress: (v) => progress.value = v);
+  final result =
+      await MediaSaver.save(url, isVideo: isVideo, onProgress: (v) => progress.value = v);
   messenger.hideCurrentSnackBar();
   progress.dispose();
 
   final ok = result == MediaSaveResult.saved;
   final msg = switch (result) {
-    MediaSaveResult.saved => pcTr(l10n, 'post_download_saved', 'Enregistré dans votre galerie'),
-    MediaSaveResult.denied => pcTr(l10n, 'post_download_denied', "Autorisez l'accès aux photos dans les réglages"),
+    MediaSaveResult.saved => pcTr(
+        l10n, 'post_download_saved', 'Enregistré dans votre galerie'),
+    MediaSaveResult.denied => pcTr(l10n, 'post_download_denied',
+        "Autorisez l'accès aux photos dans les réglages"),
     _ => pcTr(l10n, 'post_download_failed', 'Impossible de télécharger'),
   };
   messenger.showSnackBar(SnackBar(
@@ -344,7 +363,6 @@ class _CacheEntry<T> {
   _CacheEntry(this.value) : timestamp = DateTime.now();
 }
 
-/// Compteurs réels lus en base (likes + commentaires)
 class PcCounts {
   final int likes;
   final int comments;
@@ -357,9 +375,12 @@ class PcCache {
   PcCache._();
   static final PcCache instance = PcCache._();
 
-  final LinkedHashMap<String, _CacheEntry<List<String>>> _likers = LinkedHashMap();
-  final LinkedHashMap<String, _CacheEntry<Map<String, dynamic>>> _linkPreviews = LinkedHashMap();
-  final LinkedHashMap<String, _CacheEntry<String>> _videoThumbs = LinkedHashMap();
+  final LinkedHashMap<String, _CacheEntry<List<String>>> _likers =
+      LinkedHashMap();
+  final LinkedHashMap<String, _CacheEntry<Map<String, dynamic>>> _linkPreviews =
+      LinkedHashMap();
+  final LinkedHashMap<String, _CacheEntry<String>> _videoThumbs =
+      LinkedHashMap();
   final Map<String, double> _imageRatios = {};
   final Map<String, bool> optimisticLikes = {};
   final Map<String, int> optimisticLikeCounts = {};
@@ -367,19 +388,21 @@ class PcCache {
   final Map<String, bool> optimisticReposts = {};
   final Map<String, int> optimisticRepostCounts = {};
   final Map<String, PcCounts> counts = {};
-
-  /// postId → code de réaction (like, love, haha, wow, fire)
   final Map<String, String> myReactions = {};
 
   List<String>? getLikers(String id) => _get(_likers, id);
   void setLikers(String id, List<String> v) => _set(_likers, id, v);
-  Map<String, dynamic>? getLinkPreview(String url) => _get(_linkPreviews, url);
-  void setLinkPreview(String url, Map<String, dynamic> d) => _set(_linkPreviews, url, d);
+  Map<String, dynamic>? getLinkPreview(String url) =>
+      _get(_linkPreviews, url);
+  void setLinkPreview(String url, Map<String, dynamic> d) =>
+      _set(_linkPreviews, url, d);
   String? getVideoThumb(String url) => _get(_videoThumbs, url);
   void setVideoThumb(String url, String t) => _set(_videoThumbs, url, t);
   double? getImageRatio(String url) => _imageRatios[url];
   void setImageRatio(String url, double r) {
-    if (_imageRatios.length >= PcConfig.imageRatioCacheMax) _imageRatios.remove(_imageRatios.keys.first);
+    if (_imageRatios.length >= PcConfig.imageRatioCacheMax) {
+      _imageRatios.remove(_imageRatios.keys.first);
+    }
     _imageRatios[url] = r;
   }
 
@@ -407,7 +430,7 @@ class PcCache {
 }
 
 // ============================================================================
-// RÉACTIONS (appui long sur ⚡)
+// RÉACTIONS
 // ============================================================================
 const List<MapEntry<String, String>> pcReactions = [
   MapEntry('like', '👍'),
@@ -436,10 +459,13 @@ class PcReactionPicker {
       transitionDuration: const Duration(milliseconds: 170),
       pageBuilder: (ctx, _, __) {
         final size = MediaQuery.sizeOf(ctx);
-        final w = pcReactions.length * 52.0 + 16;
-        final double left = anchor.left.clamp(8.0, max(8.0, size.width - w - 8)).toDouble();
-        final double top = max(anchor.top - 66, 48.0).toDouble();
-        return Stack(children: [Positioned(left: left, top: top, child: const _ReactionPill())]);
+        final w = pcReactions.length * 46.0 + 16;
+        final double left =
+            anchor.left.clamp(8.0, max(8.0, size.width - w - 8)).toDouble();
+        final double top = max(anchor.top - 60, 48.0).toDouble();
+        return Stack(children: [
+          Positioned(left: left, top: top, child: const _ReactionPill())
+        ]);
       },
       transitionBuilder: (ctx, anim, _, child) => FadeTransition(
         opacity: anim,
@@ -461,9 +487,9 @@ class _ReactionPill extends StatelessWidget {
       color: PcTheme.card(context),
       elevation: 10,
       shadowColor: Colors.black38,
-      borderRadius: BorderRadius.circular(32),
+      borderRadius: BorderRadius.circular(28),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           for (final r in pcReactions)
             GestureDetector(
@@ -473,9 +499,11 @@ class _ReactionPill extends StatelessWidget {
                 Navigator.of(context).pop(r.key);
               },
               child: SizedBox(
-                width: 52,
-                height: 48,
-                child: Center(child: Text(r.value, style: const TextStyle(fontSize: 30))),
+                width: 46,
+                height: 42,
+                child: Center(
+                    child: Text(r.value,
+                        style: const TextStyle(fontSize: 26))),
               ),
             ),
         ]),
@@ -487,21 +515,28 @@ class _ReactionPill extends StatelessWidget {
 // ============================================================================
 // POST ORIGINAL D'UN REPOST
 // ============================================================================
-final _originalPostProvider = FutureProvider.autoDispose.family<NetworkPost?, String>((ref, postId) async {
+final _originalPostProvider =
+    FutureProvider.autoDispose.family<NetworkPost?, String>((ref, postId) async {
   ref.keepAlive();
   try {
-    return await ref.read(networkServiceProvider).getPostById(postId).timeout(PcConfig.networkTimeout);
+    return await ref
+        .read(networkServiceProvider)
+        .getPostById(postId)
+        .timeout(PcConfig.networkTimeout);
   } catch (e) {
-    PcLog.warn('original post load failed', {'postId': postId, 'error': '$e'});
+    PcLog.warn('original post load failed',
+        {'postId': postId, 'error': '$e'});
     return null;
   }
 });
 
 // ============================================================================
-// STATE NOTIFIER — compteurs RÉELS (lus en base) + like optimiste
+// STATE NOTIFIER — compteurs réels + like optimiste
 // ============================================================================
-final postItemProvider = StateNotifierProvider.autoDispose<PostItemNotifier, NetworkPost>(
-  (ref) => throw UnimplementedError('postItemProvider doit être surchargé par PostCard'),
+final postItemProvider =
+    StateNotifierProvider.autoDispose<PostItemNotifier, NetworkPost>(
+  (ref) => throw UnimplementedError(
+      'postItemProvider doit être surchargé par PostCard'),
 );
 
 class PostItemNotifier extends StateNotifier<NetworkPost> {
@@ -525,7 +560,9 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
       comments = cn.comments;
     }
     if (liked && likes < 1) likes = 1;
-    if (c.optimisticSaves.containsKey(post.id)) saved = c.optimisticSaves[post.id]!;
+    if (c.optimisticSaves.containsKey(post.id)) {
+      saved = c.optimisticSaves[post.id]!;
+    }
     if (c.optimisticReposts.containsKey(post.id)) {
       reposted = c.optimisticReposts[post.id]!;
       reposts = c.optimisticRepostCounts[post.id] ?? reposts;
@@ -554,7 +591,8 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
     super.dispose();
   }
 
-  bool get _isAuthenticated => Supabase.instance.client.auth.currentUser != null;
+  bool get _isAuthenticated =>
+      Supabase.instance.client.auth.currentUser != null;
 
   Future<int?> _count(String table, String col, String postId) async {
     try {
@@ -571,7 +609,6 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
     }
   }
 
-  /// ✅ Lit les VRAIS compteurs en base (post_likes + table commentaires).
   Future<void> refreshCounts({bool force = false}) async {
     if (_isDisposed) return;
     final id = state.id;
@@ -623,7 +660,8 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
       PcCache.instance.optimisticLikes[postId] = reallyLiked;
       PcCache.instance.optimisticLikeCounts[postId] = state.likesCount;
 
-      if (reallyLiked && !PcCache.instance.myReactions.containsKey(postId)) {
+      if (reallyLiked &&
+          !PcCache.instance.myReactions.containsKey(postId)) {
         try {
           final r = await Supabase.instance.client
               .from('post_reactions')
@@ -633,14 +671,17 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
               .maybeSingle()
               .timeout(PcConfig.likeVerifyTimeout);
           final code = r?['reaction']?.toString();
-          if (code != null && pcReactionEmoji(code) != null && !_isDisposed) {
+          if (code != null &&
+              pcReactionEmoji(code) != null &&
+              !_isDisposed) {
             PcCache.instance.myReactions[postId] = code;
             state = state.copyWith(isLiked: true);
           }
         } catch (_) {}
       }
     } catch (e) {
-      PcLog.warn('verifyLikeStatus failed', {'postId': postId, 'error': '$e'});
+      PcLog.warn('verifyLikeStatus failed',
+          {'postId': postId, 'error': '$e'});
     }
   }
 
@@ -651,7 +692,8 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
     final wasLiked = state.isLiked;
     final oldCount = state.likesCount;
     final newLiked = !wasLiked;
-    final newCount = wasLiked ? (oldCount - 1).clamp(0, 1 << 30) : oldCount + 1;
+    final newCount =
+        wasLiked ? (oldCount - 1).clamp(0, 1 << 30) : oldCount + 1;
 
     state = state.copyWith(isLiked: newLiked, likesCount: newCount);
     PcCache.instance.optimisticLikes[id] = newLiked;
@@ -667,7 +709,9 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
     try {
       final service = ref.read(networkServiceProvider);
       try {
-        final result = await service.togglePostLike(id).timeout(PcConfig.networkTimeout);
+        final result = await service
+            .togglePostLike(id)
+            .timeout(PcConfig.networkTimeout);
         if (_isDisposed) return;
         state = state.copyWith(isLiked: result.liked);
         PcCache.instance.optimisticLikes[id] = result.liked;
@@ -683,10 +727,12 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
       failed = true;
       PcLog.error('toggleLike failed', {'postId': id});
       if (!_isDisposed) {
-        state = state.copyWith(isLiked: wasLiked, likesCount: oldCount);
+        state =
+            state.copyWith(isLiked: wasLiked, likesCount: oldCount);
         PcCache.instance.optimisticLikes[id] = wasLiked;
         PcCache.instance.optimisticLikeCounts[id] = oldCount;
-        PcCache.instance.setCounts(id, oldCount, state.commentsCount);
+        PcCache.instance
+            .setCounts(id, oldCount, state.commentsCount);
       }
     } finally {
       if (!_isDisposed) _likeBusy = false;
@@ -694,9 +740,10 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
     if (!_isDisposed && !failed) await refreshCounts(force: true);
   }
 
-  /// Réaction (👍 ❤️ 😂 😮 🔥) : like le post si besoin + enregistre la réaction
   Future<void> react(String code) async {
-    if (!_isAuthenticated || _isDisposed || pcReactionEmoji(code) == null) return;
+    if (!_isAuthenticated ||
+        _isDisposed ||
+        pcReactionEmoji(code) == null) return;
     final id = state.id;
     PcCache.instance.myReactions[id] = code;
     if (!state.isLiked) await toggleLike();
@@ -704,12 +751,12 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     if (uid == null) return;
     try {
-      await Supabase.instance.client
-          .from('post_reactions')
-          .upsert({'post_id': id, 'user_id': uid, 'reaction': code}, onConflict: 'post_id,user_id')
-          .timeout(PcConfig.networkTimeout);
+      await Supabase.instance.client.from('post_reactions').upsert(
+          {'post_id': id, 'user_id': uid, 'reaction': code},
+          onConflict: 'post_id,user_id').timeout(PcConfig.networkTimeout);
     } catch (e) {
-      PcLog.warn('react save failed (table post_reactions ?)', {'error': '$e'});
+      PcLog.warn('react save failed (table post_reactions ?)',
+          {'error': '$e'});
     }
   }
 
@@ -749,7 +796,9 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
   }
 
   void updateContent(String content) {
-    if (!_isDisposed) state = state.copyWith(content: PcValidators.sanitize(content));
+    if (!_isDisposed) {
+      state = state.copyWith(content: PcValidators.sanitize(content));
+    }
   }
 
   void incrementRepost() {
@@ -762,7 +811,7 @@ class PostItemNotifier extends StateNotifier<NetworkPost> {
 }
 
 // ============================================================================
-// ANIMATION « POP » (pulse du ⚡ au like)
+// ANIMATION « POP »
 // ============================================================================
 class PcPop extends StatefulWidget {
   final bool active;
@@ -773,10 +822,17 @@ class PcPop extends StatefulWidget {
 }
 
 class _PcPopState extends State<PcPop> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 340));
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 340));
   late final Animation<double> _scale = TweenSequence<double>([
-    TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.4).chain(CurveTween(curve: Curves.easeOut)), weight: 40),
-    TweenSequenceItem(tween: Tween(begin: 1.4, end: 1.0).chain(CurveTween(curve: Curves.easeIn)), weight: 60),
+    TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 1.4)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 40),
+    TweenSequenceItem(
+        tween: Tween(begin: 1.4, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeIn)),
+        weight: 60),
   ]).animate(_c);
 
   @override
@@ -792,11 +848,12 @@ class _PcPopState extends State<PcPop> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => ScaleTransition(scale: _scale, child: widget.child);
+  Widget build(BuildContext context) =>
+      ScaleTransition(scale: _scale, child: widget.child);
 }
 
 // ============================================================================
-// ✅ COMPTEUR ANIMÉ (pop à chaque changement de valeur)
+// COMPTEUR ANIMÉ
 // ============================================================================
 class PcAnimatedCount extends StatelessWidget {
   final int count;
@@ -806,9 +863,8 @@ class PcAnimatedCount extends StatelessWidget {
     super.key,
     required this.count,
     required this.color,
-    this.fontSize = 12.5,
+    this.fontSize = 11,
   });
-
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
@@ -831,13 +887,17 @@ class PcAnimatedCount extends StatelessWidget {
 }
 
 // ============================================================================
-// IMAGE ADAPTATIVE — ratio réel de la photo (façon Facebook)
+// IMAGE ADAPTATIVE
 // ============================================================================
 class PcAdaptiveImage extends StatefulWidget {
   final String url;
   final int cacheWidth;
   final VoidCallback? onTap;
-  const PcAdaptiveImage({super.key, required this.url, required this.cacheWidth, this.onTap});
+  const PcAdaptiveImage(
+      {super.key,
+      required this.url,
+      required this.cacheWidth,
+      this.onTap});
   @override
   State<PcAdaptiveImage> createState() => _PcAdaptiveImageState();
 }
@@ -868,7 +928,8 @@ class _PcAdaptiveImageState extends State<PcAdaptiveImage> {
   }
 
   void _resolve() {
-    _provider = CachedNetworkImageProvider(widget.url, maxWidth: widget.cacheWidth);
+    _provider = CachedNetworkImageProvider(widget.url,
+        maxWidth: widget.cacheWidth);
     final stream = _provider.resolve(ImageConfiguration.empty);
     _listener = ImageStreamListener(
       (info, _) {
@@ -877,7 +938,9 @@ class _PcAdaptiveImageState extends State<PcAdaptiveImage> {
         if (w <= 0 || h <= 0) return;
         final r = w / h;
         PcCache.instance.setImageRatio(widget.url, r);
-        if (mounted && (_ratio == null || (r - _ratio!).abs() > 0.01)) setState(() => _ratio = r);
+        if (mounted && (_ratio == null || (r - _ratio!).abs() > 0.01)) {
+          setState(() => _ratio = r);
+        }
       },
       onError: (_, __) {
         if (mounted) setState(() => _error = true);
@@ -888,7 +951,9 @@ class _PcAdaptiveImageState extends State<PcAdaptiveImage> {
   }
 
   void _detach() {
-    if (_stream != null && _listener != null) _stream!.removeListener(_listener!);
+    if (_stream != null && _listener != null) {
+      _stream!.removeListener(_listener!);
+    }
     _stream = null;
     _listener = null;
   }
@@ -905,10 +970,15 @@ class _PcAdaptiveImageState extends State<PcAdaptiveImage> {
     if (_error) {
       return AspectRatio(
         aspectRatio: 1,
-        child: Container(color: soft, child: Icon(Icons.broken_image_outlined, color: PcTheme.text2(context))),
+        child: Container(
+            color: soft,
+            child: Icon(Icons.broken_image_outlined,
+                color: PcTheme.text2(context))),
       );
     }
-    final ratio = (_ratio ?? 1.0).clamp(PcConfig.minImageRatio, PcConfig.maxImageRatio).toDouble();
+    final ratio = (_ratio ?? 1.0)
+        .clamp(PcConfig.minImageRatio, PcConfig.maxImageRatio)
+        .toDouble();
     return GestureDetector(
       onTap: widget.onTap,
       child: AspectRatio(
@@ -930,7 +1000,11 @@ class _PcAdaptiveImageState extends State<PcAdaptiveImage> {
               ),
               if (frame == null)
                 const Center(
-                  child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: PcMono.accent)),
+                  child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: PcMono.accent)),
                 ),
             ]);
           },
@@ -958,10 +1032,14 @@ class PcOriginalPostEmbed extends ConsumerWidget {
     final async = ref.watch(_originalPostProvider(postId));
     return async.when(
       loading: () => Container(
-        height: 90,
+        height: 80,
         decoration: _box(context),
         child: const Center(
-          child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: PcMono.accent)),
+          child: SizedBox(
+              width: 18,
+              height: 18,
+              child:
+                  CircularProgressIndicator(strokeWidth: 2, color: PcMono.accent)),
         ),
       ),
       error: (_, __) => _unavailable(context),
@@ -972,15 +1050,18 @@ class PcOriginalPostEmbed extends ConsumerWidget {
   Widget _unavailable(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: _box(context),
       child: Row(children: [
-        Icon(Icons.info_outline_rounded, color: PcTheme.text2(context), size: 18),
+        Icon(Icons.info_outline_rounded,
+            color: PcTheme.text2(context), size: 16),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            pcTr(l10n, 'post_original_unavailable', "Ce post n'est plus disponible"),
-            style: ThixPolicy.captionStyle.copyWith(color: PcTheme.text2(context)),
+            pcTr(l10n, 'post_original_unavailable',
+                "Ce post n'est plus disponible"),
+            style:
+                ThixPolicy.captionStyle.copyWith(color: PcTheme.text2(context)),
           ),
         ),
       ]),
@@ -989,14 +1070,15 @@ class PcOriginalPostEmbed extends ConsumerWidget {
 
   Widget _card(BuildContext context, NetworkPost original) {
     final l10n = AppLocalizations.of(context);
-    final name = PcValidators.sanitizeLine(original.authorName, maxLength: 100);
+    final name =
+        PcValidators.sanitizeLine(original.authorName, maxLength: 100);
     final avatar = pcSafeImageUrl(original.authorAvatar);
-    final content = PcValidators.sanitize(pcPlainText(original.content), maxLength: 600);
+    final content =
+        PcValidators.sanitize(pcPlainText(original.content), maxLength: 600);
     final media = <String>[
       ...original.imageUrls.where(PcValidators.isValidUrl),
       ...original.videoUrls.where(PcValidators.isValidUrl),
     ];
-
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -1005,57 +1087,76 @@ class PcOriginalPostEmbed extends ConsumerWidget {
         context.push('/network/comments/${original.id}');
       },
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         decoration: _box(context),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            GestureDetector(
-              onTap: () {
-                if (!PcValidators.isValidId(original.userId)) return;
-                HapticFeedback.selectionClick();
-                context.push('/network/profile/${original.userId}');
-              },
-              child: Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: PcTheme.soft(context)),
-                child: ClipOval(
-                  child: avatar != null
-                      ? CachedNetworkImage(imageUrl: avatar, fit: BoxFit.cover, memCacheWidth: 120)
-                      : Icon(Icons.person_rounded, size: 15, color: PcTheme.text2(context)),
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                GestureDetector(
+                  onTap: () {
+                    if (!PcValidators.isValidId(original.userId)) return;
+                    HapticFeedback.selectionClick();
+                    context.push('/network/profile/${original.userId}');
+                  },
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: PcTheme.soft(context)),
+                    child: ClipOval(
+                      child: avatar != null
+                          ? CachedNetworkImage(
+                              imageUrl: avatar,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 120)
+                          : Icon(Icons.person_rounded,
+                              size: 14, color: PcTheme.text2(context)),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(
-                  name.isEmpty ? pcTr(l10n, 'post_user_fallback', 'Utilisateur') : name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: ThixPolicy.titleStyle.copyWith(fontSize: 13, fontWeight: FontWeight.bold, color: PcTheme.text(context)),
-                ),
-                Text(
-                  pcTimeAgo(context, original.createdAt),
-                  style: ThixPolicy.captionStyle.copyWith(fontSize: 10.5, color: PcTheme.text2(context)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name.isEmpty
+                              ? pcTr(l10n, 'post_user_fallback', 'Utilisateur')
+                              : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ThixPolicy.titleStyle.copyWith(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: PcTheme.text(context)),
+                        ),
+                        Text(
+                          pcTimeAgo(context, original.createdAt),
+                          style: ThixPolicy.captionStyle.copyWith(
+                              fontSize: 10, color: PcTheme.text2(context)),
+                        ),
+                      ]),
                 ),
               ]),
-            ),
-          ]),
-          if (content.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              content,
-              maxLines: 5,
-              overflow: TextOverflow.ellipsis,
-              style: ThixPolicy.bodyStyle.copyWith(fontSize: 13.5, height: 1.4, color: PcTheme.text(context)),
-            ),
-          ],
-          if (media.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            _media(context, media),
-          ],
-        ]),
+              if (content.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  content,
+                  maxLines: 5,
+                  overflow: TextOverflow.ellipsis,
+                  style: ThixPolicy.bodyStyle.copyWith(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: PcTheme.text(context)),
+                ),
+              ],
+              if (media.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _media(context, media),
+              ],
+            ]),
       ),
     );
   }
@@ -1064,13 +1165,15 @@ class PcOriginalPostEmbed extends ConsumerWidget {
     final first = urls.first;
     final imageOnly = urls.where((u) => !pcIsVideoUrl(u)).toList();
     final extra = urls.length - 1;
+
     Widget tile;
     if (pcIsVideoUrl(first)) {
       tile = PcVideoThumbTile(
         videoUrl: first,
         onTap: () {
           HapticFeedback.mediumImpact();
-          Navigator.of(context).push(MaterialPageRoute(builder: (_) => PcFullScreenVideoPlayer(videoUrl: first)));
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => PcFullScreenVideoPlayer(videoUrl: first)));
         },
       );
     } else {
@@ -1080,7 +1183,8 @@ class PcOriginalPostEmbed extends ConsumerWidget {
           Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => PcFullScreenGallery(
               imageUrls: imageOnly,
-              initialIndex: imageOnly.indexOf(first).clamp(0, imageOnly.length - 1),
+              initialIndex:
+                  imageOnly.indexOf(first).clamp(0, imageOnly.length - 1),
             ),
           ));
         },
@@ -1092,7 +1196,8 @@ class PcOriginalPostEmbed extends ConsumerWidget {
           placeholder: (_, __) => Container(color: PcTheme.soft(context)),
           errorWidget: (_, __, ___) => Container(
             color: PcTheme.soft(context),
-            child: Icon(Icons.broken_image_outlined, color: PcTheme.text2(context)),
+            child: Icon(Icons.broken_image_outlined,
+                color: PcTheme.text2(context)),
           ),
         ),
       );
@@ -1100,7 +1205,7 @@ class PcOriginalPostEmbed extends ConsumerWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
-        height: 190,
+        height: 170,
         width: double.infinity,
         child: Stack(fit: StackFit.expand, children: [
           tile,
@@ -1109,10 +1214,16 @@ class PcOriginalPostEmbed extends ConsumerWidget {
               right: 8,
               bottom: 8,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(10)),
                 child: Text('+$extra',
-                    style: ThixPolicy.captionStyle.copyWith(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                    style: ThixPolicy.captionStyle.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12)),
               ),
             ),
         ]),
@@ -1128,8 +1239,11 @@ class PcMediaChipButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final String semanticsLabel;
-  const PcMediaChipButton({super.key, required this.icon, required this.onTap, required this.semanticsLabel});
-
+  const PcMediaChipButton(
+      {super.key,
+      required this.icon,
+      required this.onTap,
+      required this.semanticsLabel});
   @override
   Widget build(BuildContext context) {
     return Semantics(
@@ -1139,14 +1253,15 @@ class PcMediaChipButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          width: 30,
-          height: 30,
+          width: 26,
+          height: 26,
           decoration: BoxDecoration(
             color: Colors.black.withValues(alpha: 0.5),
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+            border: Border.all(
+                color: Colors.white.withValues(alpha: 0.35)),
           ),
-          child: Icon(icon, size: 16, color: Colors.white),
+          child: Icon(icon, size: 14, color: Colors.white),
         ),
       ),
     );
@@ -1154,12 +1269,15 @@ class PcMediaChipButton extends StatelessWidget {
 }
 
 // ============================================================================
-// GALERIE PLEIN ÉCRAN — qualité ORIGINALE
+// GALERIE PLEIN ÉCRAN
 // ============================================================================
 class PcFullScreenGallery extends StatefulWidget {
   final List<String> imageUrls;
   final int initialIndex;
-  const PcFullScreenGallery({super.key, required this.imageUrls, required this.initialIndex});
+  const PcFullScreenGallery(
+      {super.key,
+      required this.imageUrls,
+      required this.initialIndex});
   @override
   State<PcFullScreenGallery> createState() => _PcFullScreenGalleryState();
 }
@@ -1171,7 +1289,9 @@ class _PcFullScreenGalleryState extends State<PcFullScreenGallery> {
   @override
   void initState() {
     super.initState();
-    _index = widget.imageUrls.isEmpty ? 0 : widget.initialIndex.clamp(0, widget.imageUrls.length - 1);
+    _index = widget.imageUrls.isEmpty
+        ? 0
+        : widget.initialIndex.clamp(0, widget.imageUrls.length - 1);
     _controller = PageController(initialPage: _index);
   }
 
@@ -1192,16 +1312,21 @@ class _PcFullScreenGalleryState extends State<PcFullScreenGallery> {
         backgroundColor: Colors.black,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
-        title: total > 1 ? Text('${_index + 1} / $total', style: const TextStyle(color: Colors.white, fontSize: 14)) : null,
+        title: total > 1
+            ? Text('${_index + 1} / $total',
+                style: const TextStyle(color: Colors.white, fontSize: 14))
+            : null,
         actions: [
           if (current != null) ...[
             IconButton(
               tooltip: pcTr(l10n, 'post_copy_link', 'Copier le lien'),
               icon: const Icon(Icons.link_rounded),
-              onPressed: () => pcCopy(context, current, pcTr(l10n, 'post_link_copied', 'Lien copié')),
+              onPressed: () => pcCopy(
+                  context, current, pcTr(l10n, 'post_link_copied', 'Lien copié')),
             ),
             IconButton(
-              tooltip: pcTr(l10n, 'post_download_photo', 'Télécharger la photo'),
+              tooltip: pcTr(
+                  l10n, 'post_download_photo', 'Télécharger la photo'),
               icon: const Icon(Icons.download_rounded),
               onPressed: () => pcDownloadMedia(context, current),
             ),
@@ -1221,8 +1346,12 @@ class _PcFullScreenGalleryState extends State<PcFullScreenGallery> {
               fit: BoxFit.contain,
               filterQuality: FilterQuality.high,
               fadeInDuration: const Duration(milliseconds: 120),
-              placeholder: (_, __) => const Center(child: CircularProgressIndicator(color: Colors.white)),
-              errorWidget: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48),
+              placeholder: (_, __) => const Center(
+                  child: CircularProgressIndicator(color: Colors.white)),
+              errorWidget: (_, __, ___) => const Icon(
+                  Icons.broken_image_outlined,
+                  color: Colors.white54,
+                  size: 48),
             ),
           ),
         ),
@@ -1238,7 +1367,8 @@ class PcFullScreenVideoPlayer extends StatefulWidget {
   final String videoUrl;
   const PcFullScreenVideoPlayer({super.key, required this.videoUrl});
   @override
-  State<PcFullScreenVideoPlayer> createState() => _PcFullScreenVideoPlayerState();
+  State<PcFullScreenVideoPlayer> createState() =>
+      _PcFullScreenVideoPlayerState();
 }
 
 class _PcFullScreenVideoPlayerState extends State<PcFullScreenVideoPlayer> {
@@ -1260,7 +1390,8 @@ class _PcFullScreenVideoPlayerState extends State<PcFullScreenVideoPlayer> {
       setState(() => _hasError = true);
       return;
     }
-    final c = VideoPlayerController.networkUrl(uri, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false));
+    final c = VideoPlayerController.networkUrl(uri,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false));
     _controller = c;
     try {
       await c.initialize();
@@ -1286,7 +1417,9 @@ class _PcFullScreenVideoPlayerState extends State<PcFullScreenVideoPlayer> {
   void _scheduleHide() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted && (_controller?.value.isPlaying ?? false)) setState(() => _showControls = false);
+      if (mounted && (_controller?.value.isPlaying ?? false)) {
+        setState(() => _showControls = false);
+      }
     });
   }
 
@@ -1329,7 +1462,8 @@ class _PcFullScreenVideoPlayerState extends State<PcFullScreenVideoPlayer> {
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
-            tooltip: pcTr(l10n, 'post_download_video', 'Télécharger la vidéo'),
+            tooltip: pcTr(
+                l10n, 'post_download_video', 'Télécharger la vidéo'),
             icon: const Icon(Icons.download_rounded),
             onPressed: () => pcDownloadMedia(context, widget.videoUrl),
           ),
@@ -1345,42 +1479,61 @@ class _PcFullScreenVideoPlayerState extends State<PcFullScreenVideoPlayer> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.error_outline_rounded, color: Colors.white70, size: 40),
+            const Icon(Icons.error_outline_rounded,
+                color: Colors.white70, size: 40),
             const SizedBox(height: 12),
-            Text(pcTr(l10n, 'post_video_error', 'Impossible de lire cette vidéo'),
-                textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+            Text(
+                pcTr(l10n, 'post_video_error',
+                    'Impossible de lire cette vidéo'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: Colors.white70, fontSize: 14)),
           ]),
         ),
       );
     }
     final c = _controller;
-    if (!_initialized || c == null) return const Center(child: CircularProgressIndicator(color: Colors.white));
+    if (!_initialized || c == null) {
+      return const Center(
+          child: CircularProgressIndicator(color: Colors.white));
+    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _toggleControls,
       child: Stack(fit: StackFit.expand, children: [
         Center(
           child: AspectRatio(
-            aspectRatio: c.value.aspectRatio == 0 ? 16 / 9 : c.value.aspectRatio,
+            aspectRatio: c.value.aspectRatio == 0
+                ? 16 / 9
+                : c.value.aspectRatio,
             child: VideoPlayer(c),
           ),
         ),
         ValueListenableBuilder<VideoPlayerValue>(
           valueListenable: c,
           builder: (context, value, _) {
-            final ended = value.duration > Duration.zero && value.position >= value.duration;
+            final ended =
+                value.duration > Duration.zero && value.position >= value.duration;
             final showCenter = _showControls || !value.isPlaying;
             return Stack(fit: StackFit.expand, children: [
-              if (value.isBuffering) const Center(child: CircularProgressIndicator(color: Colors.white)),
+              if (value.isBuffering)
+                const Center(
+                    child: CircularProgressIndicator(color: Colors.white)),
               if (showCenter && !value.isBuffering)
                 Center(
                   child: GestureDetector(
                     onTap: _togglePlay,
                     child: Container(
                       padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), shape: BoxShape.circle),
+                      decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          shape: BoxShape.circle),
                       child: Icon(
-                        ended ? Icons.replay_rounded : (value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                        ended
+                            ? Icons.replay_rounded
+                            : (value.isPlaying
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded),
                         color: Colors.white,
                         size: 44,
                       ),
@@ -1398,7 +1551,8 @@ class _PcFullScreenVideoPlayerState extends State<PcFullScreenVideoPlayer> {
                       VideoProgressIndicator(
                         c,
                         allowScrubbing: true,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding:
+                            const EdgeInsets.symmetric(vertical: 8),
                         colors: const VideoProgressColors(
                           playedColor: Colors.white,
                           bufferedColor: Colors.white38,
@@ -1406,9 +1560,13 @@ class _PcFullScreenVideoPlayerState extends State<PcFullScreenVideoPlayer> {
                         ),
                       ),
                       Row(children: [
-                        Text(_fmt(value.position), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                        Text(_fmt(value.position),
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 12)),
                         const Spacer(),
-                        Text(_fmt(value.duration), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                        Text(_fmt(value.duration),
+                            style: const TextStyle(
+                                color: Colors.white70, fontSize: 12)),
                       ]),
                     ]),
                   ),
@@ -1422,7 +1580,7 @@ class _PcFullScreenVideoPlayerState extends State<PcFullScreenVideoPlayer> {
 }
 
 // ============================================================================
-// BADGES PREMIUM
+// BADGES PREMIUM (vert THIX)
 // ============================================================================
 class PcBadgeStyle {
   final Color color;
@@ -1434,22 +1592,32 @@ class PcBadgeStyle {
 class PcStaticBadgeChip extends StatelessWidget {
   final PcBadgeStyle style;
   final String label;
-  const PcStaticBadgeChip({super.key, required this.style, required this.label});
-
+  const PcStaticBadgeChip(
+      {super.key, required this.style, required this.label});
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: style.color,
         borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-        boxShadow: [BoxShadow(color: style.color.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 3))],
+        boxShadow: [
+          BoxShadow(
+              color: style.color.withValues(alpha: 0.35),
+              blurRadius: 8,
+              offset: const Offset(0, 2))
+        ],
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(style.icon, size: 15, color: Colors.white),
-        const SizedBox(width: 7),
+        Icon(style.icon, size: 13, color: Colors.white),
+        const SizedBox(width: 6),
         Text(label,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.9, height: 1)),
+            style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+                fontSize: 11.5,
+                letterSpacing: 0.7,
+                height: 1)),
       ]),
     );
   }
@@ -1458,12 +1626,14 @@ class PcStaticBadgeChip extends StatelessWidget {
 class PcPulsingBadge extends StatefulWidget {
   final PcBadgeStyle style;
   final String label;
-  const PcPulsingBadge({super.key, required this.style, required this.label});
+  const PcPulsingBadge(
+      {super.key, required this.style, required this.label});
   @override
   State<PcPulsingBadge> createState() => _PcPulsingBadgeState();
 }
 
-class _PcPulsingBadgeState extends State<PcPulsingBadge> with SingleTickerProviderStateMixin {
+class _PcPulsingBadgeState extends State<PcPulsingBadge>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   late final Animation<double> _scale;
   late final Animation<double> _glow;
@@ -1471,9 +1641,14 @@ class _PcPulsingBadgeState extends State<PcPulsingBadge> with SingleTickerProvid
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 950));
-    _scale = Tween<double>(begin: 1.0, end: 1.06).chain(CurveTween(curve: Curves.easeInOut)).animate(_ctrl);
-    _glow = Tween<double>(begin: 0.25, end: 0.6).chain(CurveTween(curve: Curves.easeInOut)).animate(_ctrl);
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 950));
+    _scale = Tween<double>(begin: 1.0, end: 1.06)
+        .chain(CurveTween(curve: Curves.easeInOut))
+        .animate(_ctrl);
+    _glow = Tween<double>(begin: 0.25, end: 0.6)
+        .chain(CurveTween(curve: Curves.easeInOut))
+        .animate(_ctrl);
     _ctrl.repeat(reverse: true);
   }
 
@@ -1488,21 +1663,30 @@ class _PcPulsingBadgeState extends State<PcPulsingBadge> with SingleTickerProvid
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (context, _) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           color: widget.style.color,
           borderRadius: BorderRadius.circular(ThixPolicy.rSm),
           boxShadow: [
-            BoxShadow(color: widget.style.color.withValues(alpha: _glow.value), blurRadius: 14, spreadRadius: 1, offset: const Offset(0, 2)),
+            BoxShadow(
+                color: widget.style.color.withValues(alpha: _glow.value),
+                blurRadius: 12,
+                spreadRadius: 1,
+                offset: const Offset(0, 2)),
           ],
         ),
         child: Transform.scale(
           scale: _scale.value,
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(widget.style.icon, size: 15, color: Colors.white),
-            const SizedBox(width: 7),
+            Icon(widget.style.icon, size: 13, color: Colors.white),
+            const SizedBox(width: 6),
             Text(widget.label,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.9, height: 1)),
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 11.5,
+                    letterSpacing: 0.7,
+                    height: 1)),
           ]),
         ),
       ),
@@ -1511,7 +1695,7 @@ class _PcPulsingBadgeState extends State<PcPulsingBadge> with SingleTickerProvid
 }
 
 // ============================================================================
-// BOUTON D'ACTION (tap + appui long + emoji de réaction + labelWidget)
+// BOUTON D'ACTION LABELISÉ (style maquette : "J'aime", "Commenter"...)
 // ============================================================================
 class PcActionBtn extends StatelessWidget {
   const PcActionBtn({
@@ -1537,33 +1721,83 @@ class PcActionBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: semanticsLabel ?? label,
-      child: GestureDetector(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            iconWidget ?? Icon(icon, size: 22, color: color),
-            if (labelWidget != null) ...[
-              const SizedBox(width: 4),
-              labelWidget!,
-            ] else if (label.isNotEmpty) ...[
-              const SizedBox(width: 4),
-              Text(label, style: ThixPolicy.labelStyle.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600, color: color)),
-            ],
-          ]),
+    return Expanded(
+      child: Semantics(
+        button: true,
+        label: semanticsLabel ?? label,
+        child: GestureDetector(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+            decoration: BoxDecoration(
+              color: PcTheme.soft(context),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+              iconWidget ?? Icon(icon, size: 16, color: color),
+              const SizedBox(width: 5),
+              Flexible(
+                child: (labelWidget != null)
+                    ? DefaultTextStyle.merge(
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        child: labelWidget!,
+                      )
+                    : Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ThixPolicy.labelStyle.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: color),
+                      ),
+              ),
+            ]),
+          ),
         ),
       ),
     );
   }
 }
 
+/// Petit emoji rond pour la pile de réactions.
+class PcReactionDot extends StatelessWidget {
+  final Color bg;
+  final String emoji;
+  final double left;
+  const PcReactionDot({
+    super.key,
+    required this.bg,
+    required this.emoji,
+    required this.left,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: left,
+      child: Container(
+        width: 19,
+        height: 19,
+        decoration: BoxDecoration(
+          color: bg,
+          shape: BoxShape.circle,
+          border: Border.all(color: PcTheme.card(context), width: 1.6),
+        ),
+        alignment: Alignment.center,
+        child: Text(emoji,
+            style: const TextStyle(fontSize: 9.5, height: 1)),
+      ),
+    );
+  }
+}
+
 // ============================================================================
-// AUDIO
+// AUDIO (compact, vert)
 // ============================================================================
 class PcAudioPlayer extends StatefulWidget {
   final String audioUrl;
@@ -1591,7 +1825,9 @@ class _PcAudioPlayerState extends State<PcAudioPlayer> {
     if (_valid) {
       _player.setSourceUrl(widget.audioUrl);
       _s1 = _player.onPlayerStateChanged.listen((s) {
-        if (mounted) setState(() => _isPlaying = s == PlayerState.playing);
+        if (mounted) {
+          setState(() => _isPlaying = s == PlayerState.playing);
+        }
       });
       _s2 = _player.onDurationChanged.listen((d) {
         if (mounted) setState(() => _duration = d);
@@ -1629,31 +1865,42 @@ class _PcAudioPlayerState extends State<PcAudioPlayer> {
   Widget build(BuildContext context) {
     if (!_valid) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
-    final progress = _duration.inMilliseconds > 0 ? _position.inMilliseconds / _duration.inMilliseconds : 0.0;
+    final progress = _duration.inMilliseconds > 0
+        ? _position.inMilliseconds / _duration.inMilliseconds
+        : 0.0;
     final remaining = _duration - _position;
     final t2 = PcTheme.text2(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: PcTheme.soft(context),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: PcTheme.line(context)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Container(
-            padding: const EdgeInsets.all(8),
-            decoration: const BoxDecoration(gradient: LinearGradient(colors: [PcMono.accentSoft, PcMono.accent]), shape: BoxShape.circle),
-            child: const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 18),
+            padding: const EdgeInsets.all(6),
+            decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                    colors: [PcMono.accentSoft, PcMono.accent]),
+                shape: BoxShape.circle),
+            child: const Icon(Icons.graphic_eq_rounded,
+                color: Colors.white, size: 15),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Text(pcTr(l10n, 'post_voice_note', 'Note vocale'),
-              style: ThixPolicy.labelStyle.copyWith(fontWeight: FontWeight.bold, color: PcTheme.text(context), fontSize: 12)),
+              style: ThixPolicy.labelStyle.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: PcTheme.text(context),
+                  fontSize: 11.5)),
           const Spacer(),
           if (_duration.inSeconds > 0)
-            Text(_fmt(_duration), style: ThixPolicy.captionStyle.copyWith(color: t2, fontWeight: FontWeight.bold)),
+            Text(_fmt(_duration),
+                style: ThixPolicy.captionStyle.copyWith(
+                    color: t2, fontWeight: FontWeight.bold)),
         ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Row(children: [
           GestureDetector(
             onTap: () {
@@ -1665,50 +1912,73 @@ class _PcAudioPlayerState extends State<PcAudioPlayer> {
               HapticFeedback.lightImpact();
             },
             child: Container(
-              width: 44,
-              height: 44,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
-                gradient: const LinearGradient(colors: [PcMono.accentSoft, PcMono.accent]),
+                gradient: const LinearGradient(
+                    colors: [PcMono.accentSoft, PcMono.accent]),
                 shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: PcMono.accent.withValues(alpha: 0.3), blurRadius: 8, offset: const Offset(0, 2))],
+                boxShadow: [
+                  BoxShadow(
+                      color: PcMono.accent.withValues(alpha: 0.3),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2))
+                ],
               ),
-              child: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 24),
+              child: Icon(
+                  _isPlaying
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 21),
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
           Expanded(
             child: LayoutBuilder(
               builder: (context, cons) => GestureDetector(
                 onTapDown: (d) {
                   final p = d.localPosition.dx / cons.maxWidth;
                   if (p >= 0 && p <= 1 && _duration.inMilliseconds > 0) {
-                    _player.seek(Duration(milliseconds: (_duration.inMilliseconds * p).round()));
+                    _player.seek(Duration(
+                        milliseconds:
+                            (_duration.inMilliseconds * p).round()));
                   }
                 },
-                child: CustomPaint(size: const Size(double.infinity, 32), painter: _WaveformPainter(progress: progress, color: PcMono.accent)),
+                child: CustomPaint(
+                    size: const Size(double.infinity, 26),
+                    painter: _WaveformPainter(
+                        progress: progress, color: PcMono.accent)),
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           GestureDetector(
             onTap: _cycleSpeed,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(
                 color: PcMono.accent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text('${_speed}x',
-                  style: ThixPolicy.captionStyle.copyWith(color: PcMono.accent, fontWeight: FontWeight.bold, fontSize: 11)),
+                  style: ThixPolicy.captionStyle.copyWith(
+                      color: PcMono.accent,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 10.5)),
             ),
           ),
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Row(children: [
-          Text(_fmt(_position), style: ThixPolicy.captionStyle.copyWith(color: t2, fontSize: 10)),
+          Text(_fmt(_position),
+              style: ThixPolicy.captionStyle
+                  .copyWith(color: t2, fontSize: 9.5)),
           const Spacer(),
-          Text('-${_fmt(remaining.isNegative ? Duration.zero : remaining)}',
-              style: ThixPolicy.captionStyle.copyWith(color: t2, fontSize: 10)),
+          Text(
+              '-${_fmt(remaining.isNegative ? Duration.zero : remaining)}',
+              style: ThixPolicy.captionStyle
+                  .copyWith(color: t2, fontSize: 9.5)),
         ]),
       ]),
     );
@@ -1729,27 +1999,31 @@ class _WaveformPainter extends CustomPainter {
     final off = Paint()..color = color.withValues(alpha: 0.3);
     for (var i = 0; i < _bars; i++) {
       final x = i * (bw + sp);
-      final hp = (sin(i * 0.5) * 0.3 + 0.5 + (i % 3) * 0.1).clamp(0.2, 0.9);
+      final hp = (sin(i * 0.5) * 0.3 + 0.5 + (i % 3) * 0.1)
+          .clamp(0.2, 0.9);
       final bh = size.height * hp;
       final y = (size.height - bh) / 2;
       canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(x, y, bw, bh), Radius.circular(bw / 2)),
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, y, bw, bh), Radius.circular(bw / 2)),
         (i / _bars) <= progress ? on : off,
       );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _WaveformPainter old) => old.progress != progress;
+  bool shouldRepaint(covariant _WaveformPainter old) =>
+      old.progress != progress;
 }
 
 // ============================================================================
-// APERÇU DE LIEN — hauteur STABLE, jamais de double image
+// APERÇU DE LIEN
 // ============================================================================
 class PcLinkPreview extends StatefulWidget {
   final String url;
   final bool hasMedia;
-  const PcLinkPreview({super.key, required this.url, this.hasMedia = false});
+  const PcLinkPreview(
+      {super.key, required this.url, this.hasMedia = false});
   @override
   State<PcLinkPreview> createState() => _PcLinkPreviewState();
 }
@@ -1757,7 +2031,8 @@ class PcLinkPreview extends StatefulWidget {
 class _PcLinkPreviewState extends State<PcLinkPreview> {
   Map<String, dynamic>? _data;
 
-  String get _domain => Uri.tryParse(widget.url)?.host.replaceFirst('www.', '') ?? '';
+  String get _domain =>
+      Uri.tryParse(widget.url)?.host.replaceFirst('www.', '') ?? '';
 
   String get _favicon {
     final host = Uri.tryParse(widget.url)?.host ?? '';
@@ -1767,21 +2042,29 @@ class _PcLinkPreviewState extends State<PcLinkPreview> {
   String? get _ytId {
     final u = Uri.tryParse(widget.url);
     if (u == null) return null;
-    final host = u.host.toLowerCase().replaceFirst('www.', '').replaceFirst('m.', '');
+    final host = u.host
+        .toLowerCase()
+        .replaceFirst('www.', '')
+        .replaceFirst('m.', '');
     String? id;
     if (host == 'youtu.be') {
       id = u.pathSegments.isNotEmpty ? u.pathSegments.first : null;
     } else if (host == 'youtube.com' || host == 'music.youtube.com') {
       id = u.queryParameters['v'];
-      if (id == null && u.pathSegments.length >= 2 && const ['shorts', 'embed', 'live'].contains(u.pathSegments[0])) {
+      if (id == null &&
+          u.pathSegments.length >= 2 &&
+          const ['shorts', 'embed', 'live'].contains(u.pathSegments[0])) {
         id = u.pathSegments[1];
       }
     }
-    if (id != null && RegExp(r'^[A-Za-z0-9_-]{6,15}$').hasMatch(id)) return id;
+    if (id != null &&
+        RegExp(r'^[A-Za-z0-9_-]{6,15}$').hasMatch(id)) return id;
     return null;
   }
 
-  String? get _ytThumb => _ytId == null ? null : 'https://i.ytimg.com/vi/$_ytId/hqdefault.jpg';
+  String? get _ytThumb => _ytId == null
+      ? null
+      : 'https://i.ytimg.com/vi/$_ytId/hqdefault.jpg';
 
   @override
   void initState() {
@@ -1798,7 +2081,9 @@ class _PcLinkPreviewState extends State<PcLinkPreview> {
     }
     try {
       final r = await Supabase.instance.client.functions
-          .invoke('link-preview', body: <String, dynamic>{'url': widget.url}).timeout(PcConfig.linkPreviewTimeout);
+          .invoke('link-preview',
+              body: <String, dynamic>{'url': widget.url})
+          .timeout(PcConfig.linkPreviewTimeout);
       if (r.data is Map) {
         final d = Map<String, dynamic>.from(r.data as Map);
         PcCache.instance.setLinkPreview(widget.url, d);
@@ -1811,12 +2096,14 @@ class _PcLinkPreviewState extends State<PcLinkPreview> {
 
   Future<void> _open() async {
     final uri = Uri.parse(widget.url);
-    if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
   }
 
   BoxDecoration _deco(BuildContext c) => BoxDecoration(
         color: PcTheme.soft(c),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: PcTheme.line(c)),
       );
 
@@ -1825,10 +2112,11 @@ class _PcLinkPreviewState extends State<PcLinkPreview> {
         alignment: Alignment.center,
         child: CachedNetworkImage(
           imageUrl: _favicon,
-          width: 32,
-          height: 32,
+          width: 28,
+          height: 28,
           fit: BoxFit.contain,
-          errorWidget: (_, __, ___) => const Icon(Icons.link_rounded, color: PcMono.accent, size: 26),
+          errorWidget: (_, __, ___) => const Icon(Icons.link_rounded,
+              color: PcMono.accent, size: 22),
         ),
       );
 
@@ -1836,28 +2124,37 @@ class _PcLinkPreviewState extends State<PcLinkPreview> {
   Widget build(BuildContext context) {
     if (_domain.isEmpty) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
-    var title = PcValidators.sanitizeLine(_data?['title']?.toString() ?? '', maxLength: 300);
-    final desc = PcValidators.sanitizeLine(_data?['description']?.toString() ?? '', maxLength: 500);
+    var title = PcValidators.sanitizeLine(
+        _data?['title']?.toString() ?? '',
+        maxLength: 300);
+    final desc = PcValidators.sanitizeLine(
+        _data?['description']?.toString() ?? '',
+        maxLength: 500);
     final og = pcSafeImageUrl(_data?['image']?.toString());
     final yt = _ytThumb;
     if (title.isEmpty) title = yt != null ? 'YouTube' : _domain;
     return GestureDetector(
       onTap: _open,
-      onLongPress: () => pcCopy(context, widget.url, pcTr(l10n, 'post_link_copied', 'Lien copié')),
+      onLongPress: () => pcCopy(context, widget.url,
+          pcTr(l10n, 'post_link_copied', 'Lien copié')),
       child: (yt != null && !widget.hasMedia)
           ? _big(context, title, og ?? yt)
-          : _compact(context, title, desc, widget.hasMedia ? null : (og ?? yt)),
+          : _compact(context, title, desc,
+              widget.hasMedia ? null : (og ?? yt)),
     );
   }
 
   Widget _domainRow(BuildContext c) => Row(children: [
-        Icon(Icons.link_rounded, size: 14, color: PcTheme.text2(c)),
-        const SizedBox(width: 6),
+        Icon(Icons.link_rounded, size: 12, color: PcTheme.text2(c)),
+        const SizedBox(width: 5),
         Expanded(
           child: Text(_domain,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: ThixPolicy.captionStyle.copyWith(color: PcTheme.text2(c), fontSize: 12, fontWeight: FontWeight.w600)),
+              style: ThixPolicy.captionStyle.copyWith(
+                  color: PcTheme.text2(c),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600)),
         ),
       ]);
 
@@ -1865,74 +2162,100 @@ class _PcLinkPreviewState extends State<PcLinkPreview> {
     return Container(
       decoration: _deco(c),
       clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        AspectRatio(
-          aspectRatio: 16 / 9,
-          child: Stack(fit: StackFit.expand, children: [
-            CachedNetworkImage(
-              imageUrl: image,
-              fit: BoxFit.cover,
-              memCacheWidth: pcCacheWidth(c),
-              placeholder: (_, __) => Container(color: PcMono.accentDeep),
-              errorWidget: (_, __, ___) => _faviconBox(),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Stack(fit: StackFit.expand, children: [
+                CachedNetworkImage(
+                  imageUrl: image,
+                  fit: BoxFit.cover,
+                  memCacheWidth: pcCacheWidth(c),
+                  placeholder: (_, __) =>
+                      Container(color: PcMono.accentDeep),
+                  errorWidget: (_, __, ___) => _faviconBox(),
+                ),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 15, vertical: 8),
+                    decoration: BoxDecoration(
+                        color: const Color(0xFFE53935),
+                        borderRadius: BorderRadius.circular(12)),
+                    child: const Icon(Icons.play_arrow_rounded,
+                        color: Colors.white, size: 26),
+                  ),
+                ),
+              ]),
             ),
-            Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                decoration: BoxDecoration(color: const Color(0xFFE53935), borderRadius: BorderRadius.circular(14)),
-                child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30),
+            SizedBox(
+              height: 60,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: ThixPolicy.titleStyle.copyWith(
+                              color: PcTheme.text(c),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              height: 1.25)),
+                      _domainRow(c),
+                    ]),
               ),
             ),
           ]),
-        ),
-        SizedBox(
-          height: 66,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text(title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: ThixPolicy.titleStyle.copyWith(color: PcTheme.text(c), fontWeight: FontWeight.bold, fontSize: 14, height: 1.25)),
-              _domainRow(c),
-            ]),
-          ),
-        ),
-      ]),
     );
   }
 
   Widget _compact(BuildContext c, String title, String desc, String? image) {
     return Container(
-      height: 92,
+      height: 80,
       decoration: _deco(c),
       clipBehavior: Clip.antiAlias,
       child: Row(children: [
         SizedBox(
-          width: 92,
-          height: 92,
+          width: 80,
+          height: 80,
           child: image != null
-              ? CachedNetworkImage(imageUrl: image, fit: BoxFit.cover, memCacheWidth: 300, errorWidget: (_, __, ___) => _faviconBox())
+              ? CachedNetworkImage(
+                  imageUrl: image,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 300,
+                  errorWidget: (_, __, ___) => _faviconBox())
               : _faviconBox(),
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: ThixPolicy.titleStyle.copyWith(color: PcTheme.text(c), fontWeight: FontWeight.bold, fontSize: 13.5, height: 1.25)),
-              if (desc.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(desc,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ThixPolicy.bodySmallStyle.copyWith(color: PcTheme.text2(c), fontSize: 12)),
-              ],
-              const SizedBox(height: 4),
-              _domainRow(c),
-            ]),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: ThixPolicy.titleStyle.copyWith(
+                          color: PcTheme.text(c),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.5,
+                          height: 1.25)),
+                  if (desc.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(desc,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ThixPolicy.bodySmallStyle.copyWith(
+                            color: PcTheme.text2(c), fontSize: 11)),
+                  ],
+                  const SizedBox(height: 3),
+                  _domainRow(c),
+                ]),
           ),
         ),
       ]),
@@ -1941,15 +2264,19 @@ class _PcLinkPreviewState extends State<PcLinkPreview> {
 }
 
 // ============================================================================
-// MINIATURE VIDÉO (remplit son parent)
-// ✅ v2.2 : miniature NATIVE (video_thumbnail) → plus jamais d'écran noir
+// MINIATURE VIDÉO
 // ============================================================================
 class PcVideoThumbTile extends StatefulWidget {
   final String videoUrl;
   final double? width;
   final double? height;
   final VoidCallback onTap;
-  const PcVideoThumbTile({super.key, required this.videoUrl, this.width, this.height, required this.onTap});
+  const PcVideoThumbTile(
+      {super.key,
+      required this.videoUrl,
+      this.width,
+      this.height,
+      required this.onTap});
   @override
   State<PcVideoThumbTile> createState() => _PcVideoThumbTileState();
 }
@@ -1958,13 +2285,13 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
   static int _activeFrameReaders = 0;
 
   String? _thumbnailUrl;
-  Uint8List? _thumbBytes; // ✅ miniature native JPEG
+  Uint8List? _thumbBytes;
   VideoPlayerController? _frameController;
   bool _frameReady = false;
   bool _countedActive = false;
-  bool _loadingThumb = true; // ✅ spinner pendant la génération
+  bool _loadingThumb = true;
   Duration? _duration;
-  Timer? _retryTimer; // ✅ retry si slots lecteurs occupés
+  Timer? _retryTimer;
 
   @override
   void initState() {
@@ -1976,11 +2303,12 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
   void dispose() {
     _retryTimer?.cancel();
     _frameController?.dispose();
-    if (_countedActive && _activeFrameReaders > 0) _activeFrameReaders--;
+    if (_countedActive && _activeFrameReaders > 0) {
+      _activeFrameReaders--;
+    }
     super.dispose();
   }
 
-  // ── 1) Miniature NATIVE (Android/iOS) : extrait un vrai JPEG de la vidéo ──
   Future<Uint8List?> _nativeThumb() async {
     try {
       return await VideoThumbnail.thumbnailData(
@@ -1995,14 +2323,16 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
     }
   }
 
-  // ── 2) Edge function (Web + secours mobile) ──
   Future<String?> _edgeThumb() async {
     try {
       final r = await Supabase.instance.client.functions
-          .invoke('video-thumbnail', body: <String, dynamic>{'video_url': widget.videoUrl})
+          .invoke('video-thumbnail',
+              body: <String, dynamic>{'video_url': widget.videoUrl})
           .timeout(PcConfig.videoThumbTimeout);
       final data = r.data;
-      return data is Map ? pcSafeImageUrl(data['thumbnail_url']?.toString()) : null;
+      return data is Map
+          ? pcSafeImageUrl(data['thumbnail_url']?.toString())
+          : null;
     } catch (_) {
       PcLog.warn('Video thumbnail (server) failed');
       return null;
@@ -2010,7 +2340,6 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
   }
 
   Future<void> _loadThumbnail() async {
-    // 0) Cache mémoire
     final cached = PcCache.instance.getVideoThumb(widget.videoUrl);
     if (cached != null) {
       if (mounted) setState(() => _thumbnailUrl = cached);
@@ -2023,7 +2352,6 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
       return;
     }
 
-    // 1) NATIF (mobile) : fiable, rapide, aucune dépendance serveur
     if (!kIsWeb) {
       final bytes = await _nativeThumb();
       if (bytes != null && bytes.isNotEmpty && mounted) {
@@ -2035,7 +2363,6 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
       }
     }
 
-    // 2) Edge function
     final url = await _edgeThumb();
     if (url != null && mounted) {
       PcCache.instance.setVideoThumb(widget.videoUrl, url);
@@ -2046,20 +2373,18 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
       return;
     }
 
-    // 3) Première frame via video_player (avec retries)
     await _loadFirstFrame();
     if (mounted) setState(() => _loadingThumb = false);
   }
 
-  // ── 3) Fallback première frame — ✅ AVEC RETRY (plus d'abandon silencieux) ──
   Future<void> _loadFirstFrame({int attempt = 0}) async {
     if (!mounted || _frameController != null) return;
 
     if (_activeFrameReaders >= PcConfig.maxVideoFrameFallbacks) {
-      // ✅ FIX v2.2 : au lieu de rester noir pour toujours, on réessaie
       if (attempt < 4) {
         _retryTimer?.cancel();
-        _retryTimer = Timer(const Duration(milliseconds: 1200), () => _loadFirstFrame(attempt: attempt + 1));
+        _retryTimer = Timer(const Duration(milliseconds: 1200),
+            () => _loadFirstFrame(attempt: attempt + 1));
       }
       return;
     }
@@ -2069,7 +2394,8 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
 
     _activeFrameReaders++;
     _countedActive = true;
-    final c = VideoPlayerController.networkUrl(uri, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    final c = VideoPlayerController.networkUrl(uri,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
     _frameController = c;
     try {
       await c.initialize().timeout(const Duration(seconds: 12));
@@ -2086,7 +2412,6 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
         await c.dispose();
       } catch (_) {}
       if (_frameController == c) _frameController = null;
-      // ✅ libère le slot immédiatement en cas d'échec
       if (_countedActive && _activeFrameReaders > 0) {
         _activeFrameReaders--;
         _countedActive = false;
@@ -2101,7 +2426,6 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
   }
 
   Widget _background() {
-    // 1) Miniature serveur (edge function)
     if (_thumbnailUrl != null) {
       return CachedNetworkImage(
         imageUrl: _thumbnailUrl!,
@@ -2111,7 +2435,6 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
         errorWidget: (_, __, ___) => _placeholder(),
       );
     }
-    // 2) ✅ Miniature native JPEG (video_thumbnail)
     if (_thumbBytes != null) {
       return Image.memory(
         _thumbBytes!,
@@ -2121,7 +2444,6 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
         gaplessPlayback: true,
       );
     }
-    // 3) Première frame via lecteur
     final c = _frameController;
     if (_frameReady && c != null && c.value.isInitialized) {
       return FittedBox(
@@ -2137,19 +2459,23 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
     return _placeholder();
   }
 
-  // ✅ Placeholder lisible : spinner pendant chargement, icône sinon
   Widget _placeholder() => Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF101014), Color(0xFF2A2A2E)],
+            colors: [Color(0xFF17121F), Color(0xFF241B3A)],
           ),
         ),
         child: Center(
           child: _loadingThumb
-              ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white54))
-              : const Icon(Icons.movie_rounded, color: Colors.white38, size: 44),
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white54))
+              : const Icon(Icons.movie_rounded,
+                  color: Colors.white38, size: 38),
         ),
       );
 
@@ -2161,33 +2487,44 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
       child: Container(
         width: widget.width,
         height: widget.height,
-        color: const Color(0xFF09090B),
+        color: const Color(0xFF17121F),
         child: Stack(fit: StackFit.expand, children: [
           _background(),
           Container(color: Colors.black.withValues(alpha: 0.18)),
           Center(
             child: Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.5),
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 1.5),
+                border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.5), width: 1.5),
               ),
-              child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
+              child: const Icon(Icons.play_arrow_rounded,
+                  color: Colors.white, size: 30),
             ),
           ),
           Positioned(
             left: 8,
             bottom: 8,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(8)),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(7)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.videocam_rounded, size: 12, color: Colors.white),
+                const Icon(Icons.videocam_rounded,
+                    size: 11, color: Colors.white),
                 const SizedBox(width: 4),
                 Text(
-                  (_duration != null && _duration! > Duration.zero) ? _fmt(_duration!) : pcTr(l10n, 'post_video_badge', 'VIDÉO'),
-                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                  (_duration != null && _duration! > Duration.zero)
+                      ? _fmt(_duration!)
+                      : pcTr(l10n, 'post_video_badge', 'VIDÉO'),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700),
                 ),
               ]),
             ),
@@ -2197,7 +2534,8 @@ class _PcVideoThumbTileState extends State<PcVideoThumbTile> {
             right: 6,
             child: PcMediaChipButton(
               icon: Icons.download_rounded,
-              semanticsLabel: pcTr(l10n, 'post_download_video', 'Télécharger la vidéo'),
+              semanticsLabel: pcTr(
+                  l10n, 'post_download_video', 'Télécharger la vidéo'),
               onTap: () => pcDownloadMedia(context, widget.videoUrl),
             ),
           ),
@@ -2215,7 +2553,12 @@ class PcLikersStack extends StatefulWidget {
   final String postId;
   final bool isLikedByMe;
   final AppLocalizations l10n;
-  const PcLikersStack({super.key, required this.count, required this.postId, required this.isLikedByMe, required this.l10n});
+  const PcLikersStack(
+      {super.key,
+      required this.count,
+      required this.postId,
+      required this.isLikedByMe,
+      required this.l10n});
   @override
   State<PcLikersStack> createState() => _PcLikersStackState();
 }
@@ -2268,7 +2611,8 @@ class _PcLikersStackState extends State<PcLikersStack> {
       if (res is List) {
         for (final row in res) {
           final p = row['profiles'];
-          final url = p is Map ? pcSafeImageUrl(p['avatar_url']?.toString()) : null;
+          final url =
+              p is Map ? pcSafeImageUrl(p['avatar_url']?.toString()) : null;
           avatars.add(url ?? '');
         }
       }
@@ -2280,7 +2624,8 @@ class _PcLikersStackState extends State<PcLikersStack> {
         });
       }
     } catch (_) {
-      PcLog.error('fetchLikersAvatars failed', {'postId': widget.postId});
+      PcLog.error('fetchLikersAvatars failed',
+          {'postId': widget.postId});
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -2289,15 +2634,23 @@ class _PcLikersStackState extends State<PcLikersStack> {
   Widget build(BuildContext context) {
     final shown = min(PcConfig.maxLikersFetched, widget.count);
     final extra = widget.count - shown;
-    const colors = [PcMono.accent, ThixPolicy.danger, PcMono.accentDeep, ThixPolicy.info, ThixPolicy.domainMedia];
+    const colors = [
+      PcMono.accent,
+      Color(0xFFE53935),
+      PcMono.accentDeep,
+      Color(0xFF1E88E5),
+      Color(0xFF8E24AA),
+    ];
     final text = widget.isLikedByMe
         ? (widget.count == 1
             ? widget.l10n.t('post_liked_by_you')
-            : widget.l10n.t('post_liked_by_you_and_others', args: ['${widget.count - 1}']))
-        : widget.l10n.t('post_liked_by_others', args: ['${widget.count}']);
+            : widget.l10n.t('post_liked_by_you_and_others',
+                args: ['${widget.count - 1}']))
+        : widget.l10n.t('post_liked_by_others',
+            args: ['${widget.count}']);
     final t2 = PcTheme.text2(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 4),
       child: Row(children: [
         Row(
           children: List.generate(shown, (i) {
@@ -2306,15 +2659,25 @@ class _PcLikersStackState extends State<PcLikersStack> {
             return Align(
               widthFactor: 0.7,
               child: Container(
-                width: 22,
-                height: 22,
+                width: 18,
+                height: 18,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: colors[(widget.postId.hashCode + i).abs() % colors.length],
-                  border: Border.all(color: PcTheme.card(context), width: 1.5),
-                  image: real ? DecorationImage(image: CachedNetworkImageProvider(url, maxWidth: 80), fit: BoxFit.cover) : null,
+                  color: colors[
+                      (widget.postId.hashCode + i).abs() % colors.length],
+                  border: Border.all(
+                      color: PcTheme.card(context), width: 1.2),
+                  image: real
+                      ? DecorationImage(
+                          image: CachedNetworkImageProvider(url,
+                              maxWidth: 80),
+                          fit: BoxFit.cover)
+                      : null,
                 ),
-                child: !real ? const Icon(Icons.person, size: 12, color: Colors.white) : null,
+                child: !real
+                    ? const Icon(Icons.person,
+                        size: 10, color: Colors.white)
+                    : null,
               ),
             );
           }),
@@ -2322,11 +2685,18 @@ class _PcLikersStackState extends State<PcLikersStack> {
         if (extra > 0)
           Padding(
             padding: const EdgeInsets.only(left: 4),
-            child: Text('+$extra', style: ThixPolicy.captionStyle.copyWith(fontSize: 12, color: t2, fontWeight: FontWeight.bold)),
+            child: Text('+$extra',
+                style: ThixPolicy.captionStyle.copyWith(
+                    fontSize: 11,
+                    color: t2,
+                    fontWeight: FontWeight.bold)),
           ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         Expanded(
-          child: Text(text, style: ThixPolicy.captionStyle.copyWith(fontSize: 12.5, color: t2), overflow: TextOverflow.ellipsis),
+          child: Text(text,
+              style: ThixPolicy.captionStyle.copyWith(
+                  fontSize: 11.5, color: t2),
+              overflow: TextOverflow.ellipsis),
         ),
       ]),
     );
@@ -2334,7 +2704,7 @@ class _PcLikersStackState extends State<PcLikersStack> {
 }
 
 // ============================================================================
-// ✅ SPACE LIVE — BUS GLOBAL + BANDE VIOLETTE (micro animé)
+// SPACE LIVE — BUS GLOBAL + BANDE VERTE
 // ============================================================================
 class SpaceLiveState {
   final bool active;
@@ -2389,7 +2759,6 @@ class SpaceLiveBus extends ChangeNotifier {
   }
 }
 
-/// Bande violette "EN SPACE" avec micro pulsant.
 class PcSpaceLiveBand extends StatefulWidget {
   final String title;
   final int listeners;
@@ -2412,9 +2781,8 @@ class PcSpaceLiveBand extends StatefulWidget {
   State<PcSpaceLiveBand> createState() => _PcSpaceLiveBandState();
 }
 
-class _PcSpaceLiveBandState extends State<PcSpaceLiveBand> with SingleTickerProviderStateMixin {
-  static const Color _violet = Color(0xFF7C3AED);
-  static const Color _violetDeep = Color(0xFF5B21B6);
+class _PcSpaceLiveBandState extends State<PcSpaceLiveBand>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
@@ -2436,19 +2804,20 @@ class _PcSpaceLiveBandState extends State<PcSpaceLiveBand> with SingleTickerProv
         return GestureDetector(
           onTap: widget.onReopen,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [_violet, _violetDeep],
+                colors: [Ent.green, Ent.greenDeep],
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(14),
               boxShadow: [
                 BoxShadow(
-                  color: _violet.withValues(alpha: glow),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
+                  color: Ent.green.withValues(alpha: glow),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
@@ -2456,15 +2825,18 @@ class _PcSpaceLiveBandState extends State<PcSpaceLiveBand> with SingleTickerProv
               Transform.scale(
                 scale: micScale,
                 child: Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.18),
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.35)),
                   ),
                   child: Icon(
-                    widget.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                    size: 16,
+                    widget.muted
+                        ? Icons.mic_off_rounded
+                        : Icons.mic_rounded,
+                    size: 15,
                     color: Colors.white,
                   ),
                 ),
@@ -2476,21 +2848,25 @@ class _PcSpaceLiveBandState extends State<PcSpaceLiveBand> with SingleTickerProv
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      widget.isHost ? 'EN SPACE · HÔTE' : 'EN SPACE · AUDITEUR',
+                      widget.isHost
+                          ? 'EN SPACE · HÔTE'
+                          : 'EN SPACE · AUDITEUR',
                       style: const TextStyle(
                         color: Colors.white70,
-                        fontSize: 9.5,
+                        fontSize: 9,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 1.2,
                       ),
                     ),
                     Text(
-                      widget.title.isEmpty ? 'Space en cours' : widget.title,
+                      widget.title.isEmpty
+                          ? 'Space en cours'
+                          : widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -2498,28 +2874,36 @@ class _PcSpaceLiveBandState extends State<PcSpaceLiveBand> with SingleTickerProv
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(9),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.headphones_rounded, size: 13, color: Colors.white),
+                  const Icon(Icons.headphones_rounded,
+                      size: 12, color: Colors.white),
                   const SizedBox(width: 4),
                   Text('${widget.listeners}',
-                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800)),
                 ]),
               ),
               const SizedBox(width: 6),
               GestureDetector(
                 onTap: widget.onToggleMute,
                 child: Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                  padding: const EdgeInsets.all(6),
+                  decoration: const BoxDecoration(
+                      color: Colors.white, shape: BoxShape.circle),
                   child: Icon(
-                    widget.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                    size: 15,
-                    color: _violetDeep,
+                    widget.muted
+                        ? Icons.mic_off_rounded
+                        : Icons.mic_rounded,
+                    size: 14,
+                    color: Ent.greenDeep,
                   ),
                 ),
               ),
@@ -2528,7 +2912,8 @@ class _PcSpaceLiveBandState extends State<PcSpaceLiveBand> with SingleTickerProv
                 onTap: widget.onLeave,
                 child: const Padding(
                   padding: EdgeInsets.all(4),
-                  child: Icon(Icons.close_rounded, size: 18, color: Colors.white70),
+                  child: Icon(Icons.close_rounded,
+                      size: 17, color: Colors.white70),
                 ),
               ),
             ]),
@@ -2539,7 +2924,13 @@ class _PcSpaceLiveBandState extends State<PcSpaceLiveBand> with SingleTickerProv
   }
 }
 
-/// Hôte : n'affiche la bande que si un Space est actif.
+/// Nécessaire pour référence dans PcSpaceLiveBand.
+class Ent {
+  Ent._();
+  static const Color green = Color(0xFF16A34A);
+  static const Color greenDeep = Color(0xFF15803D);
+}
+
 class PcSpaceLiveBandHost extends StatelessWidget {
   const PcSpaceLiveBandHost({super.key});
   @override
@@ -2550,7 +2941,7 @@ class PcSpaceLiveBandHost extends StatelessWidget {
         final s = SpaceLiveBus.instance.state;
         if (!s.active) return const SizedBox.shrink();
         return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
           child: PcSpaceLiveBand(
             title: s.title,
             listeners: s.listeners,
