@@ -1,12 +1,13 @@
 // lib/presentation/network/network_pro_home.dart
 // ─────────────────────────────────────────────────────────────────────────────
-// THIX HUB — Home « Fusion Premium » (bleu THIX + or)
+// THIX HUB — Home « Fusion Premium » VERTE (vert NYIKA + noir)
 // ✅ Barres haut/bas RÉTRACTABLES (cachées au scroll, retour à l'arrêt)
 // ✅ Feed BORD À BORD (hairline 1px entre les cartes)
 // ✅ Onglet APPS : feuille « Tous les services » + rail rapide (routes app_router)
 // ✅ SWIPE ◀ ▶ sur une carte = publications précédentes de son auteur (compteur)
-// ✅ Stories anneau bleu/or + point en-ligne · composer 4 chips · héros Statut ·
-//    stats réelles · Radar bleu · Reels · Spaces · nav 5 slots + FAB bleu/or
+// ✅ FIX stories : ma story REMPLACE la tuile « Ajouter » (plus de chevauchement)
+// ✅ Radar vert (bande + bouton noir « Activer ») · Reels · Stats réelles ·
+//    Composer 4 chips · Héros Statut · Spaces · nav 5 slots + FAB vert
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'dart:async';
@@ -24,7 +25,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/models/network_story.dart';
 import 'package:thix_id/models/network_post.dart';
-import 'package:thix_id/data/models/live/live_model.dart';
 import 'package:thix_id/features/network/data/network_service_provider.dart';
 import 'package:thix_id/features/network/presentation/providers/feed_provider.dart';
 import 'package:thix_id/features/network/presentation/providers/user_profile_providers.dart';
@@ -40,30 +40,33 @@ import 'widgets/post_card_parts.dart';
 import 'widgets/story_viewer.dart';
 import 'widgets/audio_spaces_strip.dart';
 
-import 'package:thix_id/presentation/network/live/live_viewer_screen.dart';
 import 'package:thix_id/presentation/network/live/create_audio_space_sheet.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
-// DESIGN TOKENS — THIX : bleu profond + or (différencié de Nyika vert/noir)
+// DESIGN TOKENS — VERT NYIKA + noir premium
 // ════════════════════════════════════════════════════════════════════════════
 class Ent {
   Ent._();
 
-  static const Color blue     = Color(0xFF1D6FE0);
-  static const Color blueDeep = Color(0xFF0B3D91);
-  static const Color blueSoft = Color(0xFF60A5FA);
-  static const Color bluePale = Color(0xFFE8EDFB);
+  static const Color green     = Color(0xFF16A34A);
+  static const Color greenDeep = Color(0xFF15803D);
+  static const Color greenSoft = Color(0xFF4ADE80);
+  static const Color greenPale = Color(0xFFDCFCE7);
 
-  static const Color ink       = Color(0xFF0B1220);
-  static const Color inkSoft   = Color(0xFF1E2532);
-  static const Color zinc      = Color(0xFF64748B);
-  static const Color zincLight = Color(0xFF94A3B8);
-  static const Color mist      = Color(0xFFE2E8F0);
+  static const Color ink       = Color(0xFF0A0A0B);
+  static const Color inkSoft   = Color(0xFF1F2023);
+  static const Color zinc      = Color(0xFF6B7280);
+  static const Color zincLight = Color(0xFF9CA3AF);
+  static const Color mist      = Color(0xFFE5E7EB);
 
-  static const Color gold     = Color(0xFFEAB308);
-  static const Color goldDeep = Color(0xFFA16207);
-  static const Color live     = Color(0xFFEF4444);
-  static const Color success  = Color(0xFF22C55E);
+  static const Color live    = Color(0xFFE5484D);
+  static const Color success = green;
+
+  // Alias compat (or/bleu historiques → vert)
+  static const Color gold     = green;
+  static const Color goldDeep = greenDeep;
+  static const Color blue     = green;
+  static const Color blueDeep = greenDeep;
 
   // Pastels des tuiles Apps / chips composer
   static const Color rose  = Color(0xFFFBE9EC);
@@ -72,7 +75,7 @@ class Ent {
   static const Color lilas = Color(0xFFF3E8FF);
 
   static const LinearGradient brandGradient = LinearGradient(
-    colors: [blueSoft, blueDeep],
+    colors: [Color(0xFF22C55E), greenDeep],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -87,26 +90,26 @@ class Ent {
 
   static Color surface(BuildContext c) =>
       Theme.of(c).brightness == Brightness.dark
-          ? const Color(0xFF0B0F17)
-          : const Color(0xFFF4F6FA);
+          ? const Color(0xFF0E0F11)
+          : const Color(0xFFF4F8F5);
   static Color card(BuildContext c) =>
       Theme.of(c).brightness == Brightness.dark
-          ? const Color(0xFF151B28)
+          ? const Color(0xFF17181C)
           : Colors.white;
   static Color textMain(BuildContext c) =>
       Theme.of(c).brightness == Brightness.dark
-          ? const Color(0xFFF4F7FC)
+          ? const Color(0xFFF5F6F7)
           : ink;
   static Color textSecondary(BuildContext c) =>
       Theme.of(c).brightness == Brightness.dark ? zincLight : zinc;
   static Color hairline(BuildContext c) =>
       Theme.of(c).brightness == Brightness.dark
           ? Colors.white.withValues(alpha: 0.07)
-          : const Color(0xFFE6EAF1);
+          : const Color(0xFFE7E9EE);
 
-  /// Anneau « story non vue » — signature bleu → or
+  /// Anneau « story non vue » — signature verte
   static const Gradient storyRing = LinearGradient(
-    colors: [blue, blueSoft, gold],
+    colors: [Color(0xFF22C55E), greenSoft, greenDeep],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -130,21 +133,21 @@ class _ThixApp {
 }
 
 const List<_ThixApp> _kThixApps = <_ThixApp>[
-  _ThixApp(Icons.people_alt_rounded, 'THIX Pro', '/network', Ent.bluePale, Color(0xFF3538CD)),
+  _ThixApp(Icons.people_alt_rounded, 'THIX Pro', '/network', Ent.greenPale, Color(0xFF15803D)),
   _ThixApp(Icons.chat_bubble_rounded, 'THIX Chat', '/chat', Ent.mint, Color(0xFF15803D)),
   _ThixApp(Icons.play_circle_rounded, 'Thidia', '/thix-media', Ent.rose, Color(0xFFB42318)),
   _ThixApp(Icons.emergency_rounded, 'THIX SOS', '/thix-sos', Ent.rose, Color(0xFFDC2626)),
   _ThixApp(Icons.storefront_rounded, 'Market', '/market', Ent.amber, Color(0xFFB54708)),
-  _ThixApp(Icons.event_rounded, 'Events', '/thix-event', Ent.bluePale, Color(0xFF1D4ED8)),
+  _ThixApp(Icons.event_rounded, 'Events', '/thix-event', Ent.greenPale, Color(0xFF1D4ED8)),
   _ThixApp(Icons.memory_rounded, 'SONA SI', '/thix-ia', Ent.lilas, Color(0xFF7C3AED)),
-  _ThixApp(Icons.school_rounded, 'Learning', '/education', Ent.bluePale, Color(0xFF3538CD)),
+  _ThixApp(Icons.school_rounded, 'Learning', '/education', Ent.greenPale, Color(0xFF3538CD)),
   _ThixApp(Icons.newspaper_rounded, 'News', '/thix-info', Ent.mint, Color(0xFF15803D)),
   _ThixApp(Icons.work_outline_rounded, 'Opps', '/opportunities', Ent.amber, Color(0xFFB54708)),
-  _ThixApp(Icons.calendar_month_rounded, 'Booking', '/reservation', Ent.bluePale, Color(0xFF1D4ED8)),
+  _ThixApp(Icons.calendar_month_rounded, 'Booking', '/reservation', Ent.greenPale, Color(0xFF1D4ED8)),
   _ThixApp(Icons.flag_rounded, 'Country', '/mon-pays', Ent.mint, Color(0xFF15803D)),
   _ThixApp(Icons.account_balance_wallet_rounded, 'Wallet', '/thix-money', Ent.amber, Color(0xFFB54708)),
   _ThixApp(Icons.favorite_rounded, 'Health', '/thix-sante', Ent.rose, Color(0xFFDC2626)),
-  _ThixApp(Icons.folder_rounded, 'THIX Doc', '/vault', Ent.bluePale, Color(0xFF3538CD)),
+  _ThixApp(Icons.folder_rounded, 'THIX Doc', '/vault', Ent.greenPale, Color(0xFF3538CD)),
   _ThixApp(Icons.qr_code_scanner_rounded, 'Scan QR', '/scanner_activation', Ent.lilas, Color(0xFF7C3AED)),
   _ThixApp(Icons.ring_volume_rounded, 'THIX WED', '/thix-weeding', Ent.rose, Color(0xFFB42318)),
   _ThixApp(Icons.verified_rounded, 'Certification', '/certification', Ent.amber, Color(0xFFB54708)),
@@ -379,10 +382,10 @@ class EntStoryCard extends StatelessWidget {
                     height: 18,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: Ent.gold,
+                      color: Ent.green,
                       border: Border.all(color: Colors.white, width: 1.6),
                     ),
-                    child: const Icon(Icons.add_rounded, size: 12, color: Ent.ink),
+                    child: const Icon(Icons.add_rounded, size: 12, color: Colors.white),
                   ),
                 ),
               ),
@@ -410,7 +413,7 @@ class EntStoryCard extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// LOGO THIX — squircle bleu, T blanc, éclat or
+// LOGO THIX — squircle VERT, T blanc, point blanc (icône mockup)
 // ════════════════════════════════════════════════════════════════════════════
 class _ThixLogo extends StatelessWidget {
   final double size;
@@ -424,7 +427,7 @@ class _ThixLogo extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: Ent.brandGradient,
         borderRadius: BorderRadius.circular(size * 0.32),
-        boxShadow: Ent.shadow(Ent.blueDeep, a: 0.35, blur: 10, y: 3),
+        boxShadow: Ent.shadow(Ent.greenDeep, a: 0.35, blur: 10, y: 3),
       ),
       child: Stack(
         children: [
@@ -440,14 +443,14 @@ class _ThixLogo extends StatelessWidget {
             ),
           ),
           Positioned(
-            left: size * 0.14,
-            bottom: size * 0.20,
-            child: Transform.rotate(
-              angle: -0.35,
-              child: Container(
-                width: size * 0.22,
-                height: size * 0.14,
-                color: Ent.gold,
+            top: size * 0.16,
+            right: size * 0.16,
+            child: Container(
+              width: size * 0.14,
+              height: size * 0.14,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
               ),
             ),
           ),
@@ -652,7 +655,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: Ent.blue,
+        backgroundColor: Ent.green,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
         content: Text('Demande envoyée à $name'),
       ));
@@ -892,7 +895,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               const SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2.5, color: Ent.blue),
+                child: CircularProgressIndicator(strokeWidth: 2.5, color: Ent.green),
               ),
             ],
           ),
@@ -914,7 +917,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
         backgroundColor: Ent.surface(context),
         body: Stack(
           children: [
-            // Aurora bleu → or (ambiance hub)
+            // Aurora verte (ambiance hub)
             Positioned(
               top: 0,
               left: 0,
@@ -926,11 +929,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: isDark
-                        ? const [Color(0xFF12233F), Color(0xFF0B0F17)]
+                        ? const [Color(0xFF12271C), Color(0xFF0E0F11)]
                         : const [
-                            Color(0xFFDCE8FB),
-                            Color(0xFFEFF3F9),
-                            Color(0xFFF4F6FA),
+                            Color(0xFFDCFCE7),
+                            Color(0xFFEFF7F0),
+                            Color(0xFFF4F8F5),
                           ],
                     stops: const [0.0, 0.6, 1.0],
                   ),
@@ -939,7 +942,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             ),
 
             RefreshIndicator(
-              color: Ent.blue,
+              color: Ent.green,
               backgroundColor: Ent.card(context),
               onRefresh: _onRefresh,
               child: CustomScrollView(
@@ -982,7 +985,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   // ── Rail APPS rapide ──
                   SliverToBoxAdapter(child: _buildAppsRail(l10n)),
 
-                  // ── Radar (bande bleue) ──
+                  // ── Radar (bande verte) ──
                   SliverToBoxAdapter(child: _buildRadarBand(l10n, liveHostIds)),
 
                   // ── Spaces live ──
@@ -1098,7 +1101,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // HEADER — logo THIX + wordmark + recherche + cloche + chat (badges réels)
+  // HEADER — logo THIX vert + wordmark + recherche + cloche + chat
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildHeader(AppLocalizations l10n, int unreadChats) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1135,7 +1138,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                       width: 7,
                       height: 7,
                       decoration: const BoxDecoration(
-                        color: Ent.gold,
+                        color: Ent.green,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -1193,7 +1196,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // STORIES — cercles anneau bleu/or + point en-ligne + chevron
+  // STORIES — ✅ FIX : ma story REMPLACE la tuile « Ajouter » (plus de overlap)
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildStories(
       AppLocalizations l10n,
@@ -1250,6 +1253,20 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             separatorBuilder: (_, __) => const SizedBox(width: Ent.s3),
             itemBuilder: (c, i) {
               if (i == 0) {
+                // ✅ Si j'ai une story : elle prend la première place (badge +)
+                if (myStories.isNotEmpty) {
+                  return _StoryCircle(
+                    label: _t(l10n, 'nyika_you', 'Vous'),
+                    imageUrl: myStories.first.userAvatar ?? avatarUrl,
+                    online: true,
+                    isLive: liveHostIds.contains(currentUserId),
+                    addBadge: true,
+                    onAdd: _openCreateStory,
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => StoryViewer(
+                            stories: myStories, initialIndex: 0))),
+                  );
+                }
                 return _StoryAddTile(
                   label: _t(l10n, 'nyika_add_story', 'Ajouter\nune story'),
                   onTap: _openCreateStory,
@@ -1287,22 +1304,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               ),
             ),
           ),
-          if (myStories.isNotEmpty)
-            Positioned(
-              left: 16,
-              top: 4,
-              child: _StoryCircle(
-                label: _t(l10n, 'nyika_you', 'Vous'),
-                imageUrl: myStories.first.userAvatar,
-                online: true,
-                isLive: liveHostIds.contains(currentUserId),
-                addBadge: true,
-                onAdd: _openCreateStory,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) =>
-                        StoryViewer(stories: myStories, initialIndex: 0))),
-              ),
-            ),
         ],
       ),
     );
@@ -1334,7 +1335,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   height: 42,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: Ent.blue, width: 2),
+                    border: Border.all(color: Ent.green, width: 2),
                   ),
                   child: ClipOval(
                     child: (avatarUrl != null && avatarUrl.isNotEmpty)
@@ -1342,15 +1343,15 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                             imageUrl: avatarUrl,
                             fit: BoxFit.cover,
                             errorWidget: (_, __, ___) => Container(
-                              color: Ent.bluePale,
+                              color: Ent.greenPale,
                               child: const Icon(Icons.person_rounded,
-                                  size: 21, color: Ent.blueDeep),
+                                  size: 21, color: Ent.greenDeep),
                             ),
                           )
                         : Container(
-                            color: Ent.bluePale,
+                            color: Ent.greenPale,
                             child: const Icon(Icons.person_rounded,
-                                size: 21, color: Ent.blueDeep),
+                                size: 21, color: Ent.greenDeep),
                           ),
                   ),
                 ),
@@ -1403,7 +1404,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   decoration: BoxDecoration(
                     gradient: Ent.brandGradient,
                     borderRadius: BorderRadius.circular(12),
-                    boxShadow: Ent.shadow(Ent.blue, a: 0.30, blur: 8, y: 2),
+                    boxShadow: Ent.shadow(Ent.green, a: 0.30, blur: 8, y: 2),
                   ),
                   child: const Icon(Icons.image_rounded,
                       size: 18, color: Colors.white),
@@ -1440,8 +1441,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               const SizedBox(width: 6),
               _ComposerChip(
                 icon: Icons.group_rounded,
-                iconBg: Ent.blue,
-                chipBg: isDark ? Ent.inkSoft : Ent.bluePale,
+                iconBg: Ent.green,
+                chipBg: isDark ? Ent.inkSoft : Ent.greenPale,
                 label: _t(l10n, 'nyika_chip_group', 'Groupe'),
                 onTap: () => _safePush('/chat/group/create'),
               ),
@@ -1497,7 +1498,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: Ent.blue,
+                    color: Ent.green,
                     decoration: TextDecoration.underline,
                   ),
                 ),
@@ -1639,11 +1640,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [Ent.ink, Ent.inkSoft, Ent.blueDeep],
+                      colors: [Ent.ink, Ent.inkSoft, Ent.greenDeep],
                     ),
                   ),
                 ),
-              // halo or signature
+              // halo vert signature
               Positioned(
                 right: -30,
                 top: -30,
@@ -1654,7 +1655,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
                       colors: [
-                        Ent.gold.withValues(alpha: 0.35),
+                        Ent.greenSoft.withValues(alpha: 0.35),
                         Colors.transparent,
                       ],
                     ),
@@ -1692,7 +1693,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                         width: 6,
                         height: 6,
                         decoration: const BoxDecoration(
-                            color: Ent.gold, shape: BoxShape.circle),
+                            color: Ent.green, shape: BoxShape.circle),
                       ),
                       const SizedBox(width: 5),
                       Text(
@@ -1724,19 +1725,19 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                             TextSpan(
                               children: [
                                 TextSpan(
-                                    text: 'Connect. ',
+                                    text: 'Connectez · ',
                                     style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w900,
                                         color: Colors.white)),
                                 TextSpan(
-                                    text: 'Create. ',
+                                    text: 'Partagez · ',
                                     style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w900,
-                                        color: Ent.gold)),
+                                        color: Ent.greenSoft)),
                                 TextSpan(
-                                    text: 'Share.',
+                                    text: 'Créez',
                                     style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w900,
@@ -1825,13 +1826,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
         const SizedBox(width: 6),
         _StatChip(
             icon: Icons.radar_rounded,
-            color: Ent.blue,
+            color: Ent.green,
             value: '$radar',
             label: 'Profils radar'),
         const SizedBox(width: 6),
         _StatChip(
             icon: Icons.star_rounded,
-            color: Ent.gold,
+            color: const Color(0xFFF59E0B),
             value: '$stories',
             label: 'Stories actives'),
       ]),
@@ -1839,7 +1840,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // RAIL APPS RAPIDE (cercles pastel, comme le hub)
+  // RAIL APPS RAPIDE
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildAppsRail(AppLocalizations l10n) {
     return Padding(
@@ -1853,11 +1854,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               Container(
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  color: Ent.bluePale,
+                  color: Ent.greenPale,
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: const Icon(Icons.apps_rounded,
-                    size: 13, color: Ent.blueDeep),
+                    size: 13, color: Ent.greenDeep),
               ),
               const SizedBox(width: 7),
               Text(
@@ -1877,7 +1878,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: Ent.blue,
+                    color: Ent.green,
                     decoration: TextDecoration.underline,
                   ),
                 ),
@@ -1949,7 +1950,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // RADAR — bande bleue + bouton or
+  // RADAR — bande VERTE + radar noir + bouton noir (maquette)
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildRadarBand(AppLocalizations l10n, Set<String> liveHostIds) {
     final suggestions = ref.watch(_suggestionsProvider);
@@ -1962,16 +1963,16 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Ent.blue, Ent.blueDeep],
+                colors: [Color(0xFF22C55E), Ent.green],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(22),
-              boxShadow: Ent.shadow(Ent.blueDeep, a: 0.35, blur: 16, y: 6),
+              boxShadow: Ent.shadow(Ent.greenDeep, a: 0.35, blur: 16, y: 6),
             ),
             child: Row(
               children: [
-                const _RadarArt(size: 64, color: Colors.white),
+                const _RadarArt(size: 64, color: Ent.ink),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -1979,11 +1980,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Text(
-                        'Radar THIX',
+                        'Radar Nyika',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
-                          color: Colors.white,
+                          color: Ent.ink,
                           letterSpacing: -0.2,
                         ),
                       ),
@@ -1993,7 +1994,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                             'Trouvez les gens autour de vous'),
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: Colors.white.withValues(alpha: 0.8),
+                          color: Ent.ink.withValues(alpha: 0.72),
                         ),
                       ),
                       const SizedBox(height: 9),
@@ -2003,7 +2004,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 18, vertical: 8),
                           decoration: BoxDecoration(
-                            color: Ent.gold,
+                            color: Ent.ink,
                             borderRadius: BorderRadius.circular(Ent.rPill),
                           ),
                           child: _scanning
@@ -2014,13 +2015,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                         width: 12,
                                         height: 12,
                                         child: CircularProgressIndicator(
-                                            strokeWidth: 2, color: Ent.ink)),
+                                            strokeWidth: 2, color: Colors.white)),
                                     const SizedBox(width: 7),
                                     Text(
                                       _t(l10n, 'nyika_radar_scanning',
                                           'Scan en cours…'),
                                       style: const TextStyle(
-                                          color: Ent.ink,
+                                          color: Colors.white,
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w800),
                                     ),
@@ -2029,7 +2030,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                               : Text(
                                   _t(l10n, 'nyika_radar_activate', 'Activer'),
                                   style: const TextStyle(
-                                    color: Ent.ink,
+                                    color: Colors.white,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
                                   ),
@@ -2083,7 +2084,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                       width: 18,
                                       height: 18,
                                       decoration: BoxDecoration(
-                                        color: Ent.blue,
+                                        color: Ent.green,
                                         shape: BoxShape.circle,
                                         border: Border.all(
                                             color: Ent.card(context), width: 1.6),
@@ -2125,7 +2126,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // FIL — titre + filtres (actif bleu)
+  // FIL — titre + filtres (actif vert)
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildFeedHeader(AppLocalizations l10n) {
     final feedType = ref.watch(_feedTypeProvider);
@@ -2174,10 +2175,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                       padding: const EdgeInsets.symmetric(horizontal: 11),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: active ? Ent.blue : Ent.card(context),
+                        color: active ? Ent.green : Ent.card(context),
                         borderRadius: BorderRadius.circular(Ent.rPill),
                         border: Border.all(
-                            color: active ? Ent.blue : Ent.hairline(context),
+                            color: active ? Ent.green : Ent.hairline(context),
                             width: 1),
                       ),
                       child: Text(
@@ -2286,9 +2287,9 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             padding: const EdgeInsets.all(Ent.s4),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Ent.blue.withValues(alpha: 0.10),
+              color: Ent.green.withValues(alpha: 0.10),
             ),
-            child: const Icon(Icons.feed_outlined, size: 26, color: Ent.blue),
+            child: const Icon(Icons.feed_outlined, size: 26, color: Ent.green),
           ),
           const SizedBox(height: Ent.s2),
           Text(
@@ -2304,8 +2305,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             onPressed: _onRefresh,
             icon: const Icon(Icons.refresh_rounded, size: 15),
             style: OutlinedButton.styleFrom(
-              foregroundColor: Ent.blue,
-              side: BorderSide(color: Ent.blue.withValues(alpha: 0.35)),
+              foregroundColor: Ent.green,
+              side: BorderSide(color: Ent.green.withValues(alpha: 0.35)),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(Ent.rPill)),
               padding: const EdgeInsets.symmetric(
@@ -2347,11 +2348,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                 leading: Container(
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: Ent.gold.withValues(alpha: 0.14),
+                    color: Ent.green.withValues(alpha: 0.12),
                     shape: BoxShape.circle,
                   ),
                   child:
-                      const Icon(Icons.link_rounded, color: Ent.goldDeep, size: 18),
+                      const Icon(Icons.link_rounded, color: Ent.green, size: 18),
                 ),
                 title: Text(
                   _t(l10n, 'network_copy_link', 'Copier le lien'),
@@ -2410,7 +2411,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // NAV — 5 slots : Accueil · APPS · FAB · Messages · Profil
+  // NAV — 5 slots : Accueil · APPS · FAB vert · Messages · Profil
   // ══════════════════════════════════════════════════════════════════════
   Widget _buildBottomNav(
       AppLocalizations l10n, String currentUserId, int unread) {
@@ -2461,9 +2462,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                           gradient: Ent.brandGradient,
                           shape: BoxShape.circle,
                           border: Border.all(
-                              color: Ent.gold.withValues(alpha: 0.8), width: 2),
+                              color: Colors.white.withValues(alpha: 0.6),
+                              width: 2),
                           boxShadow:
-                              Ent.shadow(Ent.blueDeep, a: 0.45, blur: 16, y: 6),
+                              Ent.shadow(Ent.greenDeep, a: 0.45, blur: 16, y: 6),
                         ),
                         child: const Icon(Icons.add_rounded,
                             color: Colors.white, size: 25),
@@ -2537,7 +2539,6 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
         list.add(p);
       }
     }
-    // Tri antéchronologique stable (le post initial reste référencé par id)
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return list;
   }
@@ -2558,7 +2559,6 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
 
   @override
   Widget build(BuildContext context) {
-    // watch pour rafraîchir quand les posts de l'auteur arrivent
     ref.watch(userPostsProvider(widget.post.userId));
     final posts = _merged();
     final idx = posts.indexWhere((p) => p.id == _currentId);
@@ -2621,7 +2621,10 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
               child: IgnorePointer(
                 child: AnimatedOpacity(
                   duration: const Duration(milliseconds: 200),
-                  opacity: _dx != 0 || safeIdx != posts.indexWhere((p) => p.id == widget.post.id) ? 1 : 0.55,
+                  opacity: _dx != 0 ||
+                          safeIdx != posts.indexWhere((p) => p.id == widget.post.id)
+                      ? 1
+                      : 0.55,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 7, vertical: 4),
@@ -2634,7 +2637,7 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
                       children: [
                         Icon(Icons.chevron_left_rounded,
                             size: 12,
-                            color: safeIdx > 0 ? Ent.gold : Colors.white38),
+                            color: safeIdx > 0 ? Ent.greenSoft : Colors.white38),
                         Text(
                           '${safeIdx + 1}/${posts.length}',
                           style: const TextStyle(
@@ -2646,7 +2649,7 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
                         Icon(Icons.chevron_right_rounded,
                             size: 12,
                             color: safeIdx < posts.length - 1
-                                ? Ent.gold
+                                ? Ent.greenSoft
                                 : Colors.white38),
                       ],
                     ),
@@ -2739,7 +2742,7 @@ class _HeaderBtn extends StatelessWidget {
   }
 }
 
-/// Tuile « Ajouter une story » (anneau bleu + cœur dégradé)
+/// Tuile « Ajouter une story » (anneau vert + cœur dégradé)
 class _StoryAddTile extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
@@ -2760,7 +2763,7 @@ class _StoryAddTile extends StatelessWidget {
               height: 60,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: Ent.blue, width: 2.5),
+                border: Border.all(color: Ent.green, width: 2.5),
               ),
               child: Center(
                 child: Container(
@@ -2794,7 +2797,7 @@ class _StoryAddTile extends StatelessWidget {
   }
 }
 
-/// Story circulaire : anneau bleu→or, point en-ligne, badge « + » or, LIVE
+/// Story circulaire : anneau vert, point en-ligne, badge « + » bleu, LIVE
 class _StoryCircle extends StatelessWidget {
   final String label;
   final String? imageUrl;
@@ -2874,12 +2877,12 @@ class _StoryCircle extends StatelessWidget {
                         width: 20,
                         height: 20,
                         decoration: BoxDecoration(
-                          color: Ent.gold,
+                          color: const Color(0xFF1877F2),
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white, width: 2),
                         ),
                         child: const Icon(Icons.add_rounded,
-                            size: 12, color: Ent.ink),
+                            size: 12, color: Colors.white),
                       ),
                     ),
                   ),
@@ -3050,7 +3053,7 @@ class _StatChip extends StatelessWidget {
   }
 }
 
-/// Onglet de nav : icône + label + soulignement or si actif + badge réel
+/// Onglet de nav : icône + label + soulignement vert si actif + badge réel
 class _NavTab extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -3070,7 +3073,7 @@ class _NavTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final color = active
-        ? Ent.blue
+        ? Ent.green
         : (isDark ? Colors.white70 : Ent.ink.withValues(alpha: 0.72));
     return Expanded(
       child: GestureDetector(
@@ -3127,7 +3130,7 @@ class _NavTab extends StatelessWidget {
               width: active ? 18 : 0,
               height: 3,
               decoration: BoxDecoration(
-                color: Ent.gold,
+                color: Ent.green,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -3176,9 +3179,9 @@ class _ShimmerState extends State<_Shimmer>
               end: Alignment.centerRight,
               colors: isDark
                   ? const [
-                      Color(0xFF151B28),
-                      Color(0xFF212A3B),
-                      Color(0xFF151B28)
+                      Color(0xFF17181C),
+                      Color(0xFF232428),
+                      Color(0xFF17181C)
                     ]
                   : const [
                       Color(0xFFF3F4F6),
