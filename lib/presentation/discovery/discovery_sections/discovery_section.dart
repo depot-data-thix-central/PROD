@@ -1,10 +1,12 @@
 // lib/presentation/discovery/discovery_sections/discovery_section.dart
-// Sections réutilisables (page « Découvrir ») + carte inline dissoute dans le fil.
+// Sections réutilisables (page « Découvrir ») + cartes inline dissoutes dans le fil.
 //
 // - DiscoverySection   : bande horizontale avec titre, « Voir tout », états
 //                        loading / empty / error+retry → réservée à la PAGE.
 // - DiscoveryInlineCard: tuile pleine largeur injectée DANS le flux (home).
 //                        Jamais d'espace vide : slot hors queue = SizedBox.shrink.
+// - DiscoveryFeedSlot  : bande titrée compacte (titre + Voir tout + cartes)
+//                        injectée dans le fil. Vide → SizedBox.shrink.
 //
 // ⛔ DiscoveryHomeBands / DiscoveryFeedBand supprimés : le haut de la home ne
 //    doit plus porter de bandes découverte (cahier : cartes dissoutes au fil).
@@ -123,12 +125,111 @@ class DiscoveryInlineCard extends ConsumerWidget {
     final queue = ref.watch(discoveryFeedQueueProvider).valueOrNull ?? const <DiscoveryItem>[];
     if (slot >= queue.length) return const SizedBox.shrink(); // ✅ jamais de trou
     final it = queue[slot];
-    // Signalement de vue (1× par carte affichée, pour le ranker §11)
-    ref.listen<Object?>(discoveryFeedQueueProvider, (_, __) {});
     return switch (it.kind) {
       DiscoveryKind.question => DscQuestionTile(item: it),
       _ when it.isPerson => DscPersonTile(item: it),
       _ => DscContentTile(item: it),
     };
   }
+}
+
+// ════════════════════════════════════════════════════════════════
+// BANDE COMPACTE INJECTÉE DANS LE FIL (titre + Voir tout + cartes)
+// Vide → SizedBox.shrink : jamais d'espace mort dans le feed.
+// Utilisé par la home via `DiscoveryFeedSlot(index: i ~/ 3)`.
+// ════════════════════════════════════════════════════════════════
+class DiscoveryFeedSlot extends ConsumerWidget {
+  final int index;
+  const DiscoveryFeedSlot({super.key, required this.index});
+
+  double get _h => switch (_kindFor(index)) {
+    DiscoveryKind.people || DiscoveryKind.talent || DiscoveryKind.mentor || DiscoveryKind.newMember => 208.0,
+    DiscoveryKind.question => 196.0,
+    _ => 240.0,
+  };
+
+  DiscoveryKind? _kindFor(int index) {
+    // Déterminé à partir des prefs (priorité = intérêts) ; fallback statique.
+    return _cachedKind; // résolu dans build()
+  }
+
+  static DiscoveryKind? _cachedKind;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(discoveryPrefsProvider).valueOrNull;
+    if (prefs == null || prefs.enabled.isEmpty) return const SizedBox.shrink();
+    final order = _priorityOrder(prefs);
+    if (order.isEmpty) return const SizedBox.shrink();
+    final kind = order[index % order.length];
+    _cachedKind = kind;
+
+    final meta = Dsc.sectionMeta(kind);
+    final km = Dsc.kindMeta(kind);
+    final async = ref.watch(discoverySectionProvider(DiscoveryQuery(kind)));
+    final seen = ref.watch(discoverySeenProvider);
+
+    return async.when(
+      loading: () => const SizedBox.shrink(), // pas d'état vide lors du chargement
+      error: (_, __) => const SizedBox.shrink(),
+      data: (all) {
+        final items = all.where((e) => !seen.contains(e.saveKey)).take(8).toList();
+        if (items.isEmpty) return const SizedBox.shrink(); // ✅ pas de bande vide
+
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final n = ref.read(discoverySeenProvider.notifier);
+          n.state = {...n.state, ...items.map((e) => e.saveKey)};
+        });
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 2), child: Row(children: [
+              Container(padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(color: km.bg.withValues(alpha: Dsc.isDark(context) ? 0.2 : 1), borderRadius: BorderRadius.circular(11)),
+                child: Icon(km.icon, size: 14, color: km.fg)),
+              const SizedBox(width: 8),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(meta.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: Dsc.textMain(context))),
+                Text(meta.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: Dsc.textSub(context))),
+              ])),
+              GestureDetector(
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DiscoveryPage(initialKind: kind))),
+                child: Text('Voir tout', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Dsc.forest, decoration: TextDecoration.underline, decorationColor: Dsc.sage)),
+              ),
+            ])),
+            SizedBox(height: _h, child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (c, i) {
+                final it = items[i];
+                return switch (it.kind) {
+                  DiscoveryKind.question => DscQuestionCard(item: it),
+                  _ when it.isPerson => DscPersonCard(item: it),
+                  _ => DscContentCard(item: it),
+                };
+              },
+            )),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// Ordre des modules discovery triés par priorité :
+/// 1. Intérêt explicite (étoile dans les préférences)
+/// 2. Ordre recommandé du cahier §5
+List<DiscoveryKind> _priorityOrder(DiscoveryPrefs prefs) {
+  final enabled = kDiscoveryOrder.where((k) => prefs.enabled.contains(k.name)).toList();
+  enabled.sort((a, b) {
+    final ia = prefs.interests.contains(a.name) ? 0 : 1;
+    final ib = prefs.interests.contains(b.name) ? 0 : 1;
+    return ia != ib ? ia - ib : a.index.compareTo(b.index);
+  });
+  return enabled;
 }
