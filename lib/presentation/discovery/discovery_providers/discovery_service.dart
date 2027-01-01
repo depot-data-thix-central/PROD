@@ -10,6 +10,8 @@ import 'package:thix_id/services/chat/connection_service.dart';
 import 'package:thix_id/services/opportunity_service.dart';
 import 'package:thix_id/models/opportunity_item.dart'; // ✅ AJOUT — type utilisé par _oppCache/_opps()
 import '../discovery_models/discovery_item.dart';
+import 'package:thix_id/models/network_connection.dart';
+
 final discoveryConnectionServiceProvider = Provider<ConnectionService>((ref) => ConnectionService());
 
 final discoveryServiceProvider = Provider<DiscoveryService>((ref) => DiscoveryService(ref));
@@ -60,28 +62,54 @@ class DiscoveryService {
   Future<List<DiscoveryItem>> _people(int limit) => _try(() async {
     if (_uid.isEmpty) return <DiscoveryItem>[];
     final net = _ref.read(networkServiceProvider);
-    final sugg = await net.getSuggestedConnections(limit: limit + 4);
     final connected = await net.getMyConnectionIds();
-    final sent = await _try(() async => await _db.from('connection_requests')
-        .select('id, receiver_id').eq('sender_id', _uid).eq('status', 'pending'), const []);
-    final sentMap = {for (final r in (sent as List)) '${r['receiver_id']}': '${r['id']}'};
-    return sugg
-        .where((c) => c.id != _uid && !connected.contains(c.id)) // jamais soi-même / déjà connecté
-        .take(limit)
-        .map((c) => DiscoveryItem.fromConnection(c,
-            connStatus: sentMap.containsKey(c.id) ? 'pendingSent' : 'none',
-            requestId: sentMap[c.id]))
-        .toList();
-  }, const []);
+    // Demandes envoyées en attente (guarded : table peut varier)
+    final sent = await _try(() async {
+      final rows = await _db.from('connection_requests')
+          .select('id, receiver_id').eq('sender_id', _uid).eq('status', 'pending');
+      return {for (final r in rows) '${r['receiver_id']}': '${r['id']}'};
+    }, <String, String>{});
 
-  static const _profileCols = 'id, display_name, avatar_url, profession, bio, is_verified, certification_status, availability_status';
+    // 1) Source principale : RPC suggestions (amis communs réels)
+    final sugg = await _try(() => net.getSuggestedConnections(limit: limit + 6), const <NetworkConnection>[]);
+
+    // 2) Fallback si RPC vide/indisponible : profils récents (jamais soi, jamais déjà connectés)
+    var fallback = <DiscoveryItem>[];
+    if (sugg.isEmpty) {
+      fallback = await _try(() async {
+        final rows = await _db.from('profiles').select(_profileCols)
+            .neq('id', _uid).order('created_at', ascending: false).limit(limit + 10);
+        return rows.map<DiscoveryItem>((m) => DiscoveryItem.fromProfile(Map<String, dynamic>.from(m), DiscoveryKind.people)).toList();
+      }, const <DiscoveryItem>[]);
+      if (fallback.isEmpty) { // created_at absent sur profiles → requête sans order
+        fallback = await _try(() async {
+          final rows = await _db.from('profiles').select(_profileCols).neq('id', _uid).limit(limit + 10);
+          return rows.map<DiscoveryItem>((m) => DiscoveryItem.fromProfile(Map<String, dynamic>.from(m), DiscoveryKind.people)).toList();
+        }, const <DiscoveryItem>[]);
+      }
+    }
+
+    final merged = <DiscoveryItem>[
+      ...sugg
+          .where((c) => c.id.isNotEmpty && c.id != _uid && !connected.contains(c.id))
+          .map((c) => DiscoveryItem.fromConnection(c,
+              connStatus: sent.containsKey(c.id) ? 'pendingSent' : 'none',
+              requestId: sent[c.id])),
+      ...fallback.where((it) => it.id != _uid && !connected.contains(it.id)),
+    ];
+    final seen = <String>{};
+    return merged.where((it) => seen.add(it.id)).take(limit).toList();
+  }, const []);
 
   Future<List<DiscoveryItem>> _talents(int page, int size, String filter) => _try(() async {
     var q = _db.from('profiles').select(_profileCols)
-        .neq('id', _uid)
-        .not('profession', 'is', null);
+        .neq('id', _uid).not('profession', 'is', null);
     if (filter.isNotEmpty) q = q.ilike('profession', '%$filter%');
-    final rows = await q.range(page * size, page * size + size - 1);
+    var rows = await q.range(page * size, page * size + size - 1);
+    // Fallback page 0 sans filtre : tous profils (évite section vide)
+    if (rows.isEmpty && filter.isEmpty && page == 0) {
+      rows = await _db.from('profiles').select(_profileCols).neq('id', _uid).limit(size);
+    }
     return rows.map<DiscoveryItem>((m) => DiscoveryItem.fromProfile(Map<String, dynamic>.from(m), DiscoveryKind.talent)).toList();
   }, const []);
 
