@@ -1,7 +1,6 @@
 // lib/presentation/network/widgets/mix/smart_mix_sliver.dart
-// Moteur du « Mix Intelligent » : intercale posts classiques, cartes dédiées,
-// carrousels, suggestions, sondages, météo et Reels (MILIEU de flux uniquement).
-// Ordre stable (rotation quotidienne déterministe) → aucun saut visuel au rebuild.
+// Moteur du « Mix Intelligent » — logique existante inchangée.
+// + Hook d'extension découverte optionnel (null = comportement iso strict).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -23,9 +22,11 @@ class SmartMixSliver extends ConsumerWidget {
   final Widget Function(BuildContext, NetworkPost, bool isFirst) postBuilder;
   final void Function(NetworkConnection) onConnect;
   final Widget emptyState;
+  final Widget? Function(BuildContext, int)? discoveryBuilder; // ← extension optionnelle
 
   const SmartMixSliver({super.key, required this.posts, required this.suggestions,
-    required this.currentUserId, required this.postBuilder, required this.onConnect, required this.emptyState});
+    required this.currentUserId, required this.postBuilder, required this.onConnect, required this.emptyState,
+    this.discoveryBuilder});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -78,33 +79,27 @@ class SmartMixSliver extends ConsumerWidget {
     MixEntry reels(int band) => (c) => MixReelsBand(posts: visPosts, thidia: videos, offset: band * 8);
     MixEntry sugg(int slice) => (c) {
       if (suggestions.isEmpty) return const SizedBox.shrink();
-      if (slice > 0 && suggestions.length <= 6) return const SizedBox.shrink(); // pas de bande dupliquée
+      if (slice > 0 && suggestions.length <= 6) return const SizedBox.shrink();
       final start = slice * 6;
-      final users = start < suggestions.length
-          ? suggestions.skip(start).take(6).toList()
-          : suggestions.take(6).toList();
+      final users = start < suggestions.length ? suggestions.skip(start).take(6).toList() : suggestions.take(6).toList();
       return MixSuggestionsBand(users: users, onConnect: onConnect, onOpenProfile: (id) => c.push('/network/profile/$id'));
     };
     MixEntry carousel(String title, IconData icon, Color color, List<HubMixItem> items, String route) =>
-        (c) => MixCarouselBand(title: title, icon: icon, color: color, items: items,
-            onOpen: (it) => showMixQuickSheet(c, it), seeAllRoute: route);
+        (c) => MixCarouselBand(title: title, icon: icon, color: color, items: items, onOpen: (it) => showMixQuickSheet(c, it), seeAllRoute: route);
 
     if (filter == 'all') {
-      queue.add((c) => const MixWeatherCard());            // après 2 posts
-      addCard(at(info, 0));                                 // après 4 posts
-      queue.add(reels(0));                                  // après 6 posts → MILIEU de scroll
-      if (market.length >= 3) {
-        queue.add(carousel('THIX Market · À la une', Icons.storefront_rounded, Ent.green, market.take(8).toList(), '/market'));
-      } else { addCard(at(market, 0)); }
+      queue.add((c) => const MixWeatherCard());
+      addCard(at(info, 0));
+      queue.add(reels(0));
+      if (market.length >= 3) { queue.add(carousel('THIX Market · À la une', Icons.storefront_rounded, Ent.green, market.take(8).toList(), '/market')); }
+      else { addCard(at(market, 0)); }
       addCard(at(opps, 0));
       queue.add(sugg(0));
       addCard(at(events, 0));
       addCard(at(polls, 0));
       addCard(at(formations, 0));
       final learn = [...events.skip(1), ...formations.skip(1)];
-      if (learn.length >= 3) {
-        queue.add(carousel('Événements & Formations', Icons.event_rounded, Ent.greenDeep, learn.take(8).toList(), '/thix-event'));
-      }
+      if (learn.length >= 3) queue.add(carousel('Événements & Formations', Icons.event_rounded, Ent.greenDeep, learn.take(8).toList(), '/thix-event'));
       addCard(at(info, 1));
       queue.add(reels(1));
       addCard(at(opps, 1));
@@ -135,7 +130,7 @@ class SmartMixSliver extends ConsumerWidget {
       if (videos.length + visPosts.length > 8) queue.add(reels(1));
     }
 
-    // Interleaving : 1 injection toutes les 2 publications (cadence aérée).
+    // Interleaving existant : 1 injection toutes les 2 publications.
     final includePosts = filter == 'all' || filter == 'news' || filter == 'videos';
     final entries = <MixEntry>[];
     var q = 0;
@@ -144,7 +139,14 @@ class SmartMixSliver extends ConsumerWidget {
         final p = visPosts[i];
         final first = entries.isEmpty;
         entries.add((c) => postBuilder(c, p, first));
-        if ((i + 1) % 2 == 0 && q < queue.length) entries.add(queue[q++]);
+        final injectedQueue = (i + 1) % 2 == 0 && q < queue.length;
+        if (injectedQueue) entries.add(queue[q++]);
+        // Extension découverte (null-safe) : uniquement filtre « Tout »,
+        // jamais juste après une carte du mix (pas de 2 promos de suite).
+        if (discoveryBuilder != null && filter == 'all' && (i + 1) % 3 == 0 && !injectedQueue) {
+          final idx = i;
+          entries.add((c) => discoveryBuilder!(c, idx) ?? const SizedBox.shrink());
+        }
       }
     }
     while (q < queue.length) { entries.add(queue[q++]); }
