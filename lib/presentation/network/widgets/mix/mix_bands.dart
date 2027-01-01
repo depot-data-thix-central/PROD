@@ -279,7 +279,12 @@ class MixWeatherCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(weatherProvider);
-    final spot = ref.watch(weatherLocationProvider);
+    final spot = ref.watch(weatherLocationProvider).valueOrNull;
+    if (spot == null) {
+      return Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: Container(height: 74, decoration: BoxDecoration(color: Ent.card(context), borderRadius: BorderRadius.circular(18)),
+          child: const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Ent.green)))));
+    }
     return async.when(
       loading: () => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
         child: Container(height: 74, decoration: BoxDecoration(color: Ent.card(context), borderRadius: BorderRadius.circular(18)),
@@ -306,21 +311,31 @@ class MixWeatherCard extends ConsumerWidget {
               const SizedBox(width: 12),
               Text('$temp°', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Colors.white, height: 1)),
               const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(spot.city, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: Colors.white)),
-                Text('${w.label}${tmin != null && tmax != null ? ' · $tmin° / $tmax°' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.75))),
-              ])),
+              // ✅ Tap sur la ville → choisir sa ville (recherche mondiale)
+              Expanded(child: GestureDetector(
+                onTap: () => showWeatherLocationSheet(context),
+                behavior: HitTestBehavior.opaque,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Row(children: [
+                    Flexible(child: Text(spot.city, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: Colors.white))),
+                    const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.edit_location_alt_outlined, size: 11, color: Colors.white54)),
+                  ]),
+                  Text('${w.label}${tmin != null && tmax != null ? ' · $tmin°/$tmax°' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.75))),
+                  Text(spot.sourceLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.5))),
+                ]),
+              )),
               GestureDetector(
                 onTap: () async {
                   HapticFeedback.selectionClick();
-                  final ok = await useMyLocationForWeather(ref);
+                  final ok = await ref.read(weatherLocationProvider.notifier).useGps();
                   if (!ok && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                       behavior: SnackBarBehavior.floating, backgroundColor: Ent.ink,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
-                      content: const Text('Localisation indisponible')));
+                      content: const Text('GPS indisponible — touchez le nom de la ville pour la choisir')));
                   }
                 },
                 child: Container(width: Ent.hitMin, height: Ent.hitMin,
