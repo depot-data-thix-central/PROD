@@ -1,11 +1,14 @@
 // lib/presentation/chat/chat_list_page.dart
 //
-// ChatListPage — v6.0 « FUSION PREMIUM VERTE »
-// ✅ Design 100 % aligné sur la homepage THIX HUB (vert NYIKA + noir)
-// ✅ Tokens Ct = miroir exact de Ent (gradient #22C55E → #15803D)
-// ✅ Header verre dépoli + logo T gradient + THIX• Chat
-// ✅ Tuiles & nav bottom reconstruites en vert (FAB central, soulignement vert)
-// ✅ Logique v5.4 conservée à 100 % (verrou, brouillons, escalades, archivage…)
+// ChatListPage — v7.0 « FUSION HUB NEUTRE »
+// ✅ Design 100 % aligné sur NetworkProHome : encre #111111 / blanc, verre
+//    dépoli blur 22 alpha 0.82, pills rayon 28, soft #F4F4F5, lignes #E8E8EA.
+// ✅ FINI le vert décoratif : vert (#16A34A) = sémantique (en ligne / succès),
+//    rouge #E5484D = danger / badges non-lus, or #F59E0B = mute / alertes.
+// ✅ Header verre + logo T encre, nav bottom PLATE en verre (comme la home),
+//    FAB central encre, chips actives encre, tuiles hairline.
+// ✅ Logique v6 conservée à 100 % (verrou, brouillons, escalades, archivage,
+//    demandes de connexion, swipe, sélection groupée, compteurs…).
 //
 
 import 'dart:async';
@@ -39,46 +42,25 @@ import 'new_conversation_page.dart';
 import 'widgets/chat_list_widgets.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
-// DESIGN TOKENS — MIROIR EXACT DE Ent (homepage THIX HUB, vert NYIKA + noir)
+// DESIGN TOKENS — MIROIR EXACT DE _Ui (NetworkProHome)
 // ════════════════════════════════════════════════════════════════════════════
 class Ct {
   Ct._();
 
-  // Base neutre = Ent
-  static const Color ink     = Color(0xFF0A0A0B);
-  static const Color inkSoft = Color(0xFF1F2023);
-  static const Color slate   = Color(0xFF6B7280); // = Ent.zinc
-  static const Color slateLt = Color(0xFF9CA3AF); // = Ent.zincLight
-  static const Color mist    = Color(0xFFE5E7EB);
+  // Encre constante (snackbars, ombres) — comme les toasts de la home.
+  static const Color ink = Color(0xFF111111);
 
-  // Accent VERT NYIKA (= Ent.green / greenDeep / greenSoft)
-  static const Color accent     = Color(0xFF16A34A);
-  static const Color accentDp   = Color(0xFF15803D);
-  static const Color accentSoft = Color(0xFF4ADE80);
-  static const Color accentPale = Color(0xFFDCFCE7); // = Ent.greenPale
+  // Gris neutres home
+  static const Color slate   = Color(0xFF6B6B70); // = _Ui.grey clair
+  static const Color slateLt = Color(0xFFA1A1AA); // = _Ui.grey sombre
+  static const Color mist    = Color(0xFFE8E8EA); // = _Ui.line clair
 
-  // Pastels homepage
-  static const Color mint  = Color(0xFFE5F6EB);
-  static const Color rose  = Color(0xFFFBE9EC);
-  static const Color amber = Color(0xFFFDF3E0);
-  static const Color lilas = Color(0xFFF3E8FF);
-
-  // Sémantique (= Ent.live pour le rouge)
-  static const Color danger  = Color(0xFFE5484D);
-  static const Color warning = Color(0xFFB54708);
-  static const Color success = accent;
-  static const Color online  = accent;
+  // Sémantique (SEULES couleurs hors neutre)
+  static const Color danger  = Color(0xFFE5484D); // live / danger / non-lus
+  static const Color success = Color(0xFF16A34A); // succès
+  static const Color online  = Color(0xFF16A34A); // présence en ligne
+  static const Color warning = Color(0xFFF59E0B); // or home (mute, alertes)
   static const Color star    = Color(0xFFF59E0B);
-
-  // Dégradés homepage
-  static const LinearGradient brandGradient = LinearGradient(
-    colors: [Color(0xFF22C55E), accentDp],
-    begin: Alignment.topLeft, end: Alignment.bottomRight,
-  );
-  static const Gradient storyRing = LinearGradient(
-    colors: [Color(0xFF22C55E), accentSoft, accentDp],
-    begin: Alignment.topLeft, end: Alignment.bottomRight,
-  );
 
   // Rayons (= Ent)
   static const double rSm = 10, rMd = 14, rLg = 16, rXl = 20, rPill = 28;
@@ -91,13 +73,16 @@ class Ct {
       [BoxShadow(color: base.withValues(alpha: a), blurRadius: blur, offset: Offset(0, y))];
 
   static bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-  static Color surface(BuildContext c) => isDark(c) ? const Color(0xFF0E0F11) : const Color(0xFFF4F8F5);
-  static Color card(BuildContext c) => isDark(c) ? const Color(0xFF17181C) : Colors.white;
-  static Color textMain(BuildContext c) => isDark(c) ? const Color(0xFFF5F6F7) : ink;
+  static Color surface(BuildContext c) => isDark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color card(BuildContext c) => surface(c);
+  static Color soft(BuildContext c) => isDark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color textMain(BuildContext c) => isDark(c) ? Colors.white : ink;
   static Color textSecondary(BuildContext c) => isDark(c) ? slateLt : slate;
-  static Color border(BuildContext c) =>
-      isDark(c) ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE7E9EE);
-  static Color searchBg(BuildContext c) => isDark(c) ? inkSoft : const Color(0xFFF1F4F9);
+  static Color border(BuildContext c) => isDark(c) ? const Color(0xFF2C2C2E) : mist;
+  static Color searchBg(BuildContext c) => soft(c);
+
+  /// Couleur lisible POSÉE SUR un fond encre (FAB, chips actives, boutons).
+  static Color onInk(BuildContext c) => isDark(c) ? Colors.black : Colors.white;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -107,7 +92,7 @@ final _connRequestsProvider = StateProvider<List<ConnectionRequest>>((ref) => []
 final _connRequestsLoadingProvider = StateProvider<bool>((ref) => false);
 
 // ═══════════════════════════════════════════════════════════════════════════
-// VERRE DÉPOLI (= EntGlass)
+// VERRE DÉPOLI (= EntGlass home : blur 22, alpha 0.82, hairline, pas d'ombre)
 // ════════════════════════════════════════════════════════════════════════════
 class CtGlass extends StatelessWidget {
   final Widget child;
@@ -115,11 +100,10 @@ class CtGlass extends StatelessWidget {
   final double alpha;
   final double blur;
   final EdgeInsetsGeometry? padding;
-  const CtGlass({super.key, required this.child, this.radius = Ct.rLg, this.alpha = 0.72, this.blur = 14, this.padding});
+  const CtGlass({super.key, required this.child, this.radius = Ct.rLg, this.alpha = 0.82, this.blur = 22, this.padding});
 
   @override
   Widget build(BuildContext context) {
-    final dark = Ct.isDark(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
@@ -127,12 +111,11 @@ class CtGlass extends StatelessWidget {
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: (dark ? Ct.inkSoft : Colors.white).withValues(alpha: dark ? math.min(alpha, 0.85) : alpha),
+            color: Ct.surface(context).withValues(alpha: alpha),
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: dark ? Colors.white.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.9), width: 1),
-            boxShadow: Ct.shadow(Ct.ink, a: dark ? 0.30 : 0.06),
+            border: Border.all(color: Ct.border(context)),
           ),
-          child: child,
+          child: Material(type: MaterialType.transparency, child: child),
         ),
       ),
     );
@@ -140,7 +123,7 @@ class CtGlass extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// LOGO THIX (= _ThixLogo homepage)
+// LOGO THIX — encre neutre (plus de gradient vert)
 // ════════════════════════════════════════════════════════════════════════════
 class _CtLogo extends StatelessWidget {
   final double size;
@@ -149,10 +132,14 @@ class _CtLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: size, height: size,
-      decoration: BoxDecoration(gradient: Ct.brandGradient, borderRadius: BorderRadius.circular(size * 0.32), boxShadow: Ct.shadow(Ct.accentDp, a: 0.35, blur: 10, y: 3)),
+      decoration: BoxDecoration(
+        color: Ct.textMain(context),
+        borderRadius: BorderRadius.circular(size * 0.32),
+        boxShadow: Ct.shadow(Ct.ink, a: 0.15, blur: 8, y: 2),
+      ),
       child: Stack(children: [
-        Center(child: Text('T', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: size * 0.54, height: 1))),
-        Positioned(top: size * 0.16, right: size * 0.16, child: Container(width: size * 0.14, height: size * 0.14, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle))),
+        Center(child: Text('T', style: TextStyle(color: Ct.onInk(context), fontWeight: FontWeight.w900, fontSize: size * 0.54, height: 1))),
+        Positioned(top: size * 0.16, right: size * 0.16, child: Container(width: size * 0.14, height: size * 0.14, decoration: BoxDecoration(color: Ct.onInk(context), shape: BoxShape.circle))),
       ]),
     );
   }
@@ -267,8 +254,14 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
   }
 
   // ==========================================================================
-  // 🟢 AVATAR EN LIGNE — anneau story VERT (style homepage _StoryCircle)
+  // 🟢 AVATAR EN LIGNE — anneau ENCRE (story home), point vert sémantique
   // ==========================================================================
+  Widget _initialBox(String label) => Container(
+    color: Ct.soft(context),
+    child: Center(child: Text(ChatListValidators.safeInitial(label),
+      style: TextStyle(color: Ct.textSecondary(context), fontWeight: FontWeight.w800, fontSize: 16))),
+  );
+
   Widget _onlineAvatarNode({required String label, required String? avatarUrl, required VoidCallback onTap}) {
     return Semantics(
       button: true,
@@ -283,15 +276,15 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
               Container(
                 width: 56, height: 56,
                 padding: const EdgeInsets.all(2.5),
-                decoration: const BoxDecoration(shape: BoxShape.circle, gradient: Ct.storyRing),
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ct.textMain(context), width: 2)),
                 child: Container(
                   decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ct.surface(context), width: 2)),
                   child: ClipOval(
                     child: avatarUrl != null
                         ? CachedNetworkImage(imageUrl: avatarUrl, fit: BoxFit.cover, memCacheWidth: 140,
-                            placeholder: (_, __) => Container(color: Ct.mist),
-                            errorWidget: (_, __, ___) => Container(color: Ct.accentPale, child: Center(child: Text(ChatListValidators.safeInitial(label), style: const TextStyle(color: Ct.accentDp, fontWeight: FontWeight.w800, fontSize: 16)))))
-                        : Container(color: Ct.accentPale, child: Center(child: Text(ChatListValidators.safeInitial(label), style: const TextStyle(color: Ct.accentDp, fontWeight: FontWeight.w800, fontSize: 16)))),
+                            placeholder: (_, __) => Container(color: Ct.soft(context)),
+                            errorWidget: (_, __, ___) => _initialBox(label))
+                        : _initialBox(label),
                   ),
                 ),
               ),
@@ -519,14 +512,14 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
       builder: (ctx) => Container(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.62),
-        decoration: BoxDecoration(color: Ct.card(ctx), borderRadius: const BorderRadius.vertical(top: Radius.circular(26)), boxShadow: Ct.shadow(Ct.ink, a: 0.25, blur: 24, y: -4)),
+        decoration: BoxDecoration(color: Ct.card(ctx), borderRadius: const BorderRadius.vertical(top: Radius.circular(24))),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: Ct.s3),
-          Container(width: 36, height: 4, decoration: BoxDecoration(color: Ct.slateLt.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(4))),
+          Container(width: 36, height: 4, decoration: BoxDecoration(color: Ct.border(ctx), borderRadius: BorderRadius.circular(4))),
           Padding(
             padding: const EdgeInsets.fromLTRB(Ct.s5, Ct.s4, Ct.s5, Ct.s4),
             child: Row(children: [
-              Container(padding: const EdgeInsets.all(Ct.s2), decoration: BoxDecoration(color: Ct.accentPale, borderRadius: BorderRadius.circular(Ct.rSm)), child: const Icon(Icons.notifications_rounded, color: Ct.accentDp, size: 20)),
+              Container(padding: const EdgeInsets.all(Ct.s2), decoration: BoxDecoration(color: Ct.soft(ctx), borderRadius: BorderRadius.circular(Ct.rSm)), child: Icon(Icons.notifications_rounded, color: Ct.textMain(ctx), size: 20)),
               const SizedBox(width: Ct.s3),
               Text(_s(ctx, 'chatlist_notifications'), style: ThixPolicy.h3Style.copyWith(fontWeight: FontWeight.w900, letterSpacing: -0.3, color: Ct.textMain(ctx))),
             ]),
@@ -535,7 +528,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
           Flexible(
             child: ListView(shrinkWrap: true, children: [
               if (newConnections > 0)
-                _notifTile(ctx, icon: Icons.person_add_alt_1_rounded, color: Ct.accent,
+                _notifTile(ctx, icon: Icons.person_add_alt_1_rounded, color: Ct.textMain(ctx),
                   title: _s(ctx, 'chatlist_new_connections', args: ['$newConnections']),
                   subtitle: _s(ctx, 'chatlist_see_in_list', fb: 'Voir dans la liste des discussions'),
                   onTap: () => Navigator.pop(ctx)),
@@ -548,7 +541,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                   title: _s(ctx, 'chatlist_missed_calls', args: ['$missedCalls']), subtitle: _s(ctx, 'chatlist_tap_to_view'),
                   onTap: () { Navigator.pop(ctx); _navigateTo(2); }),
               if (totalUnread > 0)
-                _notifTile(ctx, icon: Icons.done_all_rounded, color: Ct.accentDp,
+                _notifTile(ctx, icon: Icons.done_all_rounded, color: Ct.textMain(ctx),
                   title: _s(ctx, 'chatlist_mark_all_read'), subtitle: '$totalUnread ${_s(ctx, 'chatlist_unread_label')}',
                   onTap: () { Navigator.pop(ctx); _markAllAsRead(); }),
               if (empty)
@@ -567,9 +560,9 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       context: context, backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
         padding: EdgeInsets.fromLTRB(Ct.s5, Ct.s3, Ct.s5, Ct.s6 + MediaQuery.of(ctx).padding.bottom),
-        decoration: BoxDecoration(color: Ct.card(ctx), borderRadius: const BorderRadius.vertical(top: Radius.circular(26)), boxShadow: Ct.shadow(Ct.ink, a: 0.25, blur: 24, y: -4)),
+        decoration: BoxDecoration(color: Ct.card(ctx), borderRadius: const BorderRadius.vertical(top: Radius.circular(24))),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 36, height: 4, decoration: BoxDecoration(color: Ct.slateLt.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(4))),
+          Container(width: 36, height: 4, decoration: BoxDecoration(color: Ct.border(ctx), borderRadius: BorderRadius.circular(4))),
           const SizedBox(height: Ct.s5),
           _sheetOpt(ctx, Icons.chat_bubble_outline_rounded, _s(ctx, 'chatlist_new_discussion'), _s(ctx, 'chatlist_start_private'),
             () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NewConversationPage()))),
@@ -592,16 +585,16 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
           borderRadius: BorderRadius.circular(Ct.rLg),
           child: Container(
             padding: const EdgeInsets.all(Ct.s4),
-            decoration: BoxDecoration(color: Ct.surface(ctx), border: Border.all(color: Ct.border(ctx)), borderRadius: BorderRadius.circular(Ct.rLg)),
+            decoration: BoxDecoration(color: Ct.card(ctx), border: Border.all(color: Ct.border(ctx)), borderRadius: BorderRadius.circular(Ct.rLg)),
             child: Row(children: [
-              Container(width: Ct.hitMin + 8, height: Ct.hitMin + 8, decoration: BoxDecoration(color: Ct.accentPale, borderRadius: BorderRadius.circular(Ct.rMd)), child: Icon(icon, size: 22, color: Ct.accentDp)),
+              Container(width: Ct.hitMin + 8, height: Ct.hitMin + 8, decoration: BoxDecoration(color: Ct.soft(ctx), borderRadius: BorderRadius.circular(Ct.rMd)), child: Icon(icon, size: 22, color: Ct.textMain(ctx))),
               const SizedBox(width: Ct.s4),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(title, style: ThixPolicy.titleStyle.copyWith(fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: -0.2, color: Ct.textMain(ctx))),
                 const SizedBox(height: 2),
                 Text(subtitle, style: ThixPolicy.bodySmallStyle.copyWith(fontSize: 12, fontWeight: ThixPolicy.medium, color: Ct.textSecondary(ctx))),
               ])),
-              const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Ct.accent),
+              Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Ct.textMain(ctx)),
             ]),
           ),
         ),
@@ -610,7 +603,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
   }
 
   // ==========================================================================
-  // APERÇU (logique inchangée — couleurs vertes)
+  // APERÇU (logique inchangée — couleurs sémantiques uniquement)
   // ==========================================================================
   ChatListPreview _buildPreview(ChatConversation conv, String me) {
     final ctx = context;
@@ -658,7 +651,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       conv.isEscalation && (conv.unreadCount > 0 || (conv.escalatedByName?.isNotEmpty ?? false));
 
   // ==========================================================================
-  // MENU CONTEXTUEL (logique inchangée — habillage vert)
+  // MENU CONTEXTUEL (logique inchangée — habillage neutre)
   // ==========================================================================
   void _showContextMenu(ChatConversation conv) {
     HapticFeedback.mediumImpact();
@@ -668,19 +661,19 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
       builder: (ctx) => Container(
         padding: EdgeInsets.fromLTRB(Ct.s5, Ct.s3, Ct.s5, Ct.s6 + MediaQuery.of(ctx).padding.bottom),
-        decoration: BoxDecoration(color: Ct.card(ctx), borderRadius: const BorderRadius.vertical(top: Radius.circular(26)), boxShadow: Ct.shadow(Ct.ink, a: 0.25, blur: 24, y: -4)),
+        decoration: BoxDecoration(color: Ct.card(ctx), borderRadius: const BorderRadius.vertical(top: Radius.circular(24))),
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 36, height: 4, decoration: BoxDecoration(color: Ct.slateLt.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(4))),
+            Container(width: 36, height: 4, decoration: BoxDecoration(color: Ct.border(ctx), borderRadius: BorderRadius.circular(4))),
             const SizedBox(height: Ct.s4),
             Row(children: [
               Container(
                 padding: const EdgeInsets.all(2),
-                decoration: const BoxDecoration(shape: BoxShape.circle, gradient: Ct.storyRing),
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ct.border(ctx), width: 1.4)),
                 child: CircleAvatar(
-                  radius: 24, backgroundColor: Ct.accentPale,
+                  radius: 24, backgroundColor: Ct.soft(ctx),
                   backgroundImage: avatar != null ? CachedNetworkImageProvider(avatar) : null,
-                  child: avatar == null ? Text(ChatListValidators.safeInitial(conv.displayName), style: ThixPolicy.h3Style.copyWith(color: Ct.accentDp)) : null,
+                  child: avatar == null ? Text(ChatListValidators.safeInitial(conv.displayName), style: ThixPolicy.h3Style.copyWith(color: Ct.textSecondary(ctx))) : null,
                 ),
               ),
               const SizedBox(width: Ct.s3),
@@ -693,14 +686,14 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
               icon: conv.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
               label: conv.isPinned ? _s(ctx, 'chatlist_unpin') : _s(ctx, 'chatlist_pin'),
               subtitle: conv.isPinned ? _s(ctx, 'chatlist_unpin_subtitle') : _s(ctx, 'chatlist_pin_subtitle', args: ['$_kMaxPinned']),
-              color: Ct.accent,
+              color: Ct.textMain(ctx),
               enabled: !conv.isPinned ? ref.read(chatListProvider).canPin : true,
               onTap: () { Navigator.pop(ctx); _guard(() => notifier.togglePin(conv.id)); }),
             _ctxItem(ctx,
               icon: conv.isArchived ? Icons.unarchive_rounded : Icons.archive_outlined,
               label: conv.isArchived ? _s(ctx, 'chatlist_unarchive') : _s(ctx, 'chatlist_archive'),
               subtitle: conv.isArchived ? _s(ctx, 'chatlist_unarchive_subtitle') : _s(ctx, 'chatlist_archive_subtitle'),
-              color: Ct.accentDp,
+              color: Ct.textMain(ctx),
               onTap: () { Navigator.pop(ctx); _guard(() => notifier.toggleArchive(conv.id)); }),
             _ctxItem(ctx,
               icon: conv.isCurrentlyMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
@@ -738,8 +731,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                     title: Text(_s(dctx, 'chatlist_lock_confirm_title'), style: ThixPolicy.titleStyle.copyWith(color: Ct.textMain(dctx))),
                     content: Text(_s(dctx, 'chatlist_lock_confirm_message_pwd'), style: ThixPolicy.bodyStyle.copyWith(color: Ct.textSecondary(dctx))),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text(_s(dctx, 'common_cancel'))),
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Ct.danger), onPressed: () => Navigator.pop(dctx, true), child: Text(_s(dctx, 'chatlist_lock'), style: const TextStyle(color: Colors.white))),
+                      TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text(_s(dctx, 'common_cancel'), style: TextStyle(color: Ct.textSecondary(dctx)))),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: Ct.danger, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ct.rPill))),
+                        onPressed: () => Navigator.pop(dctx, true),
+                        child: Text(_s(dctx, 'chatlist_lock'), style: const TextStyle(color: Colors.white))),
                     ],
                   ),
                 );
@@ -751,7 +747,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                 icon: Icons.mark_unread_chat_alt_rounded,
                 label: _s(ctx, 'chatlist_mark_unread'),
                 subtitle: _s(ctx, 'chatlist_mark_unread_subtitle'),
-                color: Ct.accent,
+                color: Ct.textMain(ctx),
                 onTap: () { Navigator.pop(ctx); _guard(() => notifier.markAsUnread(conv.id)); }),
             Divider(height: 1, color: Ct.border(ctx)),
             _ctxItem(ctx,
@@ -796,9 +792,9 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       context: context, backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
         padding: EdgeInsets.fromLTRB(Ct.s5, Ct.s3, Ct.s5, Ct.s6 + MediaQuery.of(ctx).padding.bottom),
-        decoration: BoxDecoration(color: Ct.card(ctx), borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        decoration: BoxDecoration(color: Ct.card(ctx), borderRadius: const BorderRadius.vertical(top: Radius.circular(24))),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 36, height: 4, decoration: BoxDecoration(color: Ct.slateLt.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(4))),
+          Container(width: 36, height: 4, decoration: BoxDecoration(color: Ct.border(ctx), borderRadius: BorderRadius.circular(4))),
           const SizedBox(height: Ct.s4),
           Text(_s(ctx, 'chatlist_mute_title'), style: ThixPolicy.titleStyle.copyWith(fontWeight: FontWeight.w900, fontSize: 16, color: Ct.textMain(ctx))),
           const SizedBox(height: Ct.s4),
@@ -813,7 +809,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
   Widget _muteOption(BuildContext ctx, String label, Duration? duration, String convId) {
     return ListTile(
       title: Text(label, style: ThixPolicy.titleStyle.copyWith(color: Ct.textMain(ctx))),
-      leading: const Icon(Icons.timer_outlined, color: Ct.accentDp),
+      leading: Icon(Icons.timer_outlined, color: Ct.textMain(ctx)),
       onTap: () async {
         Navigator.pop(ctx);
         await _guard(() => ref.read(chatListProvider.notifier).toggleMute(convId, duration: duration));
@@ -831,8 +827,11 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
         title: Text(_s(ctx, 'chatlist_delete_title'), style: ThixPolicy.titleStyle.copyWith(color: Ct.textMain(ctx))),
         content: Text(_s(ctx, 'chatlist_delete_message'), style: ThixPolicy.bodyStyle.copyWith(color: Ct.textSecondary(ctx))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_s(ctx, 'common_cancel'))),
-          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Ct.danger), onPressed: () => Navigator.pop(ctx, true), child: Text(_s(ctx, 'common_delete'), style: const TextStyle(color: Colors.white))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_s(ctx, 'common_cancel'), style: TextStyle(color: Ct.textSecondary(ctx)))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Ct.danger, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ct.rPill))),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(_s(ctx, 'common_delete'), style: const TextStyle(color: Colors.white))),
         ],
       ),
     );
@@ -847,7 +846,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
   }
 
   // ==========================================================================
-  // BARRE D'ACTIONS GROUPÉES (verte)
+  // BARRE D'ACTIONS GROUPÉES (verre neutre)
   // ==========================================================================
   Widget _buildBulkActionsBar() {
     final state = ref.watch(chatListProvider);
@@ -856,17 +855,17 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       bottom: 16 + MediaQuery.of(context).padding.bottom,
       left: 16, right: 16,
       child: CtGlass(
-        radius: 22, alpha: 0.96,
+        radius: 22, alpha: 0.94,
         padding: const EdgeInsets.symmetric(horizontal: Ct.s4, vertical: Ct.s2),
         child: Row(children: [
           Expanded(child: Text(_s(context, 'chatlist_selected_count', args: ['${state.selectedIds.length}']), style: ThixPolicy.titleStyle.copyWith(fontWeight: FontWeight.w900, color: Ct.textMain(context)))),
           IconButton(
-            icon: const Icon(Icons.archive_outlined, color: Ct.accentDp),
+            icon: Icon(Icons.archive_outlined, color: Ct.textMain(context)),
             tooltip: _s(context, 'chatlist_archive'),
             onPressed: () async { await _guard(() => notifier.bulkArchive()); _showSuccess(_s(context, 'chatlist_bulk_archived')); },
           ),
           IconButton(
-            icon: const Icon(Icons.done_all_rounded, color: Ct.accent),
+            icon: Icon(Icons.done_all_rounded, color: Ct.textMain(context)),
             tooltip: _s(context, 'chatlist_mark_read'),
             onPressed: () async { await _guard(() => notifier.bulkMarkAsRead()); _showSuccess(_s(context, 'chatlist_bulk_marked_read')); },
           ),
@@ -878,11 +877,15 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                 context: context,
                 builder: (ctx) => AlertDialog(
                   backgroundColor: Ct.card(ctx),
-                  title: Text(_s(ctx, 'chatlist_delete_title')),
-                  content: Text(_s(ctx, 'chatlist_bulk_delete_confirm', args: ['${state.selectedIds.length}'])),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ct.rLg)),
+                  title: Text(_s(ctx, 'chatlist_delete_title'), style: ThixPolicy.titleStyle.copyWith(color: Ct.textMain(ctx))),
+                  content: Text(_s(ctx, 'chatlist_bulk_delete_confirm', args: ['${state.selectedIds.length}']), style: ThixPolicy.bodyStyle.copyWith(color: Ct.textSecondary(ctx))),
                   actions: [
-                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_s(ctx, 'common_cancel'))),
-                    ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Ct.danger), onPressed: () => Navigator.pop(ctx, true), child: Text(_s(ctx, 'common_delete'), style: const TextStyle(color: Colors.white))),
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_s(ctx, 'common_cancel'), style: TextStyle(color: Ct.textSecondary(ctx)))),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: Ct.danger, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ct.rPill))),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(_s(ctx, 'common_delete'), style: const TextStyle(color: Colors.white))),
                   ],
                 ),
               );
@@ -896,7 +899,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
   }
 
   // ==========================================================================
-  // SNACKBARS (pilules vertes / ink / live — style homepage)
+  // SNACKBARS (pilules : encre / live / succès sémantique — style home)
   // ==========================================================================
   void _snack(String message, Color bg, {IconData? icon, Duration? duration}) {
     if (!mounted) return;
@@ -905,7 +908,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       ..showSnackBar(SnackBar(
         content: Row(children: [
           if (icon != null) ...[Icon(icon, color: Colors.white, size: 18), const SizedBox(width: Ct.s2)],
-          Expanded(child: Text(message)),
+          Expanded(child: Text(message, style: const TextStyle(color: Colors.white))),
         ]),
         backgroundColor: bg,
         behavior: SnackBarBehavior.floating,
@@ -914,7 +917,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       ));
   }
 
-  void _showSuccess(String m) => _snack(m, Ct.accent, icon: Icons.check_circle_rounded);
+  void _showSuccess(String m) => _snack(m, Ct.success, icon: Icons.check_circle_rounded);
   void _showError(String m) { HapticFeedback.lightImpact(); _snack(m, Ct.danger, icon: Icons.error_outline_rounded, duration: const Duration(seconds: 3)); }
   void _showInfo(String m) => _snack(m, Ct.ink, duration: const Duration(seconds: 1));
 
@@ -923,12 +926,12 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
     final m = ScaffoldMessenger.of(context);
     m.hideCurrentSnackBar();
     m.showSnackBar(SnackBar(
-      content: Text(message),
+      content: Text(message, style: const TextStyle(color: Colors.white)),
       backgroundColor: Ct.ink,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ct.rPill)),
       duration: const Duration(seconds: 4),
-      action: SnackBarAction(label: _s(context, 'chatlist_undo'), textColor: Ct.accentSoft, onPressed: onUndo),
+      action: SnackBarAction(label: _s(context, 'chatlist_undo'), textColor: Colors.white, onPressed: onUndo),
     ));
   }
 
@@ -942,7 +945,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
   }
 
   // ==========================================================================
-  // 🤝 DEMANDES DE CONNEXION (compactes, masquées si vide — vert)
+  // 🤝 DEMANDES DE CONNEXION (compactes, neutres)
   // ==========================================================================
   Widget _buildConnectionRequests() {
     final requests = ref.watch(_connRequestsProvider);
@@ -951,19 +954,19 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       Padding(
         padding: const EdgeInsets.fromLTRB(Ct.s5, Ct.s2, Ct.s5, Ct.s2),
         child: Row(children: [
-          Container(padding: const EdgeInsets.all(Ct.s2 - 1), decoration: const BoxDecoration(color: Ct.accentPale, shape: BoxShape.circle), child: const Icon(Icons.person_add_alt_1_rounded, size: 14, color: Ct.accentDp)),
+          Container(padding: const EdgeInsets.all(Ct.s2 - 1), decoration: BoxDecoration(color: Ct.soft(context), shape: BoxShape.circle), child: Icon(Icons.person_add_alt_1_rounded, size: 14, color: Ct.textMain(context))),
           const SizedBox(width: Ct.s2),
           Text(_s(context, 'chatlist_connection_requests', fb: 'Demandes de connexion'), style: ThixPolicy.titleStyle.copyWith(fontWeight: FontWeight.w900, fontSize: 13.5, letterSpacing: 0.2, color: Ct.textMain(context))),
           const SizedBox(width: Ct.s2),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: Ct.s2, vertical: 2),
-            decoration: BoxDecoration(color: Ct.accentPale, borderRadius: BorderRadius.circular(Ct.rPill)),
-            child: Text('${requests.length}', style: ThixPolicy.microStyle.copyWith(fontWeight: FontWeight.w900, color: Ct.accentDp, fontSize: 11)),
+            decoration: BoxDecoration(color: Ct.soft(context), borderRadius: BorderRadius.circular(Ct.rPill)),
+            child: Text('${requests.length}', style: ThixPolicy.microStyle.copyWith(fontWeight: FontWeight.w900, color: Ct.textMain(context), fontSize: 11)),
           ),
           const Spacer(),
           GestureDetector(
             onTap: () => context.pushNamed('connections'),
-            child: Text(_s(context, 'chatlist_see_all', fb: 'Tout voir'), style: ThixPolicy.captionStyle.copyWith(fontWeight: FontWeight.w800, color: Ct.accent, decoration: TextDecoration.underline, decorationColor: Ct.accent)),
+            child: Text(_s(context, 'chatlist_see_all', fb: 'Tout voir'), style: ThixPolicy.captionStyle.copyWith(fontWeight: FontWeight.w800, color: Ct.textMain(context), decoration: TextDecoration.underline, decorationColor: Ct.textMain(context))),
           ),
         ]),
       ),
@@ -986,7 +989,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
   }
 
   // ==========================================================================
-  // 📁 LIGNE « ARCHIVÉES » (verte)
+  // 📁 LIGNE « ARCHIVÉES » (neutre)
   // ==========================================================================
   Widget _buildArchivedEntry({required int count, required bool inArchive}) {
     return Padding(
@@ -1004,14 +1007,14 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
             padding: const EdgeInsets.symmetric(horizontal: Ct.s4, vertical: Ct.s3),
             decoration: BoxDecoration(color: Ct.card(context), borderRadius: BorderRadius.circular(Ct.rMd), border: Border.all(color: Ct.border(context)), boxShadow: Ct.shadow(Ct.ink, a: 0.04, blur: 8, y: 2)),
             child: Row(children: [
-              Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: Ct.accentPale, borderRadius: BorderRadius.circular(9)), child: Icon(inArchive ? Icons.arrow_back_rounded : Icons.archive_outlined, size: 15, color: Ct.accentDp)),
+              Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: Ct.soft(context), borderRadius: BorderRadius.circular(9)), child: Icon(inArchive ? Icons.arrow_back_rounded : Icons.archive_outlined, size: 15, color: Ct.textMain(context))),
               const SizedBox(width: Ct.s3),
               Expanded(child: Text(inArchive ? _s(context, 'chatlist_back_to_chats', fb: 'Retour aux discussions') : _s(context, 'chatlist_archived_row', fb: 'Archivées'), style: ThixPolicy.titleStyle.copyWith(fontWeight: FontWeight.w800, fontSize: 14, color: Ct.textMain(context)))),
               if (!inArchive && count > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: Ct.s2 + 2, vertical: 2),
-                  decoration: BoxDecoration(color: Ct.accentPale, borderRadius: BorderRadius.circular(Ct.rPill)),
-                  child: Text('$count', style: ThixPolicy.microStyle.copyWith(fontWeight: FontWeight.w900, color: Ct.accentDp, fontSize: 11)),
+                  decoration: BoxDecoration(color: Ct.soft(context), borderRadius: BorderRadius.circular(Ct.rPill)),
+                  child: Text('$count', style: ThixPolicy.microStyle.copyWith(fontWeight: FontWeight.w900, color: Ct.textMain(context), fontSize: 11)),
                 ),
               if (!inArchive) ...[const SizedBox(width: Ct.s2), Icon(Icons.chevron_right_rounded, size: 20, color: Ct.textSecondary(context))],
             ]),
@@ -1042,13 +1045,13 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
             content: Row(children: [
               const Icon(Icons.person_add_rounded, color: Colors.white, size: 20),
               const SizedBox(width: Ct.s3),
-              Expanded(child: Text(_s(context, 'chatlist_new_connections', args: ['$now']), style: const TextStyle(fontSize: 14))),
+              Expanded(child: Text(_s(context, 'chatlist_new_connections', args: ['$now']), style: const TextStyle(fontSize: 14, color: Colors.white))),
             ]),
             backgroundColor: Ct.ink,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ct.rPill)),
             duration: const Duration(seconds: 4),
-            action: SnackBarAction(label: _s(context, 'chatlist_network'), textColor: Ct.accentSoft, onPressed: () => _navigateTo(0)),
+            action: SnackBarAction(label: _s(context, 'chatlist_network'), textColor: Colors.white, onPressed: () => _navigateTo(0)),
           ));
       }
     });
@@ -1075,7 +1078,6 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
     final inArchive = state.filterIndex == ChatFilter.archived;
     final showArchivedEntry = !searching && !_onlyEscalations &&
         (inArchive || (state.filterIndex == ChatFilter.all && state.archivedCount > 0));
-    final isDark = Ct.isDark(context);
 
     return PopScope(
       canPop: false,
@@ -1091,7 +1093,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
       },
       child: Scaffold(
         backgroundColor: Ct.surface(context),
-        // ✅ Nav bottom VERTE style homepage (FAB central gradient)
+        // ✅ Nav bottom VERRE PLATE, identique à NetworkProHome (FAB encre)
         bottomNavigationBar: state.isSelectionMode
             ? null
             : _CtBottomNav(
@@ -1104,34 +1106,18 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                 onDoubleTapChats: _scrollTop,
               ),
         body: Stack(children: [
-          // ✅ Lavage dégradé VERT en haut (= homepage)
-          Positioned(
-            top: 0, left: 0, right: 0, height: 250,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                  colors: isDark ? const [Color(0xFF12271C), Color(0xFF0E0F11)] : const [Color(0xFFDCFCE7), Color(0xFFEFF7F0), Color(0xFFF4F8F5)],
-                  stops: const [0.0, 0.6, 1.0],
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: -60, right: -60,
-            child: Container(width: 200, height: 200, decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [Ct.accentSoft.withValues(alpha: isDark ? 0.10 : 0.25), Colors.transparent]))),
-          ),
+          // ✅ Fond plat blanc/noir (plus aucun lavage vert — charte home)
           state.isLoading
-              ? const Center(child: CircularProgressIndicator(color: Ct.accent, strokeWidth: 3))
+              ? Center(child: CircularProgressIndicator(color: Ct.textMain(context), strokeWidth: 2.5))
               : RefreshIndicator(
-                  color: Ct.accent,
-                  backgroundColor: Ct.card(context),
+                  color: Ct.textMain(context),
+                  backgroundColor: Ct.surface(context),
                   onRefresh: () async { HapticFeedback.selectionClick(); _refreshAllCounters(); },
                   child: CustomScrollView(
                     controller: _scroll,
                     physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
                     slivers: [
-                      // ── App bar verre (= header homepage) ──
+                      // ── App bar verre (= header home : blur 22, alpha 0.82) ──
                       SliverAppBar(
                         pinned: true,
                         expandedHeight: kToolbarHeight + 20,
@@ -1140,10 +1126,10 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                         scrolledUnderElevation: 0,
                         flexibleSpace: ClipRect(
                           child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                            filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
                             child: Container(
                               decoration: BoxDecoration(
-                                color: (isDark ? Ct.ink : Colors.white).withValues(alpha: isDark ? 0.82 : 0.88),
+                                color: Ct.surface(context).withValues(alpha: 0.82),
                                 border: Border(bottom: BorderSide(color: Ct.border(context), width: 1)),
                               ),
                               padding: const EdgeInsets.symmetric(horizontal: Ct.s4),
@@ -1156,7 +1142,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                                   Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
                                     Text('THIX', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: Ct.textMain(context))),
                                     const SizedBox(width: 4),
-                                    Container(width: 7, height: 7, decoration: const BoxDecoration(color: Ct.accent, shape: BoxShape.circle)),
+                                    Container(width: 6, height: 6, decoration: BoxDecoration(color: Ct.textMain(context), shape: BoxShape.circle)),
                                     const SizedBox(width: 5),
                                     Text('Chat', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w300, letterSpacing: 0.4, color: Ct.textSecondary(context))),
                                   ]),
@@ -1180,7 +1166,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                         ),
                       ),
                       SliverToBoxAdapter(child: _buildSearchBarGlass()),
-                      // ── En ligne (anneaux story verts) ──
+                      // ── En ligne (anneau encre + point vert sémantique) ──
                       if (onlineContacts.isNotEmpty)
                         SliverToBoxAdapter(
                           child: Padding(
@@ -1226,8 +1212,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
                         sliver: _chatListSliver(state, currentUserId, currentUserName, onlineUserIds.onlineUserIds),
                       ),
                       if (state.isLoadingMore)
-                        const SliverToBoxAdapter(
-                          child: Padding(padding: EdgeInsets.symmetric(vertical: 28), child: Center(child: CircularProgressIndicator(color: Ct.accent, strokeWidth: 3))),
+                        SliverToBoxAdapter(
+                          child: Padding(padding: const EdgeInsets.symmetric(vertical: 28), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Ct.textMain(context), strokeWidth: 2)))),
                         ),
                       const SliverToBoxAdapter(child: SizedBox(height: 110)),
                     ],
@@ -1239,7 +1225,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
     );
   }
 
-  // ✅ Recherche pilule sans bordure (= homepage)
+  // ✅ Recherche pilule soft sans bordure (= composer home)
   Widget _buildSearchBarGlass() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(Ct.s5, 0, Ct.s5, Ct.s4),
@@ -1289,7 +1275,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
         child: Container(
           margin: const EdgeInsets.fromLTRB(Ct.s5, 0, Ct.s5, Ct.s3),
           padding: const EdgeInsets.symmetric(horizontal: Ct.s4, vertical: Ct.s3),
-          decoration: BoxDecoration(color: Ct.danger.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(Ct.rMd), border: Border.all(color: Ct.danger.withValues(alpha: 0.25))),
+          decoration: BoxDecoration(color: Ct.danger.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(Ct.rMd), border: Border.all(color: Ct.danger.withValues(alpha: 0.30))),
           child: Row(children: [
             const _PulseDot(color: Ct.danger, size: 10),
             const SizedBox(width: Ct.s3),
@@ -1305,20 +1291,20 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
     return Padding(
       padding: const EdgeInsets.fromLTRB(Ct.s5, Ct.s3, Ct.s5, 0),
       child: Row(children: [
-        Container(width: 8, height: 8, decoration: const BoxDecoration(color: Ct.accent, shape: BoxShape.circle)),
+        Container(width: 8, height: 8, decoration: const BoxDecoration(color: Ct.danger, shape: BoxShape.circle)),
         const SizedBox(width: Ct.s2),
         Expanded(child: Text('$total ${_s(context, 'chatlist_unread_label')}', style: ThixPolicy.captionStyle.copyWith(fontWeight: FontWeight.w900, color: Ct.textMain(context)))),
         GestureDetector(
           onTap: _markAllAsRead,
-          child: Text(_s(context, 'chatlist_mark_all_read'), style: ThixPolicy.captionStyle.copyWith(fontWeight: FontWeight.w800, color: Ct.accent, decoration: TextDecoration.underline, decorationColor: Ct.accent)),
+          child: Text(_s(context, 'chatlist_mark_all_read'), style: ThixPolicy.captionStyle.copyWith(fontWeight: FontWeight.w800, color: Ct.textMain(context), decoration: TextDecoration.underline, decorationColor: Ct.textMain(context))),
         ),
       ]),
     );
   }
 
-  // ✅ Chips actives en DÉGRADÉ VERT (= mix tabs homepage)
+  // ✅ Chips actives ENCRE (= pills home), escalades = rouge live
   Widget _chip({required String label, required bool selected, required VoidCallback onTap, IconData? icon, Color? accent}) {
-    final base = accent ?? Ct.accent;
+    final base = accent ?? Ct.textMain(context);
     return Padding(
       padding: const EdgeInsets.only(right: Ct.s2),
       child: Semantics(
@@ -1329,19 +1315,17 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
           onTap: () { HapticFeedback.selectionClick(); onTap(); },
           borderRadius: BorderRadius.circular(Ct.rPill),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+            duration: const Duration(milliseconds: 170),
             padding: const EdgeInsets.symmetric(horizontal: 13),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              gradient: selected && accent == null ? Ct.brandGradient : null,
-              color: selected ? (accent == null ? null : base) : Ct.card(context),
+              color: selected ? base : Ct.card(context),
               borderRadius: BorderRadius.circular(Ct.rPill),
               border: Border.all(color: selected ? base : Ct.border(context), width: 1),
-              boxShadow: selected ? Ct.shadow(base, a: 0.25, blur: 8, y: 2) : null,
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (icon != null) ...[Icon(icon, size: 12, color: selected ? Colors.white : base), const SizedBox(width: 5)],
-              Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: selected ? Colors.white : Ct.textSecondary(context))),
+              if (icon != null) ...[Icon(icon, size: 12, color: selected ? (accent != null ? Colors.white : Ct.onInk(context)) : base), const SizedBox(width: 5)],
+              Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: selected ? (accent != null ? Colors.white : Ct.onInk(context)) : Ct.textSecondary(context))),
             ]),
           ),
         ),
@@ -1396,7 +1380,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 80),
           child: Column(children: [
-            Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: Ct.accent.withValues(alpha: 0.10), shape: BoxShape.circle), child: Icon(searching ? Icons.search_off_rounded : Icons.chat_bubble_outline_rounded, size: 36, color: Ct.accent)),
+            Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: Ct.soft(context), shape: BoxShape.circle), child: Icon(searching ? Icons.search_off_rounded : Icons.chat_bubble_outline_rounded, size: 36, color: Ct.textSecondary(context))),
             const SizedBox(height: Ct.s4),
             Text(
               searching
@@ -1435,7 +1419,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
           }
           final escPending = _isEscalationPending(conv);
 
-          // ✅ Tuile VERTE maison (remplace ConversationTile bleue)
+          // ✅ Tuile NEUTRE maison (hairline, badges rouges non-lus)
           final tile = RepaintBoundary(
             child: _CtConvTile(
               conv: conv,
@@ -1488,8 +1472,8 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
               }
               return false;
             },
-            background: Container(alignment: Alignment.centerLeft, padding: const EdgeInsets.only(left: Ct.s5), color: Ct.accent.withValues(alpha: 0.10), child: const Icon(Icons.done_all_rounded, color: Ct.accentDp)),
-            secondaryBackground: Container(alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: Ct.s5), color: Ct.amber, child: const Icon(Icons.archive_outlined, color: Ct.warning)),
+            background: Container(alignment: Alignment.centerLeft, padding: const EdgeInsets.only(left: Ct.s5), color: Ct.soft(context), child: const Icon(Icons.done_all_rounded, color: Ct.success)),
+            secondaryBackground: Container(alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: Ct.s5), color: Ct.soft(context), child: const Icon(Icons.archive_outlined, color: Ct.warning)),
             child: tileWithBadge,
           );
         },
@@ -1517,7 +1501,7 @@ class _ChatListPageState extends ConsumerState<ChatListPage> with WidgetsBinding
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// ✅ TUILE DE CONVERSATION VERTE (design homepage : compact, hairline, vert)
+// ✅ TUILE DE CONVERSATION NEUTRE (hairline home, badge non-lu ROUGE live)
 // ════════════════════════════════════════════════════════════════════════════
 class _CtConvTile extends StatelessWidget {
   final ChatConversation conv;
@@ -1536,10 +1520,11 @@ class _CtConvTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = Ct.textMain(context);
     final secondary = Ct.textSecondary(context);
-    final previewColor = preview.color ?? (preview.strong || unread ? Ct.textMain(context) : secondary);
+    final previewColor = preview.color ?? (preview.strong || unread ? ink : secondary);
     return Material(
-      color: isSelected ? Ct.accentPale.withValues(alpha: Ct.isDark(context) ? 0.12 : 0.55) : Ct.card(context),
+      color: isSelected ? Ct.soft(context) : Ct.card(context),
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
@@ -1547,25 +1532,28 @@ class _CtConvTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: Ct.s4, vertical: 10),
           decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Ct.border(context), width: 0.6))),
           child: Row(children: [
-            // Avatar : anneau story si en ligne, sinon hairline
+            // Avatar : anneau encre si en ligne (story home), sinon hairline
             Stack(clipBehavior: Clip.none, children: [
               Container(
                 width: 52, height: 52,
                 padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(shape: BoxShape.circle, gradient: isOnline && !conv.isGroup ? Ct.storyRing : null, color: isOnline && !conv.isGroup ? null : Ct.border(context)),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: isOnline && !conv.isGroup ? ink : Ct.border(context), width: isOnline && !conv.isGroup ? 2 : 1),
+                ),
                 child: Container(
                   decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ct.card(context), width: 1.6)),
                   child: ClipOval(
                     child: chatAvatar != null
                         ? CachedNetworkImage(imageUrl: chatAvatar!, fit: BoxFit.cover, memCacheWidth: 140,
-                            placeholder: (_, __) => Container(color: Ct.accentPale),
+                            placeholder: (_, __) => Container(color: Ct.soft(context)),
                             errorWidget: (_, __, ___) => _avatarFallback(context))
                         : _avatarFallback(context),
                   ),
                 ),
               ),
               if (isSelected)
-                Positioned(bottom: -2, right: -2, child: Container(width: 20, height: 20, decoration: BoxDecoration(gradient: Ct.brandGradient, shape: BoxShape.circle, border: Border.all(color: Ct.card(context), width: 2)), child: const Icon(Icons.check_rounded, size: 12, color: Colors.white)))
+                Positioned(bottom: -2, right: -2, child: Container(width: 20, height: 20, decoration: BoxDecoration(color: ink, shape: BoxShape.circle, border: Border.all(color: Ct.card(context), width: 2)), child: Icon(Icons.check_rounded, size: 12, color: Ct.onInk(context))))
               else if (isOnline && !conv.isGroup)
                 Positioned(bottom: 0, right: 0, child: Container(width: 13, height: 13, decoration: BoxDecoration(color: Ct.online, shape: BoxShape.circle, border: Border.all(color: Ct.card(context), width: 2)))),
             ]),
@@ -1573,22 +1561,22 @@ class _CtConvTile extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Row(children: [
-                  Expanded(child: Text(chatName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: unread ? FontWeight.w900 : FontWeight.w700, color: Ct.textMain(context), letterSpacing: -0.2))),
+                  Expanded(child: Text(chatName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: unread ? FontWeight.w900 : FontWeight.w700, color: ink, letterSpacing: -0.2))),
                   if (conv.isCurrentlyMuted) ...[Icon(Icons.volume_off_rounded, size: 13, color: secondary), const SizedBox(width: 4)],
-                  if (conv.isPinned) ...[const Icon(Icons.push_pin_rounded, size: 13, color: Ct.accent), const SizedBox(width: 4)],
+                  if (conv.isPinned) ...[Icon(Icons.push_pin_rounded, size: 13, color: ink), const SizedBox(width: 4)],
                   if (conv.isLocked) ...[Icon(Icons.lock_rounded, size: 12, color: secondary), const SizedBox(width: 4)],
-                  Text(timeText, style: TextStyle(fontSize: 10.5, fontWeight: unread ? FontWeight.w900 : FontWeight.w600, color: unread ? Ct.accentDp : secondary)),
+                  Text(timeText, style: TextStyle(fontSize: 10.5, fontWeight: unread ? FontWeight.w900 : FontWeight.w600, color: unread ? ink : secondary)),
                 ]),
                 const SizedBox(height: 3),
                 Row(children: [
                   if (preview.icon != null) ...[Icon(preview.icon, size: 14, color: preview.color ?? secondary), const SizedBox(width: 4)],
-                  if (preview.prefix != null) ...[Text('${preview.prefix} ', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Ct.accentDp))],
+                  if (preview.prefix != null) ...[Text('${preview.prefix} ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: ink))],
                   Expanded(child: Text(preview.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, height: 1.25, fontWeight: preview.strong || unread ? FontWeight.w700 : FontWeight.w500, color: previewColor))),
                   const SizedBox(width: 6),
                   if (unread)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(gradient: Ct.brandGradient, borderRadius: BorderRadius.circular(Ct.rPill), boxShadow: Ct.shadow(Ct.accent, a: 0.30, blur: 6, y: 2)),
+                      decoration: BoxDecoration(color: Ct.danger, borderRadius: BorderRadius.circular(Ct.rPill)),
                       child: Text(conv.unreadCount > 99 ? '99+' : '${conv.unreadCount}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
                     )
                   else if (conv.isArchived)
@@ -1609,17 +1597,18 @@ class _CtConvTile extends StatelessWidget {
 
   Widget _avatarFallback(BuildContext context) {
     if (conv.isGroup) {
-      return Container(color: Ct.accentPale, child: const Icon(Icons.group_rounded, size: 24, color: Ct.accentDp));
+      return Container(color: Ct.soft(context), child: Icon(Icons.group_rounded, size: 24, color: Ct.textSecondary(context)));
     }
     return Container(
-      color: Ct.accentPale,
-      child: Center(child: Text(ChatListValidators.safeInitial(chatName), style: const TextStyle(color: Ct.accentDp, fontWeight: FontWeight.w900, fontSize: 17))),
+      color: Ct.soft(context),
+      child: Center(child: Text(ChatListValidators.safeInitial(chatName), style: TextStyle(color: Ct.textSecondary(context), fontWeight: FontWeight.w900, fontSize: 17))),
     );
   }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// ✅ NAV BOTTOM VERTE (= _buildBottomNav homepage : FAB 52 gradient, trait vert)
+// ✅ NAV BOTTOM VERRE PLATE (= _buildBottomNav home : blur 22, alpha 0.82,
+//    hairline haute, 60 px, badges rouges) + FAB central ENCRE
 // ════════════════════════════════════════════════════════════════════════════
 class _CtBottomNav extends StatelessWidget {
   final int selected;
@@ -1634,23 +1623,38 @@ class _CtBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Ct.isDark(context);
-    return Container(
-      decoration: BoxDecoration(color: isDark ? Ct.inkSoft : Colors.white, borderRadius: const BorderRadius.vertical(top: Radius.circular(24)), boxShadow: Ct.shadow(Ct.ink, a: isDark ? 0.5 : 0.12, blur: 22, y: -4)),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 60,
-          child: Row(children: [
-            _CtNavTab(icon: selected == 0 ? Icons.people_alt_rounded : Icons.people_alt_outlined, label: 'Réseau', active: selected == 0, badge: networkBadge, onTap: () => onTap(0)),
-            _CtNavTab(icon: selected == 1 ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded, label: 'Discussions', active: selected == 1, badge: chatBadge, onTap: () => onTap(1), onDoubleTap: onDoubleTapChats),
-            SizedBox(width: 66, child: Center(child: Transform.translate(offset: const Offset(0, -14), child: GestureDetector(
-              onTap: () { HapticFeedback.mediumImpact(); onCreate(); },
-              child: Container(width: 52, height: 52, decoration: BoxDecoration(gradient: Ct.brandGradient, shape: BoxShape.circle, border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 2), boxShadow: Ct.shadow(Ct.accentDp, a: 0.45, blur: 16, y: 6)), child: const Icon(Icons.add_rounded, color: Colors.white, size: 25)),
-            )))),
-            _CtNavTab(icon: selected == 2 ? Icons.call_rounded : Icons.call_outlined, label: 'Appels', active: selected == 2, badge: callsBadge, onTap: () => onTap(2)),
-            _CtNavTab(icon: selected == 3 ? Icons.settings_rounded : Icons.settings_outlined, label: 'Réglages', active: selected == 3, onTap: () => onTap(3)),
-          ]),
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Ct.surface(context).withValues(alpha: 0.82),
+            border: Border(top: BorderSide(color: Ct.border(context))),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SizedBox(
+              height: 60,
+              child: Row(children: [
+                _CtNavTab(icon: selected == 0 ? Icons.people_alt_rounded : Icons.people_alt_outlined, label: 'Réseau', active: selected == 0, badge: networkBadge, onTap: () => onTap(0)),
+                _CtNavTab(icon: selected == 1 ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded, label: 'Discussions', active: selected == 1, badge: chatBadge, onTap: () => onTap(1), onDoubleTap: onDoubleTapChats),
+                SizedBox(width: 66, child: Center(child: Transform.translate(offset: const Offset(0, -12), child: GestureDetector(
+                  onTap: () { HapticFeedback.mediumImpact(); onCreate(); },
+                  child: Container(
+                    width: 50, height: 50,
+                    decoration: BoxDecoration(
+                      color: Ct.textMain(context),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Ct.surface(context), width: 2),
+                      boxShadow: Ct.shadow(Ct.ink, a: 0.20, blur: 14, y: 5),
+                    ),
+                    child: Icon(Icons.add_rounded, color: Ct.onInk(context), size: 24)),
+                )))),
+                _CtNavTab(icon: selected == 2 ? Icons.call_rounded : Icons.call_outlined, label: 'Appels', active: selected == 2, badge: callsBadge, onTap: () => onTap(2)),
+                _CtNavTab(icon: selected == 3 ? Icons.settings_rounded : Icons.settings_outlined, label: 'Réglages', active: selected == 3, onTap: () => onTap(3)),
+              ]),
+            ),
+          ),
         ),
       ),
     );
@@ -1667,22 +1671,23 @@ class _CtNavTab extends StatelessWidget {
   const _CtNavTab({required this.icon, required this.label, required this.active, required this.onTap, this.badge = 0, this.onDoubleTap});
   @override
   Widget build(BuildContext context) {
-    final isDark = Ct.isDark(context);
-    final color = active ? Ct.accent : (isDark ? Colors.white70 : Ct.ink.withValues(alpha: 0.72));
+    final color = active ? Ct.textMain(context) : Ct.textSecondary(context);
     return Expanded(
       child: GestureDetector(
         onTap: () { HapticFeedback.selectionClick(); onTap(); },
         onDoubleTap: onDoubleTap,
         behavior: HitTestBehavior.opaque,
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Stack(clipBehavior: Clip.none, children: [
-            Icon(icon, size: 21, color: color),
-            if (badge > 0)
-              Positioned(top: -4, right: -8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1), decoration: BoxDecoration(color: Ct.danger, borderRadius: BorderRadius.circular(8), border: Border.all(color: isDark ? Ct.inkSoft : Colors.white, width: 1.2)), child: Text(badge > 9 ? '9+' : '$badge', style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900)))),
-          ]),
+          Badge(
+            isLabelVisible: badge > 0,
+            backgroundColor: Ct.danger,
+            textColor: Colors.white,
+            label: Text(badge > 9 ? '9+' : '$badge', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+            child: Icon(icon, size: 22, color: color),
+          ),
           const SizedBox(height: 2),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9.5, fontWeight: active ? FontWeight.w900 : FontWeight.w600, color: color)),
-          Container(margin: const EdgeInsets.only(top: 3), width: active ? 18 : 0, height: 3, decoration: BoxDecoration(color: Ct.accent, borderRadius: BorderRadius.circular(2))),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: color)),
+          Container(margin: const EdgeInsets.only(top: 3), width: active ? 18 : 0, height: 2.5, decoration: BoxDecoration(color: Ct.textMain(context), borderRadius: BorderRadius.circular(2))),
         ]),
       ),
     );
@@ -1690,7 +1695,7 @@ class _CtNavTab extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// BADGE ESCALADE (rouge live homepage)
+// BADGE ESCALADE (rouge live / or — sémantique)
 // ════════════════════════════════════════════════════════════════════════════
 class _EscalationBadge extends StatelessWidget {
   final bool pending;
@@ -1700,14 +1705,14 @@ class _EscalationBadge extends StatelessWidget {
     final color = pending ? Ct.danger : Ct.warning;
     return Container(
       width: 20, height: 20,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Ct.card(context), width: 2), boxShadow: Ct.shadow(color, a: 0.35, blur: 6, y: 2)),
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Ct.card(context), width: 2)),
       child: const Icon(Icons.swap_vert_rounded, size: 12, color: Colors.white),
     );
   }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// BOUTON D'APP BAR (= _HeaderBtn homepage : cercle 38 #F1F4F9)
+// BOUTON D'APP BAR (cercle soft 38, icône encre, pastille rouge)
 // ════════════════════════════════════════════════════════════════════════════
 class _AppBarBtn extends StatelessWidget {
   final IconData icon;
@@ -1717,7 +1722,6 @@ class _AppBarBtn extends StatelessWidget {
   const _AppBarBtn({required this.icon, required this.semanticsLabel, required this.onTap, this.badge = false});
   @override
   Widget build(BuildContext context) {
-    final isDark = Ct.isDark(context);
     return Semantics(
       button: true,
       label: semanticsLabel,
@@ -1725,11 +1729,11 @@ class _AppBarBtn extends StatelessWidget {
         onTap: () { HapticFeedback.selectionClick(); onTap(); },
         child: Container(
           width: 38, height: 38,
-          decoration: BoxDecoration(color: Ct.searchBg(context), shape: BoxShape.circle),
+          decoration: BoxDecoration(color: Ct.soft(context), shape: BoxShape.circle),
           child: Stack(alignment: Alignment.center, children: [
-            Icon(icon, size: 19, color: isDark ? Colors.white : Ct.ink),
+            Icon(icon, size: 19, color: Ct.textMain(context)),
             if (badge)
-              Positioned(top: 8, right: 9, child: Container(width: 7, height: 7, decoration: BoxDecoration(color: Ct.danger, shape: BoxShape.circle, border: Border.all(color: isDark ? Ct.inkSoft : Colors.white, width: 1.2)))),
+              Positioned(top: 8, right: 9, child: Container(width: 7, height: 7, decoration: BoxDecoration(color: Ct.danger, shape: BoxShape.circle, border: Border.all(color: Ct.surface(context), width: 1.2)))),
           ]),
         ),
       ),
@@ -1738,7 +1742,7 @@ class _AppBarBtn extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// CARTE DEMANDE DE CONNEXION (verte, gradient Accepter)
+// CARTE DEMANDE DE CONNEXION (neutre, Accepter = pilule encre)
 // ════════════════════════════════════════════════════════════════════════════
 class _ConnectionRequestCard extends StatelessWidget {
   final ConnectionRequest request;
@@ -1759,11 +1763,11 @@ class _ConnectionRequestCard extends StatelessWidget {
         Row(children: [
           Container(
             padding: const EdgeInsets.all(1.6),
-            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: Ct.storyRing),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ct.border(context), width: 1.4)),
             child: CircleAvatar(
-              radius: 15, backgroundColor: Ct.accentPale,
+              radius: 15, backgroundColor: Ct.soft(context),
               backgroundImage: avatar != null ? CachedNetworkImageProvider(avatar) : null,
-              child: avatar == null ? Text(ChatListValidators.safeInitial(name), style: const TextStyle(color: Ct.accentDp, fontWeight: FontWeight.w900, fontSize: 12)) : null,
+              child: avatar == null ? Text(ChatListValidators.safeInitial(name), style: TextStyle(color: Ct.textSecondary(context), fontWeight: FontWeight.w900, fontSize: 12)) : null,
             ),
           ),
           const SizedBox(width: Ct.s2),
@@ -1776,7 +1780,7 @@ class _ConnectionRequestCard extends StatelessWidget {
               onTap: onDecline,
               child: Container(
                 height: 28, alignment: Alignment.center,
-                decoration: BoxDecoration(color: Ct.searchBg(context), borderRadius: BorderRadius.circular(Ct.rPill)),
+                decoration: BoxDecoration(color: Ct.soft(context), borderRadius: BorderRadius.circular(Ct.rPill)),
                 child: Text('Refuser', style: TextStyle(fontWeight: FontWeight.w800, color: Ct.textSecondary(context), fontSize: 10)),
               ),
             ),
@@ -1787,8 +1791,8 @@ class _ConnectionRequestCard extends StatelessWidget {
               onTap: onAccept,
               child: Container(
                 height: 28, alignment: Alignment.center,
-                decoration: BoxDecoration(gradient: Ct.brandGradient, borderRadius: BorderRadius.circular(Ct.rPill), boxShadow: Ct.shadow(Ct.accent, a: 0.30, blur: 8, y: 2)),
-                child: const Text('Accepter', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.white, fontSize: 10)),
+                decoration: BoxDecoration(color: Ct.textMain(context), borderRadius: BorderRadius.circular(Ct.rPill)),
+                child: Text('Accepter', style: TextStyle(fontWeight: FontWeight.w900, color: Ct.onInk(context), fontSize: 10)),
               ),
             ),
           ),
