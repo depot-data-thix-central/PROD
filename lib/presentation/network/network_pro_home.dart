@@ -2,6 +2,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // THIX HUB — Home sociale : blanc, verre dépoli, texte noir / gris.
 // Haut de page allégé, Radar compact, navigation avec libellés.
+// ✅ Bandes personnes dans le fil : « Suggestions d'amis » + « Talents à découvrir ».
 // ─────────────────────────────────────────────────────────────────────────────
 import 'dart:async';
 import 'dart:math';
@@ -29,6 +30,7 @@ import 'package:thix_id/presentation/discovery/discovery_providers/discovery_pro
 import 'package:thix_id/presentation/discovery/discovery_pages/discovery_page.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'ent_kit.dart';
+import 'providers/people_suggestions_providers.dart'; // ✅ NOUVEAU : talentSuggestionsProvider
 import 'widgets/create_post_dialog.dart';
 import 'widgets/create_story_dialog.dart';
 import 'widgets/post_card.dart';
@@ -354,6 +356,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     HapticFeedback.mediumImpact();
     setState(() => _scanning = true);
     ref.read(_suggestionsProvider.notifier).state = [];
+    ref.invalidate(talentSuggestionsProvider); // ✅ NOUVEAU : « Activer » rafraîchit aussi les talents
     await _loadSuggestions();
     await Future.delayed(const Duration(milliseconds: 500));
     if (mounted) setState(() => _scanning = false);
@@ -385,6 +388,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.invalidate(weatherProvider);
     ref.invalidate(discoveryFeedQueueProvider);
     ref.invalidate(discoverySectionProvider);
+    ref.invalidate(talentSuggestionsProvider); // ✅ NOUVEAU : pull-to-refresh recharge les talents
   }
 
   void _selectFeed(String key) {
@@ -621,6 +625,16 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     final focus = ref.watch(_focusModeProvider);
     ref.watch(savedItemsProvider);
     final suggestions = ref.watch(_suggestionsProvider).where((s) => !_dismissed.contains('${s.id}')).toList();
+
+    // ✅ NOUVEAU — pools « personnes » pour les bandes du fil :
+    // amis = suggestions RPC existantes (mutual_count) ; talents = provider dédié,
+    // filtrés par _dismissed (× / Masquer). La déduplication talents↔amis est
+    // faite dans SmartMixSliver.
+    final friends = suggestions.whereType<NetworkConnection>().toList();
+    final talents = (ref.watch(talentSuggestionsProvider).valueOrNull ?? const <NetworkConnection>[])
+        .where((t) => !_dismissed.contains(t.id))
+        .toList();
+
     final safeTop = MediaQuery.of(context).padding.top;
     final safeBottom = MediaQuery.of(context).padding.bottom;
     final topPad = safeTop + 98;
@@ -659,7 +673,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                   },
                   data: (posts) => SmartMixSliver(
                     posts: posts,
-                    suggestions: focus ? <NetworkConnection>[] : suggestions.whereType<NetworkConnection>().toList(),
+                    suggestions: focus ? <NetworkConnection>[] : friends,
+                    talents: focus ? const <NetworkConnection>[] : talents,        // ✅ NOUVEAU : bande « Talents à découvrir »
+                    friends: focus ? const <NetworkConnection>[] : friends,        // ✅ NOUVEAU : bande « Suggestions d'amis »
+                    onDismissPeople: (id) => setState(() => _dismissed.add(id)),   // ✅ NOUVEAU : × / Masquer (fil + Radar)
+                    peopleSeeAllRoute: '/network/discover',                        // ✅ NOUVEAU : « Voir tout »
                     currentUserId: currentUser.id,
                     onConnect: _connect,
                     discoveryBuilder: (c, i) => focus ? const SizedBox.shrink() : DiscoveryFeedSlot(index: i ~/ 3),
