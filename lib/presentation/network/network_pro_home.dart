@@ -657,7 +657,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                       currentUserId: currentUser.id,
                       onConnect: _connect,
                       // ✅ Bandes discovery compactes titrées, injectées dans le fil.
-                      discoveryBuilder: (c, i) => DiscoveryFeedSlot(index: i ~/ 3),
+                      discoveryBuilder: (c, i) => DiscoveryFeedSlot(index: i ~/ 6),
                       emptyState: ColoredBox(color: Ent.card(context), child: _buildEmpty(l10n)),
                       postBuilder: (c, post, isFirst) => ColoredBox(
                         color: Ent.card(c),
@@ -1205,7 +1205,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
         const SizedBox(height: 6),
         SizedBox(
           height: 26,
-          child: ListView(
+          child: ListView( 
             scrollDirection: Axis.horizontal,
             children: filters.entries.map((e) {
               final active = feedType == e.key;
