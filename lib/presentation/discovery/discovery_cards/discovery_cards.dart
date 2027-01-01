@@ -1,12 +1,14 @@
+// lib/presentation/discovery/discovery_cards/discovery_cards.dart
 // Bibliothèque premium : 3 archétypes (Person / Content / Question) déclinés
 // sur les 16 kinds via accents dynamiques. Toutes actions = serveur réel.
+// + 3 tuiles pleine largeur pour intégration dans le fil (DiscoveryInlineCard).
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
-// ✅ AJOUT : import direct — feedPrefsProvider visible même si l'export manque.
+// ✅ Import direct — feedPrefsProvider visible même si l'export manque.
 import 'package:thix_id/features/network/presentation/providers/hub_mix_providers.dart' show feedPrefsProvider;
 import '../discovery_models/discovery_item.dart';
 import '../discovery_providers/discovery_providers.dart';
@@ -44,6 +46,27 @@ class _CardShell extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
+// COQUILLE TUILE PLEINE LARGEUR (pour DiscoveryInlineCard)
+// ════════════════════════════════════════════════════════════════
+class _TileShell extends StatelessWidget {
+  final Widget child; final VoidCallback? onTap;
+  const _TileShell({required this.child, this.onTap});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+    child: DscPressable(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: Dsc.card(context), borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Dsc.border(context)), boxShadow: Dsc.shadow(context)),
+        child: child,
+      ),
+    ),
+  );
+}
+
+// ════════════════════════════════════════════════════════════════
 // ACTIONS CENTRALES (réelles, avec busy + confirmation serveur)
 // ════════════════════════════════════════════════════════════════
 Future<void> dscPrimaryAction(BuildContext context, WidgetRef ref, DiscoveryItem it, {VoidCallback? onDone}) async {
@@ -70,7 +93,7 @@ Future<void> dscPrimaryAction(BuildContext context, WidgetRef ref, DiscoveryItem
       else { await dscShowDetail(context, it); }
       return;
     case DiscoveryKind.learning:
-      if (it.ctaRoute != null && context.mounted) { context.push(it.ctaRoute!); return; } // système d'inscription existant
+      if (it.ctaRoute != null && context.mounted) { context.push(it.ctaRoute!); return; }
       await dscShowActionSheet(context, it, type: 'enroll');
       return;
     case DiscoveryKind.project: await dscShowActionSheet(context, it, type: 'join'); return;
@@ -105,7 +128,55 @@ void _toast(BuildContext c, String m, {bool error = false}) {
 }
 
 // ════════════════════════════════════════════════════════════════
-// CARTE PERSONNE (people / talent / mentor / newMember)
+// Busy provider + helper
+// ════════════════════════════════════════════════════════════════
+final _dscBusyProvider = StateProvider.family<bool, String>((ref, key) => false);
+
+Future<void> _runBusy(WidgetRef ref, DiscoveryItem it, Future<void> Function() f) async {
+  final n = ref.read(_dscBusyProvider(it.saveKey).notifier);
+  if (n.state) return;
+  n.state = true;
+  try { await f(); } finally { n.state = false; }
+}
+
+// ════════════════════════════════════════════════════════════════
+// Menu contextuel : Masquer (réduit les recos) / Signaler (modération)
+// size paramétrable : 38 (cartes) / 32 (tuiles)
+// ════════════════════════════════════════════════════════════════
+class _MoreBtn extends ConsumerWidget {
+  final DiscoveryItem item;
+  final double size;
+  const _MoreBtn({required this.item, this.size = 38});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => GestureDetector(
+    onTap: () => showModalBottomSheet(context: context, backgroundColor: Colors.transparent,
+      builder: (_) => DscSheetShell(child: SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const DscHandle(),
+        ListTile(dense: true, leading: const Icon(Icons.visibility_off_outlined, size: 19),
+          title: const Text('Masquer cette suggestion', style: TextStyle(fontSize: 13)),
+          onTap: () async {
+            Navigator.pop(context);
+            await ref.read(feedPrefsProvider.notifier).hide(item.saveKey);
+            ref.read(discoveryServiceProvider).record(item.kind, item.saveKey, 'hide');
+            ref.invalidate(discoverySectionProvider);
+          }),
+        ListTile(dense: true, leading: const Icon(Icons.flag_outlined, size: 19, color: Dsc.live),
+          title: const Text('Signaler', style: TextStyle(fontSize: 13, color: Dsc.live)),
+          onTap: () async {
+            Navigator.pop(context);
+            await ref.read(discoveryServiceProvider).report(item, 'user_report');
+            if (context.mounted) _toast(context, 'Signalement envoyé. Merci.');
+          }),
+        const SizedBox(height: 8),
+      ])))),
+    child: Container(width: size, height: size,
+      decoration: BoxDecoration(border: Border.all(color: Dsc.border(context)), borderRadius: BorderRadius.circular(Dsc.rBtn)),
+      child: Icon(Icons.more_horiz_rounded, size: size * 0.45, color: Dsc.textSub(context))),
+  );
+}
+
+// ════════════════════════════════════════════════════════════════
+// CARTE PERSONNE (people / talent / mentor / newMember) — horizontale
 // ════════════════════════════════════════════════════════════════
 class DscPersonCard extends ConsumerWidget {
   final DiscoveryItem item;
@@ -170,47 +241,6 @@ class DscPersonCard extends ConsumerWidget {
   Widget _avatarFb() => Container(color: Dsc.softGrey, child: const Icon(Icons.person_rounded, size: 24, color: Dsc.forest));
 }
 
-// Busy par carte (micro-interaction, pas de setState global)
-final _dscBusyProvider = StateProvider.family<bool, String>((ref, key) => false);
-
-Future<void> _runBusy(WidgetRef ref, DiscoveryItem it, Future<void> Function() f) async {
-  final n = ref.read(_dscBusyProvider(it.saveKey).notifier);
-  if (n.state) return;
-  n.state = true;
-  try { await f(); } finally { n.state = false; }
-}
-
-// Menu contextuel : Masquer (réduit les recos) / Signaler (modération)
-class _MoreBtn extends ConsumerWidget {
-  final DiscoveryItem item;
-  const _MoreBtn({required this.item});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => GestureDetector(
-    onTap: () => showModalBottomSheet(context: context, backgroundColor: Colors.transparent,
-      builder: (_) => DscSheetShell(child: SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const DscHandle(),
-        ListTile(dense: true, leading: const Icon(Icons.visibility_off_outlined, size: 19),
-          title: const Text('Masquer cette suggestion', style: TextStyle(fontSize: 13)),
-          onTap: () async {
-            Navigator.pop(context);
-            await ref.read(feedPrefsProvider.notifier).hide(item.saveKey);
-            ref.read(discoveryServiceProvider).record(item.kind, item.saveKey, 'hide');
-            ref.invalidate(discoverySectionProvider);
-          }),
-        ListTile(dense: true, leading: const Icon(Icons.flag_outlined, size: 19, color: Dsc.live),
-          title: const Text('Signaler', style: TextStyle(fontSize: 13, color: Dsc.live)),
-          onTap: () async {
-            Navigator.pop(context);
-            await ref.read(discoveryServiceProvider).report(item, 'user_report');
-            if (context.mounted) _toast(context, 'Signalement envoyé. Merci.');
-          }),
-        const SizedBox(height: 8),
-      ])))),
-    child: Container(width: 38, height: 38, decoration: BoxDecoration(border: Border.all(color: Dsc.border(context)), borderRadius: BorderRadius.circular(Dsc.rBtn)),
-      child: Icon(Icons.more_horiz_rounded, size: 17, color: Dsc.textSub(context))),
-  );
-}
-
 // ════════════════════════════════════════════════════════════════
 // CARTE CONTENU (learning/project/program/competition/investor/
 // partnership/mission/challenge/local/collection/deal)
@@ -258,7 +288,7 @@ class DscContentCard extends ConsumerWidget {
             spacing: 4, runSpacing: 4,
             children: <Widget>[
               if (item.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: item.durationLabel!),
-              if (item.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: item.level!), // ✅ `!` ajouté
+              if (item.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: item.level!),
               if (item.language != null) DscChip(icon: Icons.translate_rounded, text: item.language!.toUpperCase()),
               if (item.category != null && item.kind != DiscoveryKind.learning) DscChip(icon: Icons.category_outlined, text: item.category!),
               if (item.location != null) DscChip(icon: Icons.place_outlined, text: item.location!),
@@ -266,7 +296,7 @@ class DscContentCard extends ConsumerWidget {
               if (item.isFree == true) DscChip(icon: Icons.volunteer_activism_rounded, text: 'Gratuit', bg: Dsc.investBg, fg: Dsc.investFg)
               else if (item.price != null && item.price! > 0) DscChip(icon: Icons.payments_outlined, text: dscMoney(item.price!, item.currency), bg: Dsc.goldBg, fg: Dsc.goldFg),
               ...item.tags.take(2).map((t) => DscChip(icon: Icons.person_search_rounded, text: t)),
-            ].take(3).toList(), // plafond 3 chips → anti-débordement
+            ].take(3).toList(),
           ),
           const SizedBox(height: 10),
           SizedBox(width: double.infinity, child: DscBtn(
@@ -320,12 +350,161 @@ class DscQuestionCard extends ConsumerWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
+// ═══ TUILES PLEINE LARGEUR (pour DiscoveryInlineCard dans le fil) ═══
+// ════════════════════════════════════════════════════════════════
+
+// ─── Personne (people / talent / mentor / newMember) ───
+class DscPersonTile extends ConsumerWidget {
+  final DiscoveryItem item;
+  const DscPersonTile({super.key, required this.item});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final busy = ref.watch(_dscBusyProvider(item.saveKey));
+    final pending = item.connStatus == 'pendingSent';
+    final avail = item.availability == null ? '' : dscAvailability(item.availability!);
+    return _TileShell(
+      onTap: () => dscShowDetail(context, item),
+      child: Row(children: [
+        Container(width: 50, height: 50, padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Dsc.sage, width: 2)),
+          child: ClipOval(child: item.avatarUrl != null
+            ? CachedNetworkImage(imageUrl: item.avatarUrl!, fit: BoxFit.cover, memCacheWidth: 120,
+                errorWidget: (_, __, ___) => Container(color: Dsc.softGrey, child: const Icon(Icons.person_rounded, size: 22, color: Dsc.forest)))
+            : Container(color: Dsc.softGrey, child: const Icon(Icons.person_rounded, size: 22, color: Dsc.forest)))),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Flexible(child: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Dsc.textMain(context)))),
+            if (item.verified) const DscVerified(),
+          ]),
+          if (item.subtitle.isNotEmpty)
+            Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: Dsc.textSub(context))),
+          const SizedBox(height: 4),
+          Wrap(spacing: 4, runSpacing: 3, children: [
+            DscCatBadge(kind: item.kind),
+            if ((item.mutual ?? 0) > 0) DscChip(icon: Icons.people_outline_rounded, text: '${item.mutual} en commun', bg: Dsc.investBg, fg: Dsc.investFg),
+            if (avail.isNotEmpty) DscChip(icon: Icons.bolt_rounded, text: avail),
+          ]),
+        ])),
+        const SizedBox(width: 8),
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          GestureDetector(
+            onTap: () => _runBusy(ref, item, () => dscPrimaryAction(context, ref, item)),
+            child: Container(width: 46, height: 34,
+              decoration: BoxDecoration(color: pending ? Dsc.chipBg(context) : Dsc.forest, borderRadius: BorderRadius.circular(12)),
+              child: busy
+                ? const Center(child: SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: Dsc.sage)))
+                : Icon(pending ? Icons.hourglass_top_rounded : Icons.person_add_alt_1_rounded, size: 16, color: pending ? Dsc.textSub(context) : Colors.white)),
+          ),
+          const SizedBox(height: 6),
+          _MoreBtn(item: item, size: 32),
+        ]),
+      ]),
+    );
+  }
+}
+
+// ─── Contenu (formation / projet / programme / concours / deal…) ───
+class DscContentTile extends ConsumerWidget {
+  final DiscoveryItem item;
+  const DscContentTile({super.key, required this.item});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final m = Dsc.kindMeta(item.kind);
+    final busy = ref.watch(_dscBusyProvider(item.saveKey));
+    final participated = (ref.watch(discoveryParticipatedProvider).valueOrNull ?? const {}).contains(item.saveKey);
+    final saved = (ref.watch(discoverySavedProvider).valueOrNull ?? const {}).contains(item.saveKey);
+    return _TileShell(
+      onTap: () => dscShowDetail(context, item),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(width: 84, height: 84,
+          child: item.imageUrl != null
+            ? CachedNetworkImage(imageUrl: item.imageUrl!, fit: BoxFit.cover, memCacheWidth: 220,
+                placeholder: (_, __) => Container(color: Dsc.softGrey),
+                errorWidget: (_, __, ___) => Container(color: m.bg.withValues(alpha: 0.5), child: Icon(m.icon, size: 26, color: m.fg)))
+            : Container(color: m.bg.withValues(alpha: Dsc.isDark(context) ? 0.18 : 0.6), child: Icon(m.icon, size: 26, color: m.fg)))),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            DscCatBadge(kind: item.kind),
+            const Spacer(),
+            if (item.deadline != null) DscDeadline(deadline: item.deadline),
+          ]),
+          const SizedBox(height: 4),
+          Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.25, color: Dsc.textMain(context))),
+          if (item.subtitle.isNotEmpty)
+            Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: Dsc.textSub(context))),
+          const SizedBox(height: 5),
+          Wrap(spacing: 4, runSpacing: 3, children: <Widget>[
+            if (item.isFree == true) DscChip(icon: Icons.volunteer_activism_rounded, text: 'Gratuit', bg: Dsc.investBg, fg: Dsc.investFg)
+            else if (item.price != null && item.price! > 0) DscChip(icon: Icons.payments_outlined, text: dscMoney(item.price!, item.currency), bg: Dsc.goldBg, fg: Dsc.goldFg),
+            if (item.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: item.durationLabel!),
+            if (item.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: item.level!),
+            if (item.location != null) DscChip(icon: Icons.place_outlined, text: item.location!),
+            if (item.certifying) DscChip(icon: Icons.workspace_premium_rounded, text: 'Certifiante', bg: Dsc.goldBg, fg: Dsc.goldFg),
+          ].take(2).toList()),
+          const SizedBox(height: 8),
+          Row(children: [
+            DscBtn(height: 32, label: participated ? 'Envoyée' : item.ctaLabel, busy: busy, done: participated,
+              onTap: () => _runBusy(ref, item, () => dscPrimaryAction(context, ref, item))),
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: () { HapticFeedback.selectionClick(); ref.read(discoverySavedProvider.notifier).toggle(item); },
+              child: Container(width: 32, height: 32, decoration: BoxDecoration(border: Border.all(color: Dsc.border(context)), borderRadius: BorderRadius.circular(12)),
+                child: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 14, color: saved ? Dsc.forest : Dsc.textSub(context)))),
+            const SizedBox(width: 6),
+            _MoreBtn(item: item, size: 32),
+          ]),
+        ])),
+      ]),
+    );
+  }
+}
+
+// ─── Question (Q&R) ───
+class DscQuestionTile extends ConsumerWidget {
+  final DiscoveryItem item;
+  const DscQuestionTile({super.key, required this.item});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unanswered = (item.answerCount ?? 0) == 0;
+    return _TileShell(
+      onTap: () => dscShowAnswersSheet(context, item),
+      child: Row(children: [
+        Container(width: 44, height: 44, decoration: BoxDecoration(color: Dsc.learnBg.withValues(alpha: Dsc.isDark(context) ? 0.2 : 0.7), borderRadius: BorderRadius.circular(14)),
+          child: const Icon(Icons.help_outline_rounded, size: 20, color: Dsc.learnFg)),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            DscCatBadge(kind: DiscoveryKind.question),
+            const SizedBox(width: 4),
+            DscChip(icon: unanswered ? Icons.help_outline_rounded : Icons.forum_rounded,
+              text: unanswered ? 'Sans réponse' : '${item.answerCount} réponse(s)',
+              bg: unanswered ? Dsc.eventBg : Dsc.investBg, fg: unanswered ? Dsc.eventFg : Dsc.investFg),
+          ]),
+          const SizedBox(height: 4),
+          Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.3, color: Dsc.textMain(context))),
+        ])),
+        const SizedBox(width: 8),
+        DscBtn(height: 32, label: 'Répondre', icon: Icons.edit_rounded,
+          onTap: () => dscShowAnswersSheet(context, item, compose: true)),
+      ]),
+    );
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
 // SHEETS (glass overlays) — détail, action confirmée, Q&R, collection
 // ════════════════════════════════════════════════════════════════
 Future<void> dscShowDetail(BuildContext context, DiscoveryItem it) {
   return showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
     builder: (_) {
-      var viewLogged = false; // ✅ signal 'view' enregistré UNE seule fois par ouverture
+      var viewLogged = false;
       return DraggableScrollableSheet(initialChildSize: 0.7, minChildSize: 0.4, maxChildSize: 0.94, expand: false,
         builder: (ctx, sc) => DscSheetShell(child: Consumer(builder: (c, ref, __) {
           final participated = (ref.watch(discoveryParticipatedProvider).valueOrNull ?? const {}).contains(it.saveKey);
@@ -421,7 +600,6 @@ Future<void> dscShowActionSheet(BuildContext context, DiscoveryItem it, {require
       }))),
     ),
   ).whenComplete(() {
-    // ✅ dispose après la fermeture (laisse le temps à l'animation)
     Future.delayed(const Duration(milliseconds: 350), ctrl.dispose);
   });
 }
@@ -430,7 +608,6 @@ Future<void> dscShowAnswersSheet(BuildContext context, DiscoveryItem q, {bool co
   final ctrl = TextEditingController();
   return showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
     builder: (ctx) {
-      // ✅ future mémoïsé : pas de re-fetch à chaque rebuild (busy state)
       Future<List<Map<String, dynamic>>>? answersFuture;
       return Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: SizedBox(height: MediaQuery.sizeOf(ctx).height * 0.75,
