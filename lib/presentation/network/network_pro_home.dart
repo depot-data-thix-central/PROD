@@ -38,6 +38,7 @@ import 'widgets/post_card.dart';
 import 'widgets/post_card_parts.dart';
 import 'widgets/story_viewer.dart';
 import 'widgets/audio_spaces_strip.dart';
+import 'widgets/home_hub.dart';
 
 import 'package:thix_id/presentation/network/live/create_audio_space_sheet.dart';
 
@@ -159,10 +160,6 @@ final _feedTypeProvider = StateProvider<String>((ref) => 'foryou');
 final _suggestionsProvider = StateProvider<List<dynamic>>((ref) => []);
 final _navVisibleProvider = StateProvider<bool>((ref) => true);
 
-final _flashNewsProvider = StateProvider<List<Map<String, dynamic>>>((ref) => []);
-final _eventsProvider = StateProvider<List<Map<String, dynamic>>>((ref) => []);
-final _opportunitiesProvider = StateProvider<List<Map<String, dynamic>>>((ref) => []);
-final _marketDealsProvider = StateProvider<List<Map<String, dynamic>>>((ref) => []);
 
 final activeLiveSessionsProvider =
     StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) async* {
@@ -584,10 +581,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     await Future.wait([
       _loadStories(),
       _loadSuggestions(),
-      _loadFlashNews(),
-      _loadEvents(),
-      _loadOpportunities(),
-      _loadMarketDeals(),
     ]);
   }
 
@@ -625,22 +618,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     } catch (e) {
       debugPrint('[Suggestions] Load error: $e');
     }
-  }
-
-  Future<void> _loadFlashNews() async {
-    ref.read(_flashNewsProvider.notifier).state = const [];
-  }
-
-  Future<void> _loadEvents() async {
-    ref.read(_eventsProvider.notifier).state = const [];
-  }
-
-  Future<void> _loadOpportunities() async {
-    ref.read(_opportunitiesProvider.notifier).state = const [];
-  }
-
-  Future<void> _loadMarketDeals() async {
-    ref.read(_marketDealsProvider.notifier).state = const [];
   }
 
   void _shuffleSuggestions() {
@@ -698,12 +675,9 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     await Future.wait([
       _loadStories(),
       _loadSuggestions(),
-      _loadFlashNews(),
-      _loadEvents(),
-      _loadOpportunities(),
-      _loadMarketDeals(),
     ]);
     ref.invalidate(activeLiveSessionsProvider);
+    ref.invalidate(homeFeaturedProvider);
   }
 
   Future<void> _openCreateStory() async {
@@ -930,6 +904,30 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
       );
     }
 
+    final hidden = ref.watch(hiddenHubProvider);
+    final featured = (ref.watch(homeFeaturedProvider).valueOrNull ?? const <HubItem>[])
+        .where((e) => !hidden.contains('${e['id']}'))
+        .toList();
+    List<HubItem> of(String k) => featured.where((e) => e['kind'] == k).toList();
+    Widget? section(String k, [List<HubItem>? list]) {
+      final items = list ?? of(k);
+      return items.isEmpty ? null : HubSection(kind: k, items: items);
+    }
+
+    final news = of('news');
+    final blocks = <Widget?>[
+      section('product'),
+      section('event'),
+      if (feedPosts.any((p) => p.hasVideos && p.videoUrls.isNotEmpty))
+        _buildReels(l10n, feedPosts),
+      _buildRadarBand(l10n, liveHostIds),
+      section('opportunity'),
+      section('video'),
+      _buildAppsRail(l10n),
+      const AudioSpacesStrip(),
+      if (news.length > 1) section('news', news.sublist(1)),
+    ].whereType<Widget>().toList();
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dividerColor = Ent.hairline(context);
     final topPad = MediaQuery.of(context).padding.top + 56;
@@ -986,24 +984,15 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                         l10n, currentUser.photoUrl, currentUser.id),
                   ),
                   SliverToBoxAdapter(
-                    child: _buildHeroStatut(
-                        l10n, currentUser.id, currentUser.photoUrl),
-                  ),
-                  SliverToBoxAdapter(
                     child: _buildStatsChips(
                         liveSessions.length,
                         ref.watch(_suggestionsProvider).length,
                         ref.watch(_storiesProvider).length),
                   ),
-                  SliverToBoxAdapter(child: _buildFlashNews(l10n)),
-                  SliverToBoxAdapter(child: _buildEvents(l10n)),
-                  SliverToBoxAdapter(child: _buildOpportunities(l10n)),
-                  SliverToBoxAdapter(child: _buildMarketDeals(l10n)),
-                  SliverToBoxAdapter(child: _buildAppsRail(l10n)),
-                  SliverToBoxAdapter(child: _buildRadarBand(l10n, liveHostIds)),
-                  if (feedPosts.any((p) => p.hasVideos && p.videoUrls.isNotEmpty))
-                    SliverToBoxAdapter(child: _buildReels(l10n, feedPosts)),
-                  const SliverToBoxAdapter(child: AudioSpacesStrip()),
+                  if (news.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: HubSection(kind: 'news', items: [news.first], big: true),
+                    ),
                   SliverToBoxAdapter(child: _buildFeedHeader(l10n)),
                   feedAsync.when(
                     loading: () => SliverToBoxAdapter(
@@ -1026,16 +1015,17 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                     ),
                     data: (posts) {
                       if (posts.isEmpty) {
-                        return SliverToBoxAdapter(
-                          child: ColoredBox(
-                              color: Ent.card(context),
-                              child: _buildEmpty(l10n)),
-                        );
+                        return SliverList.list(children: [
+                          ColoredBox(color: Ent.card(context), child: _buildEmpty(l10n)),
+                          ...blocks,
+                        ]);
                       }
                       return SliverList.builder(
                         itemCount: posts.length,
                         itemBuilder: (c, i) {
                           final post = posts[i];
+                          final slot = i ~/ 3;
+                          final last = i == posts.length - 1;
                           return Column(
                             children: [
                               if (i > 0) Container(height: 1, color: dividerColor),
@@ -1053,6 +1043,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
                                       .deletePost(id),
                                 ),
                               ),
+                              if (i % 3 == 2 && slot < blocks.length) blocks[slot],
+                              if (last) ...blocks.skip((posts.length ~/ 3).clamp(0, blocks.length)),
                             ],
                           );
                         },
@@ -1083,6 +1075,25 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
               ),
             ),
 
+            Positioned(
+              right: 14,
+              bottom: 100,
+              child: AnimatedBuilder(
+                animation: _scrollController,
+                builder: (_, __) => _scrollController.hasClients &&
+                        _scrollController.offset > 900
+                    ? FloatingActionButton.small(
+                        heroTag: 'home_top',
+                        backgroundColor: Ent.card(context),
+                        foregroundColor: Ent.green,
+                        onPressed: () => _scrollController.animateTo(0,
+                            duration: const Duration(milliseconds: 400),
+                            curve: Curves.easeOut),
+                        child: const Icon(Icons.keyboard_arrow_up_rounded),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
             Positioned(
               left: 0,
               right: 0,
@@ -1448,218 +1459,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
     );
   }
 
-  Widget _buildHeroStatut(
-      AppLocalizations l10n, String currentUserId, String? avatarUrl) {
-    final stories = ref.watch(_storiesProvider);
-    final myStories = stories.where((s) => s.userId == currentUserId).toList();
-    final hasStory = myStories.isNotEmpty;
-    final cover = hasStory
-        ? (myStories.first.imageUrl.isNotEmpty
-            ? myStories.first.imageUrl
-            : myStories.first.userAvatar)
-        : avatarUrl;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: GestureDetector(
-        onTap: hasStory
-            ? () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) =>
-                    StoryViewer(stories: myStories, initialIndex: 0)))
-            : _openCreateStory,
-        child: Container(
-          height: 168,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            boxShadow: Ent.shadow(Ent.ink, a: 0.18, blur: 20, y: 8),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (cover != null && cover.isNotEmpty)
-                CachedNetworkImage(
-                  imageUrl: cover,
-                  fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(color: Ent.ink),
-                  errorWidget: (_, __, ___) => Container(color: Ent.ink),
-                )
-              else
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Ent.ink, Ent.inkSoft, Ent.greenDeep],
-                    ),
-                  ),
-                ),
-              Positioned(
-                right: -30,
-                top: -30,
-                child: Container(
-                  width: 120,
-                  height: 120,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        Ent.greenSoft.withValues(alpha: 0.35),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Ent.ink.withValues(alpha: 0.25),
-                      Colors.transparent,
-                      Ent.ink.withValues(alpha: 0.78),
-                    ],
-                    stops: const [0.0, 0.45, 1.0],
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 10,
-                left: 12,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.92),
-                    borderRadius: BorderRadius.circular(Ent.rPill),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                            color: Ent.green, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        hasStory
-                            ? _t(l10n, 'nyika_statut_live', 'Statut en ligne')
-                            : _t(l10n, 'nyika_statut_idle', 'Aucun statut actif'),
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: Ent.ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 14,
-                right: 14,
-                bottom: 12,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                    text: 'Connectez · ',
-                                    style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w900,
-                                        color: Colors.white)),
-                                TextSpan(
-                                    text: 'Partagez · ',
-                                    style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w900,
-                                        color: Ent.greenSoft)),
-                                TextSpan(
-                                    text: 'Créez',
-                                    style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w900,
-                                        color: Colors.white)),
-                              ],
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _t(l10n, 'thix_hero_sub',
-                                'Your Hub, Your Universe — en direct.'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 10.5,
-                                color: Colors.white.withValues(alpha: 0.8)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: Ent.s2),
-                    GestureDetector(
-                      onTap: hasStory
-                          ? () => Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => StoryViewer(
-                                  stories: myStories, initialIndex: 0)))
-                          : _openCreateStory,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 13, vertical: 9),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(Ent.rPill),
-                          boxShadow:
-                              Ent.shadow(Ent.ink, a: 0.3, blur: 10, y: 3),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              hasStory
-                                  ? Icons.play_arrow_rounded
-                                  : Icons.add_photo_alternate_outlined,
-                              size: 14,
-                              color: Ent.ink,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              hasStory
-                                  ? _t(l10n, 'nyika_hero_cta_view', 'Voir')
-                                  : _t(l10n, 'nyika_hero_cta_post', 'Statut'),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: Ent.ink,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildStatsChips(int lives, int radar, int stories) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -1682,565 +1481,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
             value: '$stories',
             label: 'Stories actives'),
       ]),
-    );
-  }
-
-  Widget _buildFlashNews(AppLocalizations l10n) {
-    final news = ref.watch(_flashNewsProvider);
-    if (news.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: Row(children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: Ent.live,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(Icons.flash_on_rounded,
-                    size: 13, color: Colors.white),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                _t(l10n, 'thix_flash_news', 'Flash News'),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: Ent.textMain(context),
-                  letterSpacing: -0.2,
-                ),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: () => _safePush('/thix-info'),
-                child: Text(
-                  _t(l10n, 'nyika_see_all', 'Tout voir'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: Ent.green,
-                    decoration: TextDecoration.underline,
-                  ),
-                ),
-              ),
-            ]),
-          ),
-          SizedBox(
-            height: 180,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              itemCount: news.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (c, i) {
-                final article = news[i];
-                return GestureDetector(
-                  onTap: () => _safePush('/thix-info/article/${article['id']}'),
-                  child: Container(
-                    width: 260,
-                    decoration: BoxDecoration(
-                      color: Ent.card(context),
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: Ent.shadow(Ent.ink, a: 0.12, blur: 12, y: 4),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CachedNetworkImage(
-                          imageUrl: article['image'] ?? '',
-                          height: 100,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(color: Ent.mist, height: 100),
-                          errorWidget: (_, __, ___) =>
-                              Container(color: Ent.mist, height: 100),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Ent.live.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  article['category'] ?? 'News',
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w800,
-                                    color: Ent.live,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                article['title'] ?? '',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: Ent.textMain(context),
-                                  height: 1.2,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    article['time'] ?? '',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: Ent.textSecondary(context),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: Ent.green,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      _t(l10n, 'thix_read', 'Lire'),
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEvents(AppLocalizations l10n) {
-    final events = ref.watch(_eventsProvider);
-    if (events.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: Row(children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: Ent.sky,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(Icons.event_rounded,
-                    size: 13, color: Color(0xFF1D4ED8)),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                _t(l10n, 'thix_events', 'Événements & Formations'),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: Ent.textMain(context),
-                  letterSpacing: -0.2,
-                ),
-              ),
-            ]),
-          ),
-          SizedBox(
-            height: 140,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              itemCount: events.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (c, i) {
-                final event = events[i];
-                return Container(
-                  width: 240,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Ent.card(context),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Ent.hairline(context)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Ent.sky,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          event['type'] ?? 'Event',
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF1D4ED8),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        event['title'] ?? '',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: Ent.textMain(context),
-                          height: 1.2,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(children: [
-                        Icon(Icons.calendar_today_rounded,
-                            size: 10, color: Ent.textSecondary(context)),
-                        const SizedBox(width: 3),
-                        Expanded(
-                          child: Text(
-                            event['date'] ?? '',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Ent.textSecondary(context),
-                            ),
-                          ),
-                        ),
-                      ]),
-                      const Spacer(),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            event['price'] ?? '',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: Ent.textMain(context),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF1D4ED8),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              _t(l10n, 'thix_book', 'Réserver'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildOpportunities(AppLocalizations l10n) {
-    final opportunities = ref.watch(_opportunitiesProvider);
-    if (opportunities.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: Row(children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: Ent.amber,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(Icons.work_outline_rounded,
-                    size: 13, color: Color(0xFFB54708)),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                _t(l10n, 'thix_opportunities', 'Opportunités'),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: Ent.textMain(context),
-                  letterSpacing: -0.2,
-                ),
-              ),
-            ]),
-          ),
-          SizedBox(
-            height: 130,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              itemCount: opportunities.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (c, i) {
-                final opp = opportunities[i];
-                return Container(
-                  width: 220,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Ent.card(context),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Ent.hairline(context)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Ent.amber,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          opp['type'] ?? 'Job',
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFFB54708),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        opp['title'] ?? '',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: Ent.textMain(context),
-                          height: 1.2,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        opp['company'] ?? '',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: Ent.textSecondary(context),
-                        ),
-                      ),
-                      const Spacer(),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              opp['salary'] ?? '',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: Ent.green,
-                              ),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Ent.ink,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              _t(l10n, 'thix_apply', 'Saisir'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMarketDeals(AppLocalizations l10n) {
-    final deals = ref.watch(_marketDealsProvider);
-    if (deals.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: Row(children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: Ent.rose,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(Icons.local_offer_rounded,
-                    size: 13, color: Color(0xFFB42318)),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                _t(l10n, 'thix_market', 'Marché du jour'),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: Ent.textMain(context),
-                  letterSpacing: -0.2,
-                ),
-              ),
-            ]),
-          ),
-          SizedBox(
-            height: 160,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              itemCount: deals.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (c, i) {
-                final deal = deals[i];
-                return Container(
-                  width: 140,
-                  decoration: BoxDecoration(
-                    color: Ent.card(context),
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: Ent.shadow(Ent.ink, a: 0.08, blur: 10, y: 3),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Stack(
-                        children: [
-                          CachedNetworkImage(
-                            imageUrl: deal['image'] ?? '',
-                            height: 90,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) =>
-                                Container(color: Ent.mist, height: 90),
-                            errorWidget: (_, __, ___) =>
-                                Container(color: Ent.mist, height: 90),
-                          ),
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Ent.live,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                deal['discount'] ?? '',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              deal['name'] ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: Ent.textMain(context),
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Row(children: [
-                              Text(
-                                deal['price'] ?? '',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w900,
-                                  color: Ent.green,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                deal['oldPrice'] ?? '',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  color: Ent.textSecondary(context),
-                                  decoration: TextDecoration.lineThrough,
-                                ),
-                              ),
-                            ]),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -2523,7 +1763,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome>
       ),
     );
   }
-Widget _buildReels(AppLocalizations l10n, List<NetworkPost> posts) {
+
+  Widget _buildReels(AppLocalizations l10n, List<NetworkPost> posts) {
     final reels = posts
         .where((p) => p.hasVideos && p.videoUrls.isNotEmpty)
         .take(10)
@@ -3760,4 +3001,3 @@ class _ShimmerState extends State<_Shimmer>
     );
   }
 }
- 
