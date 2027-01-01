@@ -2,6 +2,12 @@
 // ============================================================================
 // APP ROUTER — THIX ID CENTRAL
 // ============================================================================
+// ✅ ENTRÉE PRINCIPALE = NETWORK HOMEPAGE (THIX HUB / NetworkProHome).
+//    L'ancienne hub home (HomePagePremium) reste accessible sur `/hub`
+//    (enfant de la branche principale, donc toujours dans le shell).
+//    `/network` et tous ses sous-chemins (profils, commentaires, chat,
+//    notifications, discover…) sont conservés à l'identique.
+// ============================================================================
 // Routes organisées par module (alphabétique) :
 //   1. CORE, AUTH & MAIN
 //   2. THIX CALLS
@@ -26,7 +32,6 @@
 //   ✅ _NoConnectionPage lisible (fond sombre + texte blanc) et redirige
 //      vers home/login après un retry réussi
 // ============================================================================
-
 import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
@@ -34,6 +39,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:provider/provider.dart' as app_provider;
 import 'package:thix_id/services/session_snapshot.dart';
+
 // === CORE, AUTH & MAIN ===
 import 'package:thix_id/supabase/supabase_config.dart';
 import 'package:thix_id/services/network_service.dart';
@@ -338,6 +344,7 @@ import 'package:thix_id/presentation/thix_ia/thix_ia_routes.dart';
 // === SETTINGS & POLITIQUES ===
 import 'package:thix_id/presentation/settings/policy_viewer_page.dart';
 import 'package:thix_id/presentation/settings/admin_policy_manager_page.dart';
+
 //__portofolio business
 import 'package:thix_id/presentation/thix_portfolio/pages/create_business_flow.dart';
 import 'package:thix_id/presentation/thix_portfolio/pages/my_businesses_page.dart';
@@ -371,7 +378,6 @@ const String kNoConnectionPath = '/no-connection';
 class AppConnectivity extends ChangeNotifier {
   AppConnectivity._();
   static final AppConnectivity instance = AppConnectivity._();
-
   bool _offline = false;
   bool _started = false;
   StreamSubscription<List<ConnectivityResult>>? _sub;
@@ -419,11 +425,9 @@ class AppConnectivity extends ChangeNotifier {
           .select('id')
           .limit(1)
           .timeout(const Duration(seconds: 5));
-
       try {
         await AuthController.instance.init().timeout(const Duration(seconds: 10));
       } catch (_) {}
-
       _offline = false;
       notifyListeners();
       return true;
@@ -440,7 +444,6 @@ class AppConnectivity extends ChangeNotifier {
 
 class _NoConnectionPage extends StatefulWidget {
   const _NoConnectionPage();
-
   @override
   State<_NoConnectionPage> createState() => _NoConnectionPageState();
 }
@@ -453,7 +456,6 @@ class _NoConnectionPageState extends State<_NoConnectionPage> {
     final ok = await AppConnectivity.instance.markBackendUp();
     if (!mounted) return;
     setState(() => _loading = false);
-
     if (ok) {
       final logged = AuthController.instance.isAuthenticated;
       context.go(logged ? AppRoutes.home : AppRoutes.login);
@@ -466,7 +468,6 @@ class _NoConnectionPageState extends State<_NoConnectionPage> {
     final message = conn.localOffline
         ? 'Pas d’accès Internet'
         : 'Serveur inaccessible';
-
     return PopScope(
       canPop: false,
       child: Scaffold(
@@ -530,12 +531,10 @@ class AppRouter {
       extraRefreshListenable ?? auth,
       AppConnectivity.instance,
     ]);
-
     return GoRouter(
       navigatorKey: navigatorKey,
-      initialLocation: AppRoutes.home,
+      initialLocation: AppRoutes.home, // ✅ = NetworkProHome désormais
       refreshListenable: refresh,
-
       errorBuilder: (context, state) => Scaffold(
         backgroundColor: const Color(0xFF0B3D91),
         body: Center(
@@ -564,14 +563,11 @@ class AppRouter {
           ),
         ),
       ),
-
       redirect: (context, state) {
         try {
           final loc = state.matchedLocation;
-
           final snapshot = SessionSnapshot.load();
           final hasSnapshot = snapshot != null;
-
           final connectivity = AppConnectivity.instance;
           final offline = connectivity.offline;
           final supabaseReady = SupabaseConfig.isInitialized;
@@ -616,7 +612,6 @@ class AppRouter {
           const accountStatusPath = '/settings/account-status';
           final isAccountStatusRoute = loc == accountStatusPath;
           final isPolicyRoute = loc.startsWith('/settings/policy/');
-
           final isPublic = isStartPage ||
               isLoginPage ||
               isRegPage ||
@@ -672,7 +667,6 @@ class AppRouter {
               regStatus == 'active' || regStatus == 'completed';
           final needsOnboarding =
               regStatus.isNotEmpty && !isRegistrationCompleted;
-
           final targetDashboard = AppRoutes.userDashboard;
           final resumeRegistration = '${AppRoutes.personalReg}?step=3';
 
@@ -711,7 +705,6 @@ class AppRouter {
           return null;
         }
       },
-
       routes: [
         // ═══════════════════════════════════════════════════════════════════
         // 1. CORE, AUTH & MAIN
@@ -737,13 +730,23 @@ class AppRouter {
         GoRoute(path: '/settings/activity',         name: 'activityLog',   pageBuilder: (_, __) => const NoTransitionPage(child: ActivityLogPage())),
         GoRoute(path: kNoConnectionPath,            name: 'noConnection',  pageBuilder: (_, __) => const NoTransitionPage(child: _NoConnectionPage())),
 
-        // Main App Shell (tabs: Home, Network, Chat, Dashboard)
+        // Main App Shell — ✅ Accueil = NetworkProHome ; Hub = /hub ; Chat ; Dashboard
         StatefulShellRoute.indexedStack(
           builder: (context, state, navigationShell) => MainAppShell(navigationShell: navigationShell),
           branches: [
+            // ✅ BRANCHE 0 — PAGE PRINCIPALE D'ENTRÉE = NETWORK HOMEPAGE
             StatefulShellBranch(routes: [
-              GoRoute(path: AppRoutes.home, name: 'home', pageBuilder: (_, __) => const NoTransitionPage(child: HomePagePremium())),
+              GoRoute(
+                path: AppRoutes.home,
+                name: 'home',
+                pageBuilder: (_, __) => const NoTransitionPage(child: NetworkProHome()),
+                routes: [
+                  // ✅ L'ancienne hub home reste disponible sur `/hub`
+                  GoRoute(path: 'hub', name: 'hubHome', pageBuilder: (_, __) => const NoTransitionPage(child: HomePagePremium())),
+                ],
+              ),
             ]),
+            // ✅ BRANCHE 1 — `/network` conservé intact (deep links & sous-pages)
             StatefulShellBranch(routes: [
               GoRoute(
                 path: AppRoutes.network,
@@ -828,7 +831,6 @@ class AppRouter {
         // 4. THIX SOS / RETROUVE / RECHERCHE
         // ═══════════════════════════════════════════════════════════════════
         GoRoute(path: '/home-swipe', name: 'homeSwipe', builder: (_, state) => const ThixHomeSwipeScreen(initialPage: 0)),
-
         // SOS
         GoRoute(path: '/thix-sos', name: 'thixSos', builder: (_, __) => const ThixHomeSwipeScreen(initialPage: 0), routes: [
           GoRoute(path: 'actif/:id',      name: 'thixSosActif',          builder: (_, s) => SosActifPage(incidentId: s.pathParameters['id']!)),
@@ -840,17 +842,15 @@ class AppRouter {
           GoRoute(path: 'incidents',      name: 'thixSosIncidents',      builder: (_, __) => const MesIncidentsPage()),
         ]),
         GoRoute(path: 'chambre-secours/:id', name: 'thixSosChambreSecours', builder: (_, s) => ChambreCriseSecoursPage(incidentId: s.pathParameters['id']!, victimUserId: s.uri.queryParameters['victim'])),
-
         // Retrouve
         GoRoute(path: '/thix-retrouve', name: 'thixRetrouve', builder: (_, __) => const ThixHomeSwipeScreen(initialPage: 2), routes: [
           GoRoute(path: 'detail',            name: 'thixRetrouveDetail',          pageBuilder: (_, __) => const NoTransitionPage(child: ObjectDetailPage())),
           GoRoute(path: 'ai-match',          name: 'thixRetrouveAiMatch',         pageBuilder: (_, __) => const NoTransitionPage(child: AiMatchPage())),
           GoRoute(path: 'mes-recherches',    name: 'thixRetrouveMesRecherches',   pageBuilder: (_, __) => const NoTransitionPage(child: MesRecherchesPage())),
-          GoRoute(path: 'declarer-perdu',    name: 'thixRetrouveDeclarerPerdu',   pageBuilder: (_, __) => const NoTransitionPage(child: DeclarerObjetPage(type: StatutObjet.perdu))),
-          GoRoute(path: 'declarer-trouve',   name: 'thixRetrouveDeclarerTrouve',  pageBuilder: (_, __) => const NoTransitionPage(child: DeclarerObjetPage(type: StatutObjet.trouve))),
+          GoRoute(path: 'declarer-perdu',    name: 'thixRetrouveDeclarerPerdu',   pageBuilder: (_, __) => NoTransitionPage(child: DeclarerObjetPage(type: StatutObjet.perdu))),
+          GoRoute(path: 'declarer-trouve',   name: 'thixRetrouveDeclarerTrouve',  pageBuilder: (_, __) => NoTransitionPage(child: DeclarerObjetPage(type: StatutObjet.trouve))),
           GoRoute(path: 'carte',             name: 'thixRetrouveCarte',           pageBuilder: (_, __) => const NoTransitionPage(child: CarteSignalementsPage())),
         ]),
-
         // Recherche
         GoRoute(path: '/thix-recherche', name: 'thixRecherche', builder: (_, __) => const ThixHomeSwipeScreen(initialPage: 1), routes: [
           GoRoute(name: 'thixRetrouveDetailAlt', path: '/thix-retrouve/detail-alt', builder: (_, s) {
@@ -996,7 +996,6 @@ class AppRouter {
               name: 'marketLocalVendorSpace',
               pageBuilder: (_, __) => const NoTransitionPage(child: LocalVendorSpacePage()),
             ),
-
             GoRoute(
               path: 'vendor/products',
               name: 'vendorProducts',
@@ -1013,7 +1012,7 @@ class AppRouter {
             GoRoute(path: 'search',                               name: 'marketSearch',              pageBuilder: (_, __)     => const NoTransitionPage(child: marketSearch.SearchPage())),
             GoRoute(path: 'shops',                                name: 'marketShops',               pageBuilder: (_, __)     => const NoTransitionPage(child: ShopsPage())),
             GoRoute(path: 'buy',                                  name: 'marketBuy',                 pageBuilder: (_, __)     => const NoTransitionPage(child: BuyPage())),
-            GoRoute(path: 'sell',                                  name: 'marketSell',                pageBuilder: (_, __)     => const NoTransitionPage(child: SellPage())),
+            GoRoute(path: 'sell',                                 name: 'marketSell',                pageBuilder: (_, __)     => const NoTransitionPage(child: SellPage())),
             GoRoute(path: 'compare',                              name: 'marketProductComparator',   pageBuilder: (_, __)     => const NoTransitionPage(child: ProductComparatorPage())),
             GoRoute(path: 'price-alerts',                         name: 'marketPriceAlerts',         pageBuilder: (_, __)     => const NoTransitionPage(child: PriceAlertsPage())),
             GoRoute(path: 'wishlist',                             name: 'marketWishlist',            pageBuilder: (_, __)     => const NoTransitionPage(child: WishlistPage())),
@@ -1049,7 +1048,7 @@ class AppRouter {
             GoRoute(path: 'chat/:conversationId',                 name: 'marketChat',                pageBuilder: (_, state)  => NoTransitionPage(child: ChatPage(conversationId: state.pathParameters['conversationId']!))),
             GoRoute(path: 'flash-sales',                          name: 'marketFlashSales',          pageBuilder: (_, __)     => const NoTransitionPage(child: FlashSalesPage())),
             GoRoute(path: 'supermarket/create',                   name: 'createSupermarket',         builder: (_, __)     => const CreateSupermarketPage()),
-            GoRoute(path: 'supermarket/:id/manage',               name: 'supermarketManage',        builder: (_, s)      => SupermarketManagePage(supermarketId: s.pathParameters['id']!)),
+            GoRoute(path: 'supermarket/:id/manage',               name: 'supermarketManage',         builder: (_, s)      => SupermarketManagePage(supermarketId: s.pathParameters['id']!)),
             GoRoute(path: 'supermarket/:id',                      name: 'supermarketSpace',          builder: (_, s)      => SupermarketSpacePage(supermarketId: s.pathParameters['id']!)),
           ],
         ),
@@ -1097,7 +1096,6 @@ class AppRouter {
         // ═══════════════════════════════════════════════════════════════════
         GoRoute(path: AppRoutes.certification, name: 'certification', pageBuilder: (_, __) => const NoTransitionPage(child: CertificationTiersPage())),
         GoRoute(path: '/thix-ia',              name: 'thix-ia-home',  builder: (_, __) => const ThixIaHomePage()),
-
         // ... dans ta liste de routes :
         GoRoute(
           path: '/business/create',
