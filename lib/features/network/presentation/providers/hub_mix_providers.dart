@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:thix_id/models/hub_mix_item.dart';
 import '../../data/hub_mix_service.dart';
+import 'package:geocoding/geocoding.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // ✅ LIGNE MANQUANTE — ré-exporte le service pour tous les widgets du mix.
 // Corrige : HubMixSources / HubSearchResults / hubMixServiceProvider "not found".
