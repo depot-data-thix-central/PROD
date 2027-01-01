@@ -456,6 +456,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.invalidate(hub.hubUrgentOpportunitiesProvider);
     ref.invalidate(hub.hubOpportunitiesProvider);
   }
+
   void _selectFeed(String key) {
     if (ref.read(_feedTypeProvider) == key) {
       _scrollToTop();
