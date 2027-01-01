@@ -1,14 +1,12 @@
 // lib/presentation/network/widgets/post_card.dart
 //
-// PostCard — v10 THIX HUB (vert premium, compact)
-// ✅ Accents verts (like, follow, épinglé, officiel, burst)
-// ✅ Carte sans bordures dorées (fond fourni par la home)
-// ✅ Paddings compacts (12), avatar 40, coins 16
-// ✅ « voir plus » INLINE façon Facebook
-// ✅ double-tap = like ❤️ avec burst vert animé
-// ✅ compteurs animés (pop à chaque changement)
-// ✅ appui long sur l'heure → date complète
-// Les parties communes sont dans post_card_parts.dart
+// PostCard — v11 THIX HUB (charte Émeraude Glass + animations + édition photos)
+// ✅ Charte émeraude (via PcMono.accent → ThixPolicy.emerald)
+// ✅ "Voir plus" fluide (AnimatedCrossFade)
+// ✅ Sondage animé (AnimatedContainer)
+// ✅ Bounce signet + rotation repost
+// ✅ Édition des photos (owner : supprimer / ajouter)
+// ✅ Toutes les features v10 conservées (double-tap, réactions, cache, poll…)
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -93,6 +91,16 @@ class _PostCardState extends ConsumerState<PostCard> {
   bool _loveBurst = false;
   Timer? _burstTimer;
 
+  // ✅ NOUVEAU — animations
+  bool _saveBounce = false;
+  Timer? _saveBounceTimer;
+  bool _repostSpinning = false;
+  Timer? _repostSpinTimer;
+
+  // ✅ NOUVEAU — édition locale des images (override optimiste)
+  List<String>? _localImageUrls;
+  List<String>? _localVideoUrls;
+
   final GlobalKey _likeKey = GlobalKey();
 
   List<InlineSpan>? _cachedFullSpans;
@@ -160,6 +168,12 @@ class _PostCardState extends ConsumerState<PostCard> {
         _cacheParsedContent();
       }
     }
+    // ✅ Si le parent fournit de nouvelles images, on abandonne notre override local
+    if (old.post.imageUrls.toString() != widget.post.imageUrls.toString() ||
+        old.post.videoUrls.toString() != widget.post.videoUrls.toString()) {
+      _localImageUrls = null;
+      _localVideoUrls = null;
+    }
   }
 
   @override
@@ -168,6 +182,8 @@ class _PostCardState extends ConsumerState<PostCard> {
     _quoteController.dispose();
     _impressionDebounce?.cancel();
     _burstTimer?.cancel();
+    _saveBounceTimer?.cancel();
+    _repostSpinTimer?.cancel();
     super.dispose();
   }
 
@@ -298,7 +314,7 @@ class _PostCardState extends ConsumerState<PostCard> {
   }
 
   // ════════════════════════════════════════════════════════════════════
-  // PARSAGE RICHE : mentions / hashtags / liens (pills verts)
+  // PARSAGE RICHE : mentions / hashtags / liens
   // ════════════════════════════════════════════════════════════════════
   List<InlineSpan> _parseContent(
       String content, TextStyle baseStyle, int depth, AppLocalizations l10n) {
@@ -343,8 +359,8 @@ class _PostCardState extends ConsumerState<PostCard> {
         } catch (_) {
           color = baseStyle.color ?? PcTheme.text(context);
         }
-        spans.addAll(
-            _parseContent(inner, baseStyle.copyWith(color: color), depth + 1, l10n));
+        spans.addAll(_parseContent(inner, baseStyle.copyWith(color: color),
+            depth + 1, l10n));
       } else if (match.group(3) != null) {
         spans.addAll(_parseContent(match.group(3)!,
             baseStyle.copyWith(fontWeight: FontWeight.bold), depth + 1, l10n));
@@ -489,8 +505,8 @@ class _PostCardState extends ConsumerState<PostCard> {
   void _openVideoFullScreen(String url) {
     if (!mounted || !PcValidators.isValidUrl(url)) return;
     HapticFeedback.mediumImpact();
-    Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PcFullScreenVideoPlayer(videoUrl: url)));
+    Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => PcFullScreenVideoPlayer(videoUrl: url)));
   }
 
   // ── DOUBLE-TAP = LIKE ❤️ AVEC BURST VERT ──
@@ -502,6 +518,23 @@ class _PostCardState extends ConsumerState<PostCard> {
     _burstTimer?.cancel();
     _burstTimer = Timer(const Duration(milliseconds: 700), () {
       if (mounted) setState(() => _loveBurst = false);
+    });
+  }
+
+  // ── Animations utilitaires ──
+  void _triggerSaveBounce() {
+    setState(() => _saveBounce = true);
+    _saveBounceTimer?.cancel();
+    _saveBounceTimer = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) setState(() => _saveBounce = false);
+    });
+  }
+
+  void _triggerRepostSpin() {
+    setState(() => _repostSpinning = true);
+    _repostSpinTimer?.cancel();
+    _repostSpinTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _repostSpinning = false);
     });
   }
 
@@ -554,6 +587,59 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
+  // ════════════════════════════════════════════════════════════════════
+  // ✅ NOUVEAU — ÉDITION DES PHOTOS
+  // ════════════════════════════════════════════════════════════════════
+  Future<void> _editImages(
+      NetworkPost post, WidgetRef ref, AppLocalizations l10n) async {
+    if (!_isAuthenticated || widget.currentProfileId != post.userId) return;
+
+    final currentUrls = [
+      ...(_localImageUrls ?? post.imageUrls),
+      ...(_localVideoUrls ?? post.videoUrls),
+    ];
+    if (currentUrls.isEmpty) return;
+
+    HapticFeedback.selectionClick();
+
+    final newUrls = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _ImageEditorSheet(initialUrls: currentUrls),
+    );
+
+    if (newUrls == null || !mounted) return;
+    if (newUrls.join('|') == currentUrls.join('|')) return;
+
+    final newImageUrls = newUrls.where((u) => !pcIsVideoUrl(u)).toList();
+    final newVideoUrls = newUrls.where((u) => pcIsVideoUrl(u)).toList();
+
+    try {
+      // ⚠️ Requiert: NetworkService.updatePostMedia(String postId, {List<String>? imageUrls, List<String>? videoUrls})
+      await ref.read(networkServiceProvider).updatePostMedia(
+            post.id,
+            imageUrls: newImageUrls,
+            videoUrls: newVideoUrls,
+          ).timeout(PcConfig.networkTimeout);
+
+      if (!mounted) return;
+      setState(() {
+        _localImageUrls = newImageUrls;
+        _localVideoUrls = newVideoUrls;
+      });
+      pcToast(context, 'Photos modifiées', bg: ThixPolicy.success);
+      widget.onRefresh?.call();
+    } catch (e) {
+      PcLog.error('updatePostMedia failed', {'postId': post.id});
+      if (mounted) {
+        pcToast(context,
+            'Erreur : ${e.toString().split('\n').first}',
+            bg: ThixPolicy.danger);
+      }
+    }
+  }
+
   // ── Contenu ──
   Widget _buildPostContent(NetworkPost post, AppLocalizations l10n) {
     if (post.content.isEmpty) return const SizedBox.shrink();
@@ -596,52 +682,69 @@ class _PostCardState extends ConsumerState<PostCard> {
     final hasMedia = post.hasImages || post.hasVideos;
     final preview = _previewUrl != null
         ? Padding(
-            padding:
-                EdgeInsets.only(top: _displayContent.isEmpty ? 0 : 10),
+            padding: EdgeInsets.only(top: _displayContent.isEmpty ? 0 : 10),
             child: PcLinkPreview(url: _previewUrl!, hasMedia: hasMedia),
           )
         : const SizedBox.shrink();
 
     if (_displayContent.isEmpty) return preview;
 
-    if (_isTruncatable && !_isExpanded) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text.rich(TextSpan(children: _cachedTruncatedSpans ?? [])),
-        preview,
-      ]);
-    }
+    // ✅ AnimatedCrossFade pour un "voir plus" fluide
+    final truncatedView =
+        Text.rich(TextSpan(children: _cachedTruncatedSpans ?? []));
 
+    Widget expandedView;
     if (_isMultiParagraph && _cachedParagraphSpans != null) {
       final list = _cachedParagraphSpans!;
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (int i = 0; i < list.length; i++) ...[
-          Text.rich(TextSpan(children: list[i])),
-          if (i < list.length - 1) const SizedBox(height: 10),
-        ],
-        if (_isTruncatable)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _isExpanded = false);
-            },
-            child: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                l10n.t('post_see_less'),
-                style: ThixPolicy.labelStyle.copyWith(
-                    color: PcMono.accent,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold),
+      expandedView = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (int i = 0; i < list.length; i++) ...[
+            Text.rich(TextSpan(children: list[i])),
+            if (i < list.length - 1) const SizedBox(height: 10),
+          ],
+          if (_isTruncatable)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _isExpanded = false);
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  l10n.t('post_see_less'),
+                  style: ThixPolicy.labelStyle.copyWith(
+                      color: PcMono.accent,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold),
+                ),
               ),
             ),
-          ),
-        preview,
-      ]);
+        ],
+      );
+    } else {
+      expandedView =
+          Text.rich(TextSpan(children: _cachedFullSpans ?? []));
     }
 
+    final body = _isTruncatable
+        ? AnimatedCrossFade(
+            duration: const Duration(milliseconds: 240),
+            firstCurve: Curves.easeOutCubic,
+            secondCurve: Curves.easeOutCubic,
+            sizeCurve: Curves.easeOutCubic,
+            crossFadeState: _isExpanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            firstChild: truncatedView,
+            secondChild: expandedView,
+            alignment: Alignment.topCenter,
+          )
+        : expandedView;
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text.rich(TextSpan(children: _cachedFullSpans ?? [])),
+      body,
       preview,
     ]);
   }
@@ -678,8 +781,8 @@ class _PostCardState extends ConsumerState<PostCard> {
           right: 6,
           child: PcMediaChipButton(
             icon: Icons.download_rounded,
-            semanticsLabel: pcTr(
-                l10n, 'post_download_photo', 'Télécharger la photo'),
+            semanticsLabel:
+                pcTr(l10n, 'post_download_photo', 'Télécharger la photo'),
             onTap: () => pcDownloadMedia(context, url),
           ),
         );
@@ -721,8 +824,7 @@ class _PostCardState extends ConsumerState<PostCard> {
             alignment: Alignment.topCenter,
             memCacheWidth: cacheW,
             fadeInDuration: const Duration(milliseconds: 100),
-            placeholder: (_, __) =>
-                Container(color: PcTheme.soft(context)),
+            placeholder: (_, __) => Container(color: PcTheme.soft(context)),
             errorWidget: (_, __, ___) => Container(
               color: PcTheme.soft(context),
               child: Icon(Icons.broken_image_outlined,
@@ -734,8 +836,8 @@ class _PostCardState extends ConsumerState<PostCard> {
       ]);
     }
 
-    Widget cell(int i) => Expanded(
-        child: ClipRRect(borderRadius: radius, child: gridTile(urls[i])));
+    Widget cell(int i) =>
+        Expanded(child: ClipRRect(borderRadius: radius, child: gridTile(urls[i])));
 
     if (urls.length == 2) {
       return AspectRatio(
@@ -752,8 +854,7 @@ class _PostCardState extends ConsumerState<PostCard> {
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(
             flex: 3,
-            child:
-                ClipRRect(borderRadius: radius, child: gridTile(urls[0]))),
+            child: ClipRRect(borderRadius: radius, child: gridTile(urls[0]))),
         const SizedBox(width: gap),
         Expanded(
           flex: 2,
@@ -790,7 +891,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     );
   }
 
-  // ── Sondage ──
+  // ── Sondage (avec barre animée) ──
   Widget _buildPollWidget(NetworkPost post, AppLocalizations l10n) {
     if (!PcValidators.isValidPollData(post.pollData)) {
       return const SizedBox.shrink();
@@ -814,8 +915,7 @@ class _PostCardState extends ConsumerState<PostCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(children: [
-              const Icon(Icons.poll_rounded,
-                  size: 16, color: PcMono.accent),
+              const Icon(Icons.poll_rounded, size: 16, color: PcMono.accent),
               const SizedBox(width: 8),
               Text(l10n.t('post_poll_title'),
                   style: ThixPolicy.labelStyle.copyWith(
@@ -823,8 +923,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                       fontSize: 12.5,
                       color: t)),
               const Spacer(),
-              Text(
-                  '$totalVotes ${pcTr(l10n, 'post_poll_votes', 'vote(s)')}',
+              Text('$totalVotes ${pcTr(l10n, 'post_poll_votes', 'vote(s)')}',
                   style: ThixPolicy.captionStyle.copyWith(
                       fontSize: 10.5,
                       color: t2,
@@ -834,8 +933,7 @@ class _PostCardState extends ConsumerState<PostCard> {
             ...options.asMap().entries.map((entry) {
               final index = entry.key;
               final opt = entry.value;
-              final text =
-                  PcValidators.sanitizeLine('${opt['text'] ?? ''}');
+              final text = PcValidators.sanitizeLine('${opt['text'] ?? ''}');
               final voters = (opt['votes'] as List?) ?? [];
               final pct = totalVotes > 0 ? voters.length / totalVotes : 0.0;
               return Padding(
@@ -852,36 +950,43 @@ class _PostCardState extends ConsumerState<PostCard> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: PcTheme.line(context)),
                       ),
-                      child: Stack(children: [
-                        Positioned.fill(
-                          child: FractionallySizedBox(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: pct.clamp(0.0, 1.0),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: PcMono.accentSoft
-                                    .withValues(alpha: 0.22),
-                                borderRadius: BorderRadius.circular(10),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final pctClamped = pct.clamp(0.0, 1.0);
+                          return Stack(children: [
+                            // ✅ Barre animée
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 400),
+                                curve: Curves.easeOutCubic,
+                                width: constraints.maxWidth * pctClamped,
+                                decoration: BoxDecoration(
+                                  color: PcMono.accentSoft
+                                      .withValues(alpha: 0.22),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        Row(children: [
-                          Expanded(
-                            child: Text(text,
-                                style: ThixPolicy.bodyStyle.copyWith(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: t)),
-                          ),
-                          Text(
-                              '${(pct * 100).toStringAsFixed(0)}%',
-                              style: ThixPolicy.labelStyle.copyWith(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: PcMono.accent)),
-                        ]),
-                      ]),
+                            Row(children: [
+                              Expanded(
+                                child: Text(text,
+                                    style: ThixPolicy.bodyStyle.copyWith(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: t)),
+                              ),
+                              Text('${(pct * 100).toStringAsFixed(0)}%',
+                                  style: ThixPolicy.labelStyle.copyWith(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: PcMono.accent)),
+                            ]),
+                          ]);
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -917,22 +1022,19 @@ class _PostCardState extends ConsumerState<PostCard> {
   }
 
   // ── Challenge ──
-  Widget _buildChallengeWidget(
-      NetworkPost post, AppLocalizations l10n) {
+  Widget _buildChallengeWidget(NetworkPost post, AppLocalizations l10n) {
     final data = post.challengeData ?? <String, dynamic>{};
     final description =
         PcValidators.sanitize('${data['description'] ?? ''}');
-    final participants = (data['participants_count'] is num)
-        ? data['participants_count'] as num
-        : 0;
+    final participants =
+        (data['participants_count'] is num) ? data['participants_count'] as num : 0;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: PcMono.accentSoft.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(16),
-        border:
-            Border.all(color: PcMono.accentSoft.withValues(alpha: 0.35)),
+        border: Border.all(color: PcMono.accentSoft.withValues(alpha: 0.35)),
       ),
       child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -979,8 +1081,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                   if (!_isAuthenticated) return;
                   HapticFeedback.selectionClick();
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content:
-                          Text(l10n.t('post_challenge_joined')),
+                      content: Text(l10n.t('post_challenge_joined')),
                       backgroundColor: ThixPolicy.success));
                 },
                 style: ElevatedButton.styleFrom(
@@ -990,8 +1091,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                       borderRadius: BorderRadius.circular(12)),
                   elevation: 0,
                 ),
-                icon: const Icon(Icons.check_circle_outline_rounded,
-                    size: 16),
+                icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
                 label: Text(l10n.t('post_challenge_cta'),
                     style: ThixPolicy.labelStyle.copyWith(
                         fontWeight: FontWeight.bold,
@@ -1030,16 +1130,14 @@ class _PostCardState extends ConsumerState<PostCard> {
       barrierDismissible: false,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           title: Row(children: [
-            const Icon(Icons.flag_outlined,
-                color: ThixPolicy.danger, size: 20),
+            const Icon(Icons.flag_outlined, color: ThixPolicy.danger, size: 20),
             const SizedBox(width: 8),
             Expanded(
                 child: Text(l10n.t('report_title'),
-                    style: ThixPolicy.titleStyle.copyWith(
-                        fontSize: 15, fontWeight: FontWeight.bold))),
+                    style: ThixPolicy.titleStyle
+                        .copyWith(fontSize: 15, fontWeight: FontWeight.bold))),
           ]),
           content: SingleChildScrollView(
             child: Column(
@@ -1047,19 +1145,18 @@ class _PostCardState extends ConsumerState<PostCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(l10n.t('report_prompt'),
-                      style: ThixPolicy.bodyStyle.copyWith(
-                          fontSize: 12.5, height: 1.4)),
+                      style: ThixPolicy.bodyStyle
+                          .copyWith(fontSize: 12.5, height: 1.4)),
                   const SizedBox(height: 14),
                   Text(l10n.t('report_reason_label'),
-                      style: ThixPolicy.labelStyle.copyWith(
-                          fontWeight: FontWeight.bold, fontSize: 11.5)),
+                      style: ThixPolicy.labelStyle
+                          .copyWith(fontWeight: FontWeight.bold, fontSize: 11.5)),
                   const SizedBox(height: 8),
                   DropdownButton<String>(
                     value: selected,
                     isExpanded: true,
                     hint: Text(l10n.t('report_reason_hint'),
-                        style: ThixPolicy.bodyStyle.copyWith(
-                            fontSize: 12.5)),
+                        style: ThixPolicy.bodyStyle.copyWith(fontSize: 12.5)),
                     items: _reportReasonCodes
                         .map((c) => DropdownMenuItem(
                             value: c,
@@ -1067,13 +1164,12 @@ class _PostCardState extends ConsumerState<PostCard> {
                                 style: ThixPolicy.bodyStyle
                                     .copyWith(fontSize: 12.5))))
                         .toList(),
-                    onChanged: (v) =>
-                        setDialogState(() => selected = v),
+                    onChanged: (v) => setDialogState(() => selected = v),
                   ),
                   const SizedBox(height: 14),
                   Text(l10n.t('report_details_label'),
-                      style: ThixPolicy.labelStyle.copyWith(
-                          fontWeight: FontWeight.bold, fontSize: 11.5)),
+                      style: ThixPolicy.labelStyle
+                          .copyWith(fontWeight: FontWeight.bold, fontSize: 11.5)),
                   const SizedBox(height: 8),
                   TextField(
                     controller: detailsController,
@@ -1099,9 +1195,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                 onPressed: () => Navigator.pop(dialogCtx, false),
                 child: Text(l10n.t('report_cancel'))),
             ElevatedButton(
-              onPressed: selected == null
-                  ? null
-                  : () => Navigator.pop(dialogCtx, true),
+              onPressed:
+                  selected == null ? null : () => Navigator.pop(dialogCtx, true),
               style: ElevatedButton.styleFrom(
                 backgroundColor: ThixPolicy.danger,
                 foregroundColor: Colors.white,
@@ -1166,8 +1261,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     final newContent = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Row(children: [
           const Icon(Icons.edit_rounded, size: 20),
           const SizedBox(width: 8),
@@ -1188,8 +1282,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                 borderSide: BorderSide.none),
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                    color: PcMono.accent, width: 1.5)),
+                borderSide: const BorderSide(color: PcMono.accent, width: 1.5)),
           ),
         ),
         actions: [
@@ -1198,8 +1291,7 @@ class _PostCardState extends ConsumerState<PostCard> {
               child: Text(l10n.t('edit_cancel'))),
           ElevatedButton(
             onPressed: () {
-              final text =
-                  PcValidators.sanitize(controller.text.trim());
+              final text = PcValidators.sanitize(controller.text.trim());
               if (text.isNotEmpty) Navigator.pop(dialogContext, text);
             },
             style: ElevatedButton.styleFrom(
@@ -1225,8 +1317,8 @@ class _PostCardState extends ConsumerState<PostCard> {
       }
       if (mounted) {
         ref.read(postItemProvider.notifier).updateContent(newContent);
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.t('edit_success'))));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.t('edit_success'))));
       }
     } catch (_) {
       PcLog.error('editPost failed', {'postId': post.id});
@@ -1244,15 +1336,14 @@ class _PostCardState extends ConsumerState<PostCard> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Row(children: [
           const Icon(Icons.warning_amber_rounded,
               color: ThixPolicy.danger, size: 20),
           const SizedBox(width: 8),
           Text(l10n.t('delete_title'),
-              style: ThixPolicy.titleStyle.copyWith(
-                  color: ThixPolicy.danger, fontSize: 15)),
+              style: ThixPolicy.titleStyle
+                  .copyWith(color: ThixPolicy.danger, fontSize: 15)),
         ]),
         content: Text(l10n.t('delete_confirm'),
             style: ThixPolicy.bodyStyle.copyWith(fontSize: 13)),
@@ -1298,8 +1389,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Text(l10n.t('repost_title'),
             style: ThixPolicy.titleStyle.copyWith(fontSize: 15)),
         content: TextField(
@@ -1348,6 +1438,8 @@ class _PostCardState extends ConsumerState<PostCard> {
       if (created != null) {
         ref.read(feedProvider.notifier).addPostOnTop(created);
       }
+      // ✅ Animation de rotation
+      _triggerRepostSpin();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(l10n.t('repost_success')),
           backgroundColor: ThixPolicy.success));
@@ -1364,8 +1456,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
-  Future<void> _hidePost(
-      NetworkPost post, AppLocalizations l10n) async {
+  Future<void> _hidePost(NetworkPost post, AppLocalizations l10n) async {
     if (!_isAuthenticated) return;
     HapticFeedback.selectionClick();
     try {
@@ -1406,8 +1497,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     if (!_isAuthenticated) return;
     HapticFeedback.mediumImpact();
     Rect anchor = Rect.zero;
-    final box =
-        _likeKey.currentContext?.findRenderObject() as RenderBox?;
+    final box = _likeKey.currentContext?.findRenderObject() as RenderBox?;
     if (box != null && box.attached) {
       anchor = box.localToGlobal(Offset.zero) & box.size;
     }
@@ -1423,8 +1513,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     final rows = <MapEntry<String, int>>[
       MapEntry(pcTr(l10n, 'post_stats_impressions', 'Impressions'),
           _impressionsOf(post)),
-      MapEntry(
-          pcTr(l10n, 'post_stats_likes', "J'aime"), post.likesCount),
+      MapEntry(pcTr(l10n, 'post_stats_likes', "J'aime"), post.likesCount),
       MapEntry(pcTr(l10n, 'post_stats_comments', 'Commentaires'),
           post.commentsCount),
       MapEntry(pcTr(l10n, 'post_stats_reposts', 'Republications'),
@@ -1454,8 +1543,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                             borderRadius: BorderRadius.circular(2)))),
                 const SizedBox(height: 14),
                 Text(
-                    pcTr(l10n, 'post_stats_title',
-                        'Statistiques du post'),
+                    pcTr(l10n, 'post_stats_title', 'Statistiques du post'),
                     style: ThixPolicy.titleStyle.copyWith(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
@@ -1472,8 +1560,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                       Expanded(
                           child: Text(r.key,
                               style: ThixPolicy.bodyStyle.copyWith(
-                                  color: PcTheme.text(ctx),
-                                  fontSize: 13.5))),
+                                  color: PcTheme.text(ctx), fontSize: 13.5))),
                       Text('${r.value}',
                           style: ThixPolicy.titleStyle.copyWith(
                               fontWeight: FontWeight.bold,
@@ -1491,10 +1578,8 @@ class _PostCardState extends ConsumerState<PostCard> {
       bool isCurrentUserFree, WidgetRef ref, AppLocalizations l10n) async {
     HapticFeedback.selectionClick();
     final text = pcPlainText(post.content);
-    final images =
-        post.imageUrls.where(PcValidators.isValidUrl).toList();
-    final videos =
-        post.videoUrls.where(PcValidators.isValidUrl).toList();
+    final images = (post.imageUrls).where(PcValidators.isValidUrl).toList();
+    final videos = (post.videoUrls).where(PcValidators.isValidUrl).toList();
     final canCopyId = PcValidators.isValidId(post.id);
     await showModalBottomSheet<void>(
       context: context,
@@ -1530,111 +1615,99 @@ class _PostCardState extends ConsumerState<PostCard> {
             top: false,
             child: SingleChildScrollView(
               padding: const EdgeInsets.only(top: 10, bottom: 12),
-              child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                          color: PcTheme.line(sheetCtx),
-                          borderRadius: BorderRadius.circular(2)),
-                    ),
-                    if (!isOwner)
-                      tile(
-                          Icons.person_outline_rounded,
-                          pcTr(l10n, 'post_view_profile',
-                              'Voir le profil'),
-                          () => _openProfile(post.userId)),
-                    if (text.isNotEmpty)
-                      tile(
-                          Icons.copy_rounded,
-                          pcTr(l10n, 'post_copy_text',
-                              'Copier le texte'),
-                          () => pcCopy(
-                              context,
-                              text,
-                              pcTr(l10n, 'post_text_copied',
-                                  'Texte copié'))),
-                    if (canCopyId)
-                      tile(
-                          Icons.link_rounded,
-                          pcTr(l10n, 'post_copy_link',
-                              'Copier le lien'),
-                          () => pcCopy(
-                              context,
-                              pcPostLink(post.id),
-                              pcTr(l10n, 'post_link_copied',
-                                  'Lien copié'))),
-                    tile(Icons.send_outlined, l10n.t('post_share'),
-                        () => _sharePost(post)),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                      color: PcTheme.line(sheetCtx),
+                      borderRadius: BorderRadius.circular(2)),
+                ),
+                if (!isOwner)
+                  tile(
+                      Icons.person_outline_rounded,
+                      pcTr(l10n, 'post_view_profile', 'Voir le profil'),
+                      () => _openProfile(post.userId)),
+                if (text.isNotEmpty)
+                  tile(
+                      Icons.copy_rounded,
+                      pcTr(l10n, 'post_copy_text', 'Copier le texte'),
+                      () => pcCopy(context, text,
+                          pcTr(l10n, 'post_text_copied', 'Texte copié'))),
+                if (canCopyId)
+                  tile(
+                      Icons.link_rounded,
+                      pcTr(l10n, 'post_copy_link', 'Copier le lien'),
+                      () => pcCopy(context, pcPostLink(post.id),
+                          pcTr(l10n, 'post_link_copied', 'Lien copié'))),
+                tile(Icons.send_outlined, l10n.t('post_share'),
+                    () => _sharePost(post)),
+                tile(
+                  post.isSaved
+                      ? Icons.bookmark_remove_outlined
+                      : Icons.bookmark_add_outlined,
+                  post.isSaved
+                      ? pcTr(l10n, 'post_unsave_menu',
+                          'Retiré des enregistrements')
+                      : pcTr(l10n, 'post_save_menu', 'Enregistrer'),
+                  () => _toggleSaveUi(post, ref, l10n),
+                ),
+                if (images.length == 1)
+                  tile(
+                      Icons.download_rounded,
+                      pcTr(l10n, 'post_download_photo',
+                          'Télécharger la photo'),
+                      () => pcDownloadMedia(context, images.first)),
+                if (images.length > 1)
+                  tile(
+                      Icons.collections_rounded,
+                      '${pcTr(l10n, 'post_view_photos', 'Voir et télécharger les photos')} (${images.length})',
+                      () => _openGallery(0, images)),
+                if (videos.isNotEmpty)
+                  tile(
+                      Icons.download_rounded,
+                      pcTr(l10n, 'post_download_video',
+                          'Télécharger la vidéo'),
+                      () => pcDownloadMedia(context, videos.first)),
+                const Divider(height: 8),
+                if (isOwner) ...[
+                  // ✅ NOUVEAU — Modifier les photos/vidéos
+                  if (images.isNotEmpty || videos.isNotEmpty)
                     tile(
-                      post.isSaved
-                          ? Icons.bookmark_remove_outlined
-                          : Icons.bookmark_add_outlined,
-                      post.isSaved
-                          ? pcTr(l10n, 'post_unsave_menu',
-                              'Retiré des enregistrements')
-                          : pcTr(l10n, 'post_save_menu', 'Enregistrer'),
-                      () => _toggleSaveUi(post, ref, l10n),
-                    ),
-                    if (images.length == 1)
-                      tile(
-                          Icons.download_rounded,
-                          pcTr(l10n, 'post_download_photo',
-                              'Télécharger la photo'),
-                          () =>
-                              pcDownloadMedia(context, images.first)),
-                    if (images.length > 1)
-                      tile(
-                          Icons.collections_rounded,
-                          '${pcTr(l10n, 'post_view_photos', 'Voir et télécharger les photos')} (${images.length})',
-                          () => _openGallery(0, images)),
-                    if (videos.isNotEmpty)
-                      tile(
-                          Icons.download_rounded,
-                          pcTr(l10n, 'post_download_video',
-                              'Télécharger la vidéo'),
-                          () =>
-                              pcDownloadMedia(context, videos.first)),
-                    const Divider(height: 8),
-                    if (isOwner) ...[
-                      tile(
-                        post.isPinned
-                            ? Icons.push_pin_rounded
-                            : Icons.push_pin_outlined,
-                        post.isPinned
-                            ? pcTr(l10n, 'post_unpin_menu',
-                                'Désépingler du profil')
-                            : pcTr(l10n, 'post_pin_menu',
-                                'Épingler sur le profil'),
-                        () => _togglePin(post, ref, l10n),
-                      ),
-                      tile(
-                          Icons.insights_rounded,
-                          pcTr(l10n, 'post_stats_menu',
-                              'Voir les statistiques'),
-                          () => _showStats(post, l10n)),
-                      if (!isCurrentUserFree)
-                        tile(Icons.edit_outlined, l10n.t('post_edit'),
-                            () => _editPost(post, ref, l10n)),
-                      tile(
-                          Icons.delete_outline_rounded,
-                          l10n.t('post_delete'),
-                          () => _deletePost(post, ref, l10n),
-                          color: ThixPolicy.danger),
-                    ] else ...[
-                      tile(Icons.visibility_off_outlined,
-                          l10n.t('post_hide'),
-                          () => _hidePost(post, l10n)),
-                      tile(
-                          Icons.flag_outlined,
-                          l10n.t('post_report'),
-                          () => _showReportDialog(post, l10n),
-                          color: ThixPolicy.danger),
-                    ],
-                  ]),
+                        Icons.photo_library_outlined,
+                        pcTr(l10n, 'post_edit_media',
+                            'Modifier les photos'),
+                        () => _editImages(post, ref, l10n)),
+                  tile(
+                    post.isPinned
+                        ? Icons.push_pin_rounded
+                        : Icons.push_pin_outlined,
+                    post.isPinned
+                        ? pcTr(l10n, 'post_unpin_menu',
+                            'Désépingler du profil')
+                        : pcTr(l10n, 'post_pin_menu',
+                            'Épingler sur le profil'),
+                    () => _togglePin(post, ref, l10n),
+                  ),
+                  tile(
+                      Icons.insights_rounded,
+                      pcTr(l10n, 'post_stats_menu', 'Voir les statistiques'),
+                      () => _showStats(post, l10n)),
+                  if (!isCurrentUserFree)
+                    tile(Icons.edit_outlined, l10n.t('post_edit'),
+                        () => _editPost(post, ref, l10n)),
+                  tile(Icons.delete_outline_rounded, l10n.t('post_delete'),
+                      () => _deletePost(post, ref, l10n),
+                      color: ThixPolicy.danger),
+                ] else ...[
+                  tile(Icons.visibility_off_outlined, l10n.t('post_hide'),
+                      () => _hidePost(post, l10n)),
+                  tile(Icons.flag_outlined, l10n.t('post_report'),
+                      () => _showReportDialog(post, l10n),
+                      color: ThixPolicy.danger),
+                ],
+              ]),
             ),
           ),
         );
@@ -1642,23 +1715,23 @@ class _PostCardState extends ConsumerState<PostCard> {
     );
   }
 
-  void _toggleSaveUi(
-      NetworkPost post, WidgetRef ref, AppLocalizations l10n) {
+  void _toggleSaveUi(NetworkPost post, WidgetRef ref, AppLocalizations l10n) {
     if (!_isAuthenticated) return;
     HapticFeedback.selectionClick();
     final was = post.isSaved;
     ref.read(postItemProvider.notifier).toggleSave();
     widget.onSave?.call();
+    // ✅ Animation bounce
+    _triggerSaveBounce();
     pcToast(
         context,
         was
-            ? pcTr(l10n, 'post_save_removed',
-                'Retiré des enregistrements')
+            ? pcTr(l10n, 'post_save_removed', 'Retiré des enregistrements')
             : pcTr(l10n, 'post_save_done', 'Enregistré'),
         seconds: 1);
   }
 
-  // ── Badge épinglé (vert THIX) ──
+  // ── Badge épinglé ──
   Widget _buildPinnedBadge(AppLocalizations l10n) {
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -1666,12 +1739,10 @@ class _PostCardState extends ConsumerState<PostCard> {
       decoration: BoxDecoration(
         color: PcMono.accent.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-            color: PcMono.accent.withValues(alpha: 0.35)),
+        border: Border.all(color: PcMono.accent.withValues(alpha: 0.35)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.push_pin_rounded,
-            size: 11, color: PcMono.accent),
+        const Icon(Icons.push_pin_rounded, size: 11, color: PcMono.accent),
         const SizedBox(width: 5),
         Text(l10n.t('post_pinned_label'),
             style: ThixPolicy.captionStyle.copyWith(
@@ -1711,16 +1782,13 @@ class _PostCardState extends ConsumerState<PostCard> {
               height: 40,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border:
-                    Border.all(color: PcTheme.line(context), width: 1),
+                border: Border.all(color: PcTheme.line(context), width: 1),
                 color: PcTheme.soft(context),
               ),
               child: ClipOval(
                 child: avatar != null
                     ? CachedNetworkImage(
-                        imageUrl: avatar,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 160)
+                        imageUrl: avatar, fit: BoxFit.cover, memCacheWidth: 160)
                     : Icon(Icons.person_rounded,
                         size: 18, color: PcTheme.text2(context)),
               ),
@@ -1748,10 +1816,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                             .followUser(post.userId)
                             .timeout(PcConfig.networkTimeout);
                         if (!mounted) return;
-                        ref.invalidate(
-                            followStatusProvider(post.userId));
-                        ref.invalidate(
-                            userProfileProvider(post.userId));
+                        ref.invalidate(followStatusProvider(post.userId));
+                        ref.invalidate(userProfileProvider(post.userId));
                         widget.onFollow?.call();
                       } catch (_) {
                         PcLog.error('followUser failed',
@@ -1771,8 +1837,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: PcMono.accent,
-                        border: Border.all(
-                            color: PcTheme.card(context), width: 2),
+                        border:
+                            Border.all(color: PcTheme.card(context), width: 2),
                       ),
                       child: const Icon(Icons.add_rounded,
                           size: 12, color: Colors.white),
@@ -1819,9 +1885,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                 ]),
                 const SizedBox(height: 2),
                 GestureDetector(
-                  onLongPress: () => pcToast(
-                      context, pcFullDate(post.createdAt),
-                      seconds: 2),
+                  onLongPress: () =>
+                      pcToast(context, pcFullDate(post.createdAt), seconds: 2),
                   child: Text(pcTimeAgo(context, post.createdAt),
                       style: ThixPolicy.captionStyle.copyWith(
                           fontSize: 10.5,
@@ -1837,19 +1902,17 @@ class _PostCardState extends ConsumerState<PostCard> {
             _showPostMenu(post, isOwner, isCurrentUserFree, ref, l10n),
         icon: Icon(Icons.more_horiz_rounded,
             color: PcTheme.text2(context), size: 20),
-        constraints:
-            const BoxConstraints(minWidth: 36, minHeight: 36),
+        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
         padding: EdgeInsets.zero,
       ),
     ]);
   }
 
-  // ── Barre d'actions (pilules grises via PcActionBtn) ──
+  // ── Barre d'actions (animations sur like/repost/bookmark) ──
   Widget _buildActionRow(NetworkPost post, bool isLiked, bool isOwner,
       WidgetRef ref, AppLocalizations l10n) {
-    final emoji = isLiked
-        ? pcReactionEmoji(PcCache.instance.myReactions[post.id])
-        : null;
+    final emoji =
+        isLiked ? pcReactionEmoji(PcCache.instance.myReactions[post.id]) : null;
     final grey = PcTheme.text2(context);
     final impressions = _impressionsOf(post);
     return Row(
@@ -1861,13 +1924,9 @@ class _PostCardState extends ConsumerState<PostCard> {
           iconWidget: PcPop(
             active: isLiked,
             child: emoji != null
-                ? Text(emoji,
-                    style: const TextStyle(
-                        fontSize: 18, height: 1.1))
+                ? Text(emoji, style: const TextStyle(fontSize: 18, height: 1.1))
                 : Icon(
-                    isLiked
-                        ? Icons.bolt_rounded
-                        : Icons.bolt_outlined,
+                    isLiked ? Icons.bolt_rounded : Icons.bolt_outlined,
                     size: 20,
                     color: isLiked ? PcMono.accent : grey),
           ),
@@ -1886,33 +1945,42 @@ class _PostCardState extends ConsumerState<PostCard> {
         ),
         PcActionBtn(
           icon: Icons.chat_bubble_outline_rounded,
-          labelWidget: PcAnimatedCount(
-              count: post.commentsCount, color: grey),
+          labelWidget:
+              PcAnimatedCount(count: post.commentsCount, color: grey),
           color: grey,
           onTap: () => _openComments(post.id),
           semanticsLabel: l10n.t('post_comments'),
         ),
+        // ✅ Repost avec rotation
         PcActionBtn(
           icon: Icons.repeat_rounded,
+          iconWidget: AnimatedRotation(
+            turns: _repostSpinning ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 500),
+            curve: Curves.easeInOut,
+            child: Icon(
+              Icons.repeat_rounded,
+              size: 20,
+              color: post.isReposted ? PcMono.accent : grey,
+            ),
+          ),
           labelWidget: PcAnimatedCount(
               count: post.repostsCount,
-              color: post.isReposted ? ThixPolicy.success : grey),
-          color: post.isReposted ? ThixPolicy.success : grey,
+              color: post.isReposted ? PcMono.accent : grey),
+          color: post.isReposted ? PcMono.accent : grey,
           onTap: () => _repost(post, ref, l10n),
           semanticsLabel: l10n.t('post_repost'),
         ),
         PcActionBtn(
           icon: Icons.bar_chart_rounded,
-          labelWidget:
-              PcAnimatedCount(count: impressions, color: grey),
+          labelWidget: PcAnimatedCount(count: impressions, color: grey),
           color: grey,
           onTap: () {
             HapticFeedback.selectionClick();
             if (isOwner) {
               _showStats(post, l10n);
             } else {
-              pcToast(context,
-                  l10n.t('post_impressions', args: ['$impressions']));
+              pcToast(context, l10n.t('post_impressions', args: ['$impressions']));
             }
           },
           semanticsLabel: l10n.t('post_impressions_label'),
@@ -1924,16 +1992,28 @@ class _PostCardState extends ConsumerState<PostCard> {
           onTap: widget.onShare ?? () => _sharePost(post),
           semanticsLabel: l10n.t('post_share'),
         ),
+        // ✅ Bookmark avec bounce
         PcActionBtn(
           icon: post.isSaved
               ? Icons.bookmark_rounded
               : Icons.bookmark_border_rounded,
+          iconWidget: AnimatedScale(
+            scale: _saveBounce ? 1.35 : 1.0,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            child: Icon(
+              post.isSaved
+                  ? Icons.bookmark_rounded
+                  : Icons.bookmark_border_rounded,
+              size: 20,
+              color: post.isSaved ? PcMono.accentDeep : grey,
+            ),
+          ),
           label: '',
           color: post.isSaved ? PcMono.accentDeep : grey,
           onTap: () => _toggleSaveUi(post, ref, l10n),
-          semanticsLabel: post.isSaved
-              ? l10n.t('post_unsave')
-              : l10n.t('post_save'),
+          semanticsLabel:
+              post.isSaved ? l10n.t('post_unsave') : l10n.t('post_save'),
         ),
       ],
     );
@@ -1965,9 +2045,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                 status == CertificationStatus.generated;
             isLegacyVerified = authorProfile['is_verified'] == true;
           }
-          final currentUserProfile = ref
-              .watch(userProfileProvider(widget.currentProfileId))
-              .valueOrNull;
+          final currentUserProfile =
+              ref.watch(userProfileProvider(widget.currentProfileId)).valueOrNull;
           var isCurrentUserFree = true;
           if (currentUserProfile != null) {
             final t = (currentUserProfile['certification_tier']
@@ -1982,7 +2061,12 @@ class _PostCardState extends ConsumerState<PostCard> {
           final showContent =
               post.content.isNotEmpty && !pcIsGhostRepost(post);
 
-          // v10 : plus de bordures dorées — fond fourni par la carte parente
+          // ✅ Utilise les overrides locaux si présents
+          final imageUrls = _localImageUrls ?? post.imageUrls;
+          final videoUrls = _localVideoUrls ?? post.videoUrls;
+          final hasImagesLocal = imageUrls.isNotEmpty;
+          final hasVideosLocal = videoUrls.isNotEmpty;
+
           final card = Container(
             color: PcTheme.card(context),
             child: Material(
@@ -1997,11 +2081,9 @@ class _PostCardState extends ConsumerState<PostCard> {
                     GestureDetector(
                       onDoubleTap: () => _doubleTapLike(post, ref),
                       child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.stretch,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (post.isPinned)
-                              _buildPinnedBadge(l10n),
+                            if (post.isPinned) _buildPinnedBadge(l10n),
                             _buildPostBadge(post, l10n),
                             _buildHeader(
                                 post,
@@ -2016,62 +2098,46 @@ class _PostCardState extends ConsumerState<PostCard> {
                                 l10n),
                             if (post.isRepostCard)
                               Padding(
-                                padding: const EdgeInsets.only(
-                                    top: 8, bottom: 4),
+                                padding:
+                                    const EdgeInsets.only(top: 8, bottom: 4),
                                 child: Row(children: [
                                   Icon(Icons.repeat_rounded,
                                       size: 13,
                                       color: PcTheme.text2(context)),
                                   const SizedBox(width: 6),
                                   Text(l10n.t('reposted_label'),
-                                      style: ThixPolicy.captionStyle
-                                          .copyWith(
-                                              fontSize: 11,
-                                              fontWeight:
-                                                  FontWeight.w600,
-                                              color: PcTheme.text2(
-                                                  context))),
+                                      style: ThixPolicy.captionStyle.copyWith(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: PcTheme.text2(context))),
                                 ]),
                               ),
                             const SizedBox(height: 8),
-                            if (showContent)
-                              _buildPostContent(post, l10n),
+                            if (showContent) _buildPostContent(post, l10n),
                             if (post.isRepostCard &&
-                                PcValidators.isValidId(
-                                    post.repostOfId)) ...[
+                                PcValidators.isValidId(post.repostOfId)) ...[
                               const SizedBox(height: 8),
-                              PcOriginalPostEmbed(
-                                  postId: post.repostOfId!),
+                              PcOriginalPostEmbed(postId: post.repostOfId!),
                             ],
                             if (!post.isRepostCard &&
-                                (post.hasImages ||
-                                    post.hasVideos)) ...[
+                                (hasImagesLocal || hasVideosLocal)) ...[
                               const SizedBox(height: 8),
                               RepaintBoundary(
                                   child: _buildMedia(
-                                      [
-                                        ...post.imageUrls,
-                                        ...post.videoUrls
-                                      ],
-                                      l10n)),
+                                      [...imageUrls, ...videoUrls], l10n)),
                             ],
-                            if (post.hasAudio &&
-                                post.audioUrls.isNotEmpty) ...[
+                            if (post.hasAudio && post.audioUrls.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               RepaintBoundary(
                                   child: PcAudioPlayer(
-                                      audioUrl:
-                                          post.audioUrls.first,
-                                      duration:
-                                          post.audioDurationSeconds)),
+                                      audioUrl: post.audioUrls.first,
+                                      duration: post.audioDurationSeconds)),
                             ],
                             if (post.postType == PostType.poll &&
-                                PcValidators.isValidPollData(
-                                    post.pollData)) ...[
+                                PcValidators.isValidPollData(post.pollData)) ...[
                               const SizedBox(height: 8),
                               _buildPollWidget(post, l10n),
-                            ] else if (post.postType ==
-                                PostType.challenge) ...[
+                            ] else if (post.postType == PostType.challenge) ...[
                               const SizedBox(height: 8),
                               _buildChallengeWidget(post, l10n),
                             ],
@@ -2086,7 +2152,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                                 post, post.isLiked, isOwner, ref, l10n),
                           ]),
                     ),
-                    // Burst ❤️ vert au centre (double-tap)
+                    // Burst ❤️ vert
                     if (_loveBurst)
                       Positioned.fill(
                         child: Center(
@@ -2096,12 +2162,10 @@ class _PostCardState extends ConsumerState<PostCard> {
                               child: Icon(
                                 Icons.favorite_rounded,
                                 size: 84,
-                                color: PcMono.accent
-                                    .withValues(alpha: 0.92),
+                                color: PcMono.accent.withValues(alpha: 0.92),
                                 shadows: [
                                   Shadow(
-                                      color: Colors.black
-                                          .withValues(alpha: 0.25),
+                                      color: Colors.black.withValues(alpha: 0.25),
                                       blurRadius: 18,
                                       offset: const Offset(0, 4)),
                                 ],
@@ -2129,5 +2193,223 @@ class _PostCardState extends ConsumerState<PostCard> {
         },
       ),
     );
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ✅ NOUVEAU — Éditeur d'images (bottom sheet)
+// ════════════════════════════════════════════════════════════════════════════
+class _ImageEditorSheet extends StatefulWidget {
+  final List<String> initialUrls;
+  const _ImageEditorSheet({required this.initialUrls});
+  @override
+  State<_ImageEditorSheet> createState() => _ImageEditorSheetState();
+}
+
+class _ImageEditorSheetState extends State<_ImageEditorSheet> {
+  late List<String> _urls;
+
+  @override
+  void initState() {
+    super.initState();
+    _urls = [...widget.initialUrls];
+  }
+
+  Future<void> _addUrl() async {
+    final ctrl = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(children: [
+          Icon(Icons.add_photo_alternate_outlined, size: 20),
+          SizedBox(width: 8),
+          Text('Ajouter une photo', style: TextStyle(fontSize: 15)),
+        ]),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            labelText: "URL de l'image",
+            hintText: 'https://...',
+            filled: true,
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: PcMono.accent, width: 1.5)),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: PcMono.accent, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(d, ctrl.text.trim()),
+            child: const Text('Ajouter'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (url != null && url.isNotEmpty && PcValidators.isValidUrl(url)) {
+      setState(() => _urls.add(url));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.82),
+      decoration: BoxDecoration(
+        color: PcTheme.card(context),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 4,
+              margin: const EdgeInsets.only(top: 10, bottom: 12),
+              decoration: BoxDecoration(
+                  color: PcTheme.line(context),
+                  borderRadius: BorderRadius.circular(2)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Row(children: [
+                const Icon(Icons.photo_library_outlined,
+                    color: PcMono.accent, size: 20),
+                const SizedBox(width: 8),
+                Text('Modifier les photos',
+                    style: ThixPolicy.titleStyle.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: PcTheme.text(context))),
+                const Spacer(),
+                Text('${_urls.length}',
+                    style: ThixPolicy.captionStyle.copyWith(
+                        color: PcTheme.text2(context),
+                        fontWeight: FontWeight.w700)),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            Flexible(
+              child: _urls.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.image_not_supported_outlined,
+                              size: 44,
+                              color: PcTheme.text2(context)
+                                  .withValues(alpha: 0.5)),
+                          const SizedBox(height: 8),
+                          Text('Aucune photo',
+                              style: ThixPolicy.bodyStyle.copyWith(
+                                  color: PcTheme.text2(context))),
+                        ]),
+                      ),
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 1,
+                      ),
+                      itemCount: _urls.length,
+                      itemBuilder: (c, i) => _buildTile(i),
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _addUrl,
+                    icon: const Icon(Icons.add_photo_alternate_outlined,
+                        size: 18),
+                    label: const Text('Ajouter'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: PcMono.accent,
+                      side: BorderSide(
+                          color: PcMono.accent.withValues(alpha: 0.4)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => Navigator.pop(context, _urls),
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text('Enregistrer'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: PcMono.accent,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTile(int i) {
+    final url = _urls[i];
+    return Stack(children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: CachedNetworkImage(
+          imageUrl: url,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          errorWidget: (_, __, ___) => Container(
+            color: PcTheme.soft(context),
+            child: Icon(Icons.broken_image_outlined,
+                color: PcTheme.text2(context)),
+          ),
+        ),
+      ),
+      Positioned(
+        top: 4,
+        right: 4,
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _urls.removeAt(i));
+          },
+          child: Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: ThixPolicy.danger,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+            child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+          ),
+        ),
+      ),
+    ]);
   }
 }
