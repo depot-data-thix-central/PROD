@@ -1,0 +1,140 @@
+// Sections réutilisables : titre, description, Voir tout, états
+// loading / empty / error+retry. Lazy : ne charge qu'à l'affichage.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../discovery_models/discovery_item.dart';
+import '../discovery_providers/discovery_providers.dart';
+import '../discovery_widgets/discovery_tokens.dart';
+import '../discovery_cards/discovery_cards.dart';
+import '../discovery_pages/discovery_page.dart';
+
+class DiscoverySection extends ConsumerWidget {
+  final DiscoveryKind kind;
+  final String filter;
+  final bool respectSeen; // dédup session (home) vs page complète
+  final double height;
+  const DiscoverySection({super.key, required this.kind, this.filter = '', this.respectSeen = false, this.height = 268});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Respect taille de texte sans casser les cartes (plafond doux 1.25)
+    final mq = MediaQuery.of(context);
+    final scaler = mq.textScaler.scale(1) > 1.25 ? const TextScaler.linear(1.25) : mq.textScaler;
+    final meta = Dsc.sectionMeta(kind);
+    final km = Dsc.kindMeta(kind);
+    final async = ref.watch(discoverySectionProvider(DiscoveryQuery(kind, filter: filter)));
+    final seen = ref.watch(discoverySeenProvider);
+
+    return MediaQuery(
+      data: mq.copyWith(textScaler: scaler),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 2), child: Row(children: [
+          Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: km.bg.withValues(alpha: Dsc.isDark(context) ? 0.2 : 1), borderRadius: BorderRadius.circular(11)),
+            child: Icon(km.icon, size: 14, color: km.fg)),
+          const SizedBox(width: 8),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(meta.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: Dsc.textMain(context))),
+            Text(meta.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: Dsc.textSub(context))),
+          ])),
+          GestureDetector(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DiscoveryPage(initialKind: kind))),
+            child: Text('Voir tout', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Dsc.forest, decoration: TextDecoration.underline, decorationColor: Dsc.sage)),
+          ),
+        ])),
+        async.when(
+          loading: () => SizedBox(height: height, child: ListView.separated(
+            scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            itemCount: 3, separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (_, __) => Container(width: 220, decoration: BoxDecoration(color: Dsc.chipBg(context), borderRadius: BorderRadius.circular(Dsc.rCard))))),
+          error: (_, __) => _StateBox(height: 120, icon: Icons.wifi_off_rounded, text: 'Chargement impossible',
+            action: DscBtn(label: 'Réessayer', primary: false, icon: Icons.refresh_rounded, onTap: () => ref.invalidate(discoverySectionProvider(DiscoveryQuery(kind, filter: filter))))),
+          data: (all) {
+            final items = respectSeen ? all.where((e) => !seen.contains(e.saveKey)).take(6).toList() : all;
+            if (items.isEmpty) return _StateBox(height: 110, icon: km.icon, text: 'Rien à découvrir ici pour le moment', subtle: true);
+            if (respectSeen) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                final n = ref.read(discoverySeenProvider.notifier);
+                n.state = {...n.state, ...items.map((e) => e.saveKey)};
+              });
+            }
+            return SizedBox(height: height, child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (c, i) {
+                final it = items[i];
+                return switch (it.kind) {
+                  DiscoveryKind.question => DscQuestionCard(item: it),
+                  _ when it.isPerson => DscPersonCard(item: it),
+                  _ => DscContentCard(item: it),
+                };
+              },
+            ));
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+class _StateBox extends StatelessWidget {
+  final double height; final IconData icon; final String text; final Widget? action; final bool subtle;
+  const _StateBox({required this.height, required this.icon, required this.text, this.action, this.subtle = false});
+  @override
+  Widget build(BuildContext context) => SizedBox(height: height, child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Dsc.chipBg(context), shape: BoxShape.circle),
+      child: Icon(icon, size: 20, color: subtle ? Dsc.sage : Dsc.textSub(context))),
+    const SizedBox(height: 8),
+    Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: Dsc.textSub(context))),
+    if (action != null) ...[const SizedBox(height: 8), action!],
+  ])));
+}
+
+// ════════════════════════════════════════════════════════════════
+// HOME : 2 bands prioritaires max (pertinence, pas un catalogue)
+// ════════════════════════════════════════════════════════════════
+class DiscoveryHomeBands extends ConsumerWidget {
+  const DiscoveryHomeBands({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(discoveryPrefsProvider).valueOrNull;
+    if (prefs == null || prefs.enabled.isEmpty) return const SizedBox.shrink();
+    final order = _priorityOrder(prefs);
+    return Column(children: [
+      for (final k in order.take(2)) Padding(padding: const EdgeInsets.only(bottom: 4), child: DiscoverySection(kind: k, respectSeen: true)),
+    ]);
+  }
+}
+
+List<DiscoveryKind> _priorityOrder(DiscoveryPrefs prefs) {
+  final enabled = kDiscoveryOrder.where((k) => prefs.enabled.contains(k.name)).toList();
+  // Intérêt explicite d'abord, puis ordre recommandé (cahier §5)
+  enabled.sort((a, b) {
+    final ia = prefs.interests.contains(a.name) ? 0 : 1;
+    final ib = prefs.interests.contains(b.name) ? 0 : 1;
+    return ia != ib ? ia - ib : a.index.compareTo(b.index);
+  });
+  return enabled;
+}
+
+// ════════════════════════════════════════════════════════════════
+// IN-FEED : 1 section découverte / 3 posts, jamais 2 promos de suite,
+// catégories alternées, dédup session. Smart Mix inchangé (hook null-safe).
+// ════════════════════════════════════════════════════════════════
+class DiscoveryFeedBand extends ConsumerWidget {
+  final int postIndex;
+  const DiscoveryFeedBand({super.key, required this.postIndex});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(discoveryPrefsProvider).valueOrNull;
+    if (prefs == null || prefs.enabled.isEmpty) return const SizedBox.shrink();
+    final order = _priorityOrder(prefs);
+    if (order.length <= 2) return const SizedBox.shrink();
+    final rest = order.skip(2).toList();
+    final kind = rest[(postIndex ~/ 3) % rest.length];
+    return Padding(padding: const EdgeInsets.only(top: 6, bottom: 6), child: DiscoverySection(kind: kind, respectSeen: true));
+  }
+}
