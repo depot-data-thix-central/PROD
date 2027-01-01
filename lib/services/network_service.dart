@@ -343,6 +343,20 @@ class NetworkService extends ChangeNotifier {
     return await _fetchRecentFeed(limit: limit, offset: offset);
   }
 
+  Future<void> updatePostMedia(
+  String postId, {
+  List<String>? imageUrls,
+  List<String>? videoUrls,
+}) async {
+  final updates = <String, dynamic>{};
+  if (imageUrls != null) updates['image_urls'] = imageUrls;
+  if (videoUrls != null) updates['video_urls'] = videoUrls;
+  if (updates.isEmpty) return;
+  await Supabase.instance.client
+      .from('posts')
+      .update(updates)
+      .eq('id', postId);
+}
   Future<List<NetworkPost>> _hydratePostsInOrder(List<String> ids) async {
     if (ids.isEmpty) return [];
 
@@ -477,6 +491,7 @@ class NetworkService extends ChangeNotifier {
   // COMMUNITIES
   // ─────────────────────────────────────────────────────────────
 
+  
   Future<NetworkCommunity> createCommunity({
     required String name,
     String? description,
