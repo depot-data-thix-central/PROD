@@ -1586,7 +1586,7 @@ class _PillTab extends StatelessWidget {
           decoration: BoxDecoration(gradient: Ent.brandGradient, borderRadius: BorderRadius.circular(24),
             boxShadow: Ent.shadow(Ent.greenDeep, a: 0.30, blur: 8, y: 2)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(icon, size: 17, color: Colors.white),
+            Icon(icon, size: 17, color: Colors.white),
             const SizedBox(width: 6),
             Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
           ]),
