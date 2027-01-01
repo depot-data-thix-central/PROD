@@ -360,9 +360,6 @@ class HubExternalApisService {
   // ═══════════════════════════════════════════════════════════
   // 13. OPPORTUNITÉS B2B — agrège les sources (avec cache long)
   // ═══════════════════════════════════════════════════════════
-  /// Note : TendersAPI, Grants.gov, SAM.gov, TED nécessitent soit une clé,
-  /// soit un parsing spécifique. Implémente ici un mock réaliste qui peut
-  /// être remplacé par les vrais appels quand les clés seront disponibles.
   Future<List<HubOpportunity>> fetchOpportunities({String? country}) async {
     return _cached('opps_${country ?? 'all'}', const Duration(hours: 2), () async {
       // TODO: brancher ici les appels réels :
@@ -370,7 +367,6 @@ class HubExternalApisService {
       // - Grants.gov : https://apply07.grants.gov/grantsws/rest/v3/opps/search
       // - SAM.gov : https://sam.gov/api/prod/pspalgs/v1/
       // - TED : https://api.ted.europa.eu/v3/
-      // En attendant, on peut consommer des flux RSS publics de bailleurs.
       return <HubOpportunity>[];
     });
   }
@@ -451,8 +447,6 @@ class HubExternalApisService {
   }
 
   T? _fromCacheJson<T>(dynamic raw) {
-    // Conversion minimale — chaque type est reconstruit via son constructeur.
-    // Pour la V1 on renvoie tel quel ; le code appelant fait le mapping.
     return raw as T?;
   }
 
