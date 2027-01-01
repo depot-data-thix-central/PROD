@@ -266,12 +266,12 @@ class MixSuggestionsBand extends ConsumerWidget {
 // ─── MÉTÉO (discrète, Open-Meteo) ───
 ({IconData icon, String label}) mixWeatherInfo(int code) {
   if (code == 0) return (icon: Icons.wb_sunny_rounded, label: 'Ensoleillé');
-  if (code <= 3) return (icon: Icons.partly_cloudy_day_rounded, label: 'Partiellement nuageux');
-  if (code <= 48) return (icon: Icons.foggy, label: 'Brouillard');
-  if (code <= 67) return (icon: Icons.rainy_rounded, label: 'Pluie');
+  if (code <= 3) return (icon: Icons.wb_cloudy_rounded, label: 'Partiellement nuageux');
+  if (code <= 48) return (icon: Icons.cloud_rounded, label: 'Brouillard');
+  if (code <= 67) return (icon: Icons.grain_rounded, label: 'Pluie');
   if (code <= 77) return (icon: Icons.ac_unit_rounded, label: 'Neige');
-  if (code <= 82) return (icon: Icons.rainy_rounded, label: 'Averses');
-  return (icon: Icons.thunderstorm_rounded, label: 'Orage');
+  if (code <= 82) return (icon: Icons.grain_rounded, label: 'Averses');
+  return (icon: Icons.flash_on_rounded, label: 'Orage');
 }
 
 class MixWeatherCard extends ConsumerWidget {
