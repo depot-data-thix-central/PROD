@@ -317,7 +317,7 @@ class HubExternalApisService {
         description: desc,
         imageUrl: m['strMealThumb']?.toString(),
         iconEmoji: '🍲',
-        accentColor: const Color(0xFFE65100),
+        accentColor:  Color(0xFFE65100),
         ctaLabel: 'Voir la recette',
         ctaRoute: m['strYoutube']?.toString(),
         source: 'TheMealDB',
@@ -405,7 +405,7 @@ class HubExternalApisService {
         ),
         HubOpportunity(
           id: 'sam_1',
-          type: HubOpportunityType.contract,
+          type: HubOpportunityType.tender,
           source: HubOpportunitySource.samGov,
           title: 'IT Consulting - Embassy Kinshasa',
           description: 'Services cybersécurité Ambassade US à Kinshasa.',
