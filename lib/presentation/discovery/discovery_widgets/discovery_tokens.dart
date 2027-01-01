@@ -89,31 +89,38 @@ String dscT(BuildContext c, String key, String fb) {
 }
 
 // ─── Glassmorphism (menus, panneaux, overlays — PAS les cartes de texte) ───
-class DscGlass extends StatelessWidget {
-  final Widget child; final double radius; final EdgeInsetsGeometry? padding;
-  const DscGlass({super.key, required this.child, this.radius = 22, this.padding});
+class DscBtn extends StatelessWidget {
+  final String label; final VoidCallback? onTap;
+  final bool primary, busy, done, disabled; final IconData? icon;
+  final double height; // ✅ nouveau (tuiles du fil = 32)
+  const DscBtn({super.key, required this.label, this.onTap, this.primary = true, this.busy = false, this.done = false, this.disabled = false, this.icon, this.height = 38});
   @override
   Widget build(BuildContext context) {
-    final dark = Dsc.isDark(context);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: (dark ? const Color(0xFF18211D) : Colors.white).withValues(alpha: dark ? 0.86 : 0.80),
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: dark ? Colors.white.withValues(alpha: 0.09) : Colors.white.withValues(alpha: 0.9)),
-            boxShadow: Dsc.shadow(context),
-          ),
-          child: child,
+    final off = disabled || done || busy;
+    final bg = done ? Dsc.sage.withValues(alpha: 0.35) : (primary ? Dsc.forest : Colors.transparent);
+    final fg = done ? Dsc.forest : (primary ? Colors.white : Dsc.forest);
+    return GestureDetector(
+      onTap: off ? null : onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        height: height, padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: Dsc.isDark(context) && primary && !done ? Dsc.sage.withValues(alpha: 0.22) : bg,
+          borderRadius: BorderRadius.circular(Dsc.rBtn),
+          border: primary && !done ? null : Border.all(color: Dsc.border(context)),
         ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+          if (busy) SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: primary ? Dsc.sage : Dsc.forest))
+          else if (done) const Icon(Icons.check_circle_rounded, size: 14, color: Dsc.forest)
+          else if (icon != null) Icon(icon, size: 14, color: Dsc.isDark(context) && primary ? Dsc.sage : fg),
+          if (icon != null || busy || done) const SizedBox(width: 6),
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Dsc.isDark(context) && primary && !done ? Dsc.sage : fg))),
+        ]),
       ),
     );
   }
 }
-
 // ─── Micro-interaction pressable (180 ms, feedback tactile) ───
 class DscPressable extends StatefulWidget {
   final Widget child; final VoidCallback? onTap;
