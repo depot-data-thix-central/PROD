@@ -11,13 +11,18 @@ import '../discovery_pages/discovery_page.dart';
 class DiscoverySection extends ConsumerWidget {
   final DiscoveryKind kind;
   final String filter;
-  final bool respectSeen; // dédup session (home) vs page complète
-  final double height;
-  const DiscoverySection({super.key, required this.kind, this.filter = '', this.respectSeen = false, this.height = 268});
+  final bool respectSeen;
+  final double? height; // null → hauteur adaptée au type de carte (anti-débordement)
+  const DiscoverySection({super.key, required this.kind, this.filter = '', this.respectSeen = false, this.height});
+
+  double get _h => height ?? switch (kind) {
+    DiscoveryKind.people || DiscoveryKind.talent || DiscoveryKind.mentor || DiscoveryKind.newMember => 300.0,
+    DiscoveryKind.question => 236.0,
+    _ => 336.0,
+  };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Respect taille de texte sans casser les cartes (plafond doux 1.25)
     final mq = MediaQuery.of(context);
     final scaler = mq.textScaler.scale(1) > 1.25 ? const TextScaler.linear(1.25) : mq.textScaler;
     final meta = Dsc.sectionMeta(kind);
@@ -44,7 +49,7 @@ class DiscoverySection extends ConsumerWidget {
           ),
         ])),
         async.when(
-          loading: () => SizedBox(height: height, child: ListView.separated(
+          loading: () => SizedBox(height: _h, child: ListView.separated(
             scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             itemCount: 3, separatorBuilder: (_, __) => const SizedBox(width: 10),
             itemBuilder: (_, __) => Container(width: 220, decoration: BoxDecoration(color: Dsc.chipBg(context), borderRadius: BorderRadius.circular(Dsc.rCard))))),
@@ -59,7 +64,7 @@ class DiscoverySection extends ConsumerWidget {
                 n.state = {...n.state, ...items.map((e) => e.saveKey)};
               });
             }
-            return SizedBox(height: height, child: ListView.separated(
+            return SizedBox(height: _h, child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               itemCount: items.length,
