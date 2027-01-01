@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
+// ✅ AJOUT : import direct — feedPrefsProvider visible même si l'export manque.
+import 'package:thix_id/features/network/presentation/providers/hub_mix_providers.dart' show feedPrefsProvider;
 import '../discovery_models/discovery_item.dart';
 import '../discovery_providers/discovery_providers.dart';
 import '../discovery_widgets/discovery_tokens.dart';
@@ -256,7 +258,7 @@ class DscContentCard extends ConsumerWidget {
             spacing: 4, runSpacing: 4,
             children: <Widget>[
               if (item.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: item.durationLabel!),
-              if (item.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: item.level),
+              if (item.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: item.level!), // ✅ `!` ajouté
               if (item.language != null) DscChip(icon: Icons.translate_rounded, text: item.language!.toUpperCase()),
               if (item.category != null && item.kind != DiscoveryKind.learning) DscChip(icon: Icons.category_outlined, text: item.category!),
               if (item.location != null) DscChip(icon: Icons.place_outlined, text: item.location!),
@@ -264,7 +266,7 @@ class DscContentCard extends ConsumerWidget {
               if (item.isFree == true) DscChip(icon: Icons.volunteer_activism_rounded, text: 'Gratuit', bg: Dsc.investBg, fg: Dsc.investFg)
               else if (item.price != null && item.price! > 0) DscChip(icon: Icons.payments_outlined, text: dscMoney(item.price!, item.currency), bg: Dsc.goldBg, fg: Dsc.goldFg),
               ...item.tags.take(2).map((t) => DscChip(icon: Icons.person_search_rounded, text: t)),
-            ].take(3).toList(),
+            ].take(3).toList(), // plafond 3 chips → anti-débordement
           ),
           const SizedBox(height: 10),
           SizedBox(width: double.infinity, child: DscBtn(
@@ -322,63 +324,66 @@ class DscQuestionCard extends ConsumerWidget {
 // ════════════════════════════════════════════════════════════════
 Future<void> dscShowDetail(BuildContext context, DiscoveryItem it) {
   return showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
-    builder: (_) => DraggableScrollableSheet(initialChildSize: 0.7, minChildSize: 0.4, maxChildSize: 0.94, expand: false,
-      builder: (ctx, sc) => DscSheetShell(child: Consumer(builder: (c, ref, __) {
-        final participated = (ref.watch(discoveryParticipatedProvider).valueOrNull ?? const {}).contains(it.saveKey);
-        final saved = (ref.watch(discoverySavedProvider).valueOrNull ?? const {}).contains(it.saveKey);
-        ref.read(discoveryServiceProvider).record(it.kind, it.saveKey, 'view');
-        return ListView(controller: sc, padding: EdgeInsets.zero, children: [
-          const DscHandle(),
-          if (it.imageUrl != null) Padding(padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
-            child: ClipRRect(borderRadius: BorderRadius.circular(16),
-              child: SizedBox(height: 170, width: double.infinity,
-                child: CachedNetworkImage(imageUrl: it.imageUrl!, fit: BoxFit.cover, memCacheWidth: 720,
-                  errorWidget: (_, __, ___) => Container(color: Dsc.softGrey))))),
-          Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [DscCatBadge(kind: it.kind), const SizedBox(width: 6), if (it.verified) const DscVerified(), const Spacer(), DscDeadline(deadline: it.deadline)]),
-            const SizedBox(height: 10),
-            Text(it.title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.25, color: Dsc.textMain(c))),
-            if (it.subtitle.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
-              child: Text(it.subtitle, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Dsc.textSub(c)))),
-            const SizedBox(height: 10),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              if (it.location != null) DscChip(icon: Icons.place_outlined, text: it.location!),
-              if (it.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: it.durationLabel!),
-              if (it.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: it.level!),
-              if (it.startsAt != null) DscChip(icon: Icons.event_rounded, text: 'Début ${it.startsAt!.day}/${it.startsAt!.month}'),
-              if (it.price != null) DscChip(icon: Icons.payments_outlined, text: it.price == 0 ? 'Gratuit' : dscMoney(it.price!, it.currency)),
-              ...it.tags.map((t) => DscChip(icon: Icons.check_circle_outline_rounded, text: t)),
-            ]),
-            if (it.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12),
-              child: Text(it.body, style: TextStyle(fontSize: 12.5, height: 1.5, fontWeight: FontWeight.w400, color: Dsc.textSub(c)))),
-            if (it.conditions != null) ...[
-              const SizedBox(height: 12),
-              Container(padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: Dsc.chipBg(c), borderRadius: BorderRadius.circular(14)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Conditions', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Dsc.textMain(c))),
-                  const SizedBox(height: 4),
-                  Text(it.conditions!, style: TextStyle(fontSize: 11.5, height: 1.4, color: Dsc.textSub(c))),
-                ])),
-            ],
-            const SizedBox(height: 16),
-            SizedBox(width: double.infinity, child: DscBtn(label: participated ? 'Demande envoyée' : it.ctaLabel, done: participated,
-              onTap: () => dscPrimaryAction(c, ref, it))),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: DscBtn(label: saved ? 'Enregistré' : 'Enregistrer', primary: false, done: saved,
-                icon: Icons.bookmark_border_rounded, onTap: () => ref.read(discoverySavedProvider.notifier).toggle(it))),
-              const SizedBox(width: 8),
-              Expanded(child: DscBtn(label: 'Partager', primary: false, icon: Icons.ios_share_rounded, onTap: () async {
-                await Clipboard.setData(ClipboardData(text: '${it.title}\n${it.shareUrl}'));
-                if (c.mounted) _toast(c, 'Lien copié');
-              })),
-            ]),
-            const SizedBox(height: 24),
-          ])),
-        ]);
-      })),
-    ));
+    builder: (_) {
+      var viewLogged = false; // ✅ signal 'view' enregistré UNE seule fois par ouverture
+      return DraggableScrollableSheet(initialChildSize: 0.7, minChildSize: 0.4, maxChildSize: 0.94, expand: false,
+        builder: (ctx, sc) => DscSheetShell(child: Consumer(builder: (c, ref, __) {
+          final participated = (ref.watch(discoveryParticipatedProvider).valueOrNull ?? const {}).contains(it.saveKey);
+          final saved = (ref.watch(discoverySavedProvider).valueOrNull ?? const {}).contains(it.saveKey);
+          if (!viewLogged) { viewLogged = true; ref.read(discoveryServiceProvider).record(it.kind, it.saveKey, 'view'); }
+          return ListView(controller: sc, padding: EdgeInsets.zero, children: [
+            const DscHandle(),
+            if (it.imageUrl != null) Padding(padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+              child: ClipRRect(borderRadius: BorderRadius.circular(16),
+                child: SizedBox(height: 170, width: double.infinity,
+                  child: CachedNetworkImage(imageUrl: it.imageUrl!, fit: BoxFit.cover, memCacheWidth: 720,
+                    errorWidget: (_, __, ___) => Container(color: Dsc.softGrey))))),
+            Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [DscCatBadge(kind: it.kind), const SizedBox(width: 6), if (it.verified) const DscVerified(), const Spacer(), DscDeadline(deadline: it.deadline)]),
+              const SizedBox(height: 10),
+              Text(it.title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.25, color: Dsc.textMain(c))),
+              if (it.subtitle.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
+                child: Text(it.subtitle, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Dsc.textSub(c)))),
+              const SizedBox(height: 10),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                if (it.location != null) DscChip(icon: Icons.place_outlined, text: it.location!),
+                if (it.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: it.durationLabel!),
+                if (it.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: it.level!),
+                if (it.startsAt != null) DscChip(icon: Icons.event_rounded, text: 'Début ${it.startsAt!.day}/${it.startsAt!.month}'),
+                if (it.price != null) DscChip(icon: Icons.payments_outlined, text: it.price == 0 ? 'Gratuit' : dscMoney(it.price!, it.currency)),
+                ...it.tags.map((t) => DscChip(icon: Icons.check_circle_outline_rounded, text: t)),
+              ]),
+              if (it.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12),
+                child: Text(it.body, style: TextStyle(fontSize: 12.5, height: 1.5, fontWeight: FontWeight.w400, color: Dsc.textSub(c)))),
+              if (it.conditions != null) ...[
+                const SizedBox(height: 12),
+                Container(padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: Dsc.chipBg(c), borderRadius: BorderRadius.circular(14)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Conditions', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Dsc.textMain(c))),
+                    const SizedBox(height: 4),
+                    Text(it.conditions!, style: TextStyle(fontSize: 11.5, height: 1.4, color: Dsc.textSub(c))),
+                  ])),
+              ],
+              const SizedBox(height: 16),
+              SizedBox(width: double.infinity, child: DscBtn(label: participated ? 'Demande envoyée' : it.ctaLabel, done: participated,
+                onTap: () => dscPrimaryAction(c, ref, it))),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: DscBtn(label: saved ? 'Enregistré' : 'Enregistrer', primary: false, done: saved,
+                  icon: Icons.bookmark_border_rounded, onTap: () => ref.read(discoverySavedProvider.notifier).toggle(it))),
+                const SizedBox(width: 8),
+                Expanded(child: DscBtn(label: 'Partager', primary: false, icon: Icons.ios_share_rounded, onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: '${it.title}\n${it.shareUrl}'));
+                  if (c.mounted) _toast(c, 'Lien copié');
+                })),
+              ]),
+              const SizedBox(height: 24),
+            ])),
+          ]);
+        })),
+      );
+    });
 }
 
 Future<void> dscShowActionSheet(BuildContext context, DiscoveryItem it, {required String type}) {
@@ -414,69 +419,81 @@ Future<void> dscShowActionSheet(BuildContext context, DiscoveryItem it, {require
           })),
         ]));
       }))),
-    ));
+    ),
+  ).whenComplete(() {
+    // ✅ dispose après la fermeture (laisse le temps à l'animation)
+    Future.delayed(const Duration(milliseconds: 350), ctrl.dispose);
+  });
 }
 
 Future<void> dscShowAnswersSheet(BuildContext context, DiscoveryItem q, {bool compose = false}) {
   final ctrl = TextEditingController();
   return showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
-    builder: (ctx) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-      child: SizedBox(height: MediaQuery.sizeOf(ctx).height * 0.75,
-        child: DscSheetShell(child: Consumer(builder: (c, ref, __) {
-          final busy = ref.watch(_dscBusyProvider(q.saveKey));
-          return Column(children: [
-            const DscHandle(),
-            Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(q.title, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.3, color: Dsc.textMain(c))),
-              if (q.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
-                child: Text(q.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: Dsc.textSub(c)))),
-            ])),
-            Divider(height: 1, color: Dsc.border(c)),
-            Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
-              future: ref.read(discoveryServiceProvider).fetchAnswers(q.id),
-              builder: (c2, snap) {
-                if (!snap.hasData) return const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Dsc.forest)));
-                final answers = snap.data!;
-                if (answers.isEmpty) return Center(child: Text('Aucune réponse pour le moment', style: TextStyle(fontSize: 12, color: Dsc.textSub(c))));
-                return ListView.separated(padding: const EdgeInsets.all(14), itemCount: answers.length,
-                  separatorBuilder: (_, __) => Divider(height: 16, color: Dsc.border(c)),
-                  itemBuilder: (_, i) {
-                    final a = answers[i];
-                    final p = a['profile'] is Map ? a['profile'] as Map : const {};
-                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        const Icon(Icons.person_rounded, size: 14, color: Dsc.forest), const SizedBox(width: 5),
-                        Text('${p['display_name'] ?? 'Membre'}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Dsc.textMain(c))),
-                        if (p['is_verified'] == true) const DscVerified(),
-                        const Spacer(),
-                        if (a['is_useful'] == true) DscChip(icon: Icons.thumb_up_rounded, text: 'Utile', bg: Dsc.investBg, fg: Dsc.investFg),
-                      ]),
-                      const SizedBox(height: 4),
-                      Text('${a['body']}', style: TextStyle(fontSize: 12.5, height: 1.45, color: Dsc.textMain(c))),
-                    ]);
+    builder: (ctx) {
+      // ✅ future mémoïsé : pas de re-fetch à chaque rebuild (busy state)
+      Future<List<Map<String, dynamic>>>? answersFuture;
+      return Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: SizedBox(height: MediaQuery.sizeOf(ctx).height * 0.75,
+          child: DscSheetShell(child: Consumer(builder: (c, ref, __) {
+            final busy = ref.watch(_dscBusyProvider(q.saveKey));
+            answersFuture ??= ref.read(discoveryServiceProvider).fetchAnswers(q.id);
+            return Column(children: [
+              const DscHandle(),
+              Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(q.title, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.3, color: Dsc.textMain(c))),
+                if (q.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
+                  child: Text(q.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: Dsc.textSub(c)))),
+              ])),
+              Divider(height: 1, color: Dsc.border(c)),
+              Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+                future: answersFuture,
+                builder: (c2, snap) {
+                  if (!snap.hasData) return const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Dsc.forest)));
+                  final answers = snap.data!;
+                  if (answers.isEmpty) return Center(child: Text('Aucune réponse pour le moment', style: TextStyle(fontSize: 12, color: Dsc.textSub(c))));
+                  return ListView.separated(padding: const EdgeInsets.all(14), itemCount: answers.length,
+                    separatorBuilder: (_, __) => Divider(height: 16, color: Dsc.border(c)),
+                    itemBuilder: (_, i) {
+                      final a = answers[i];
+                      final p = a['profile'] is Map ? a['profile'] as Map : const {};
+                      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          const Icon(Icons.person_rounded, size: 14, color: Dsc.forest), const SizedBox(width: 5),
+                          Text('${p['display_name'] ?? 'Membre'}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Dsc.textMain(c))),
+                          if (p['is_verified'] == true) const DscVerified(),
+                          const Spacer(),
+                          if (a['is_useful'] == true) DscChip(icon: Icons.thumb_up_rounded, text: 'Utile', bg: Dsc.investBg, fg: Dsc.investFg),
+                        ]),
+                        const SizedBox(height: 4),
+                        Text('${a['body']}', style: TextStyle(fontSize: 12.5, height: 1.45, color: Dsc.textMain(c))),
+                      ]);
+                    });
+                },
+              )),
+              Padding(padding: const EdgeInsets.fromLTRB(14, 4, 14, 14), child: Row(children: [
+                Expanded(child: TextField(controller: ctrl, autofocus: compose, maxLength: 1000,
+                  style: TextStyle(fontSize: 13, color: Dsc.textMain(c)),
+                  decoration: InputDecoration(hintText: 'Votre réponse…', counterText: '',
+                    hintStyle: TextStyle(fontSize: 12, color: Dsc.textSub(c)),
+                    filled: true, fillColor: Dsc.chipBg(c), contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)))),
+                const SizedBox(width: 8),
+                DscBtn(label: 'Publier', busy: busy, onTap: () async {
+                  await _runBusy(ref, q, () async {
+                    final ok = await ref.read(discoveryServiceProvider).answerQuestion(q.id, ctrl.text);
+                    if (ok) { ref.invalidate(discoverySectionProvider); if (c.mounted) { Navigator.pop(c); _toast(c, 'Réponse publiée ✓'); } }
+                    else if (c.mounted) { _toast(c, 'Publication impossible', error: true); }
                   });
-              },
-            )),
-            Padding(padding: const EdgeInsets.fromLTRB(14, 4, 14, 14), child: Row(children: [
-              Expanded(child: TextField(controller: ctrl, autofocus: compose, maxLength: 1000,
-                style: TextStyle(fontSize: 13, color: Dsc.textMain(c)),
-                decoration: InputDecoration(hintText: 'Votre réponse…', counterText: '',
-                  hintStyle: TextStyle(fontSize: 12, color: Dsc.textSub(c)),
-                  filled: true, fillColor: Dsc.chipBg(c), contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)))),
-              const SizedBox(width: 8),
-              DscBtn(label: 'Publier', busy: busy, onTap: () async {
-                await _runBusy(ref, q, () async {
-                  final ok = await ref.read(discoveryServiceProvider).answerQuestion(q.id, ctrl.text);
-                  if (ok) { ref.invalidate(discoverySectionProvider); if (c.mounted) { Navigator.pop(c); _toast(c, 'Réponse publiée ✓'); } }
-                  else if (c.mounted) { _toast(c, 'Publication impossible', error: true); }
-                });
-              }),
-            ])),
-          ]);
-        })),
-      ),
-    ));
+                }),
+              ])),
+            ]);
+          })),
+        ),
+      );
+    },
+  ).whenComplete(() {
+    Future.delayed(const Duration(milliseconds: 350), ctrl.dispose);
+  });
 }
 
 Future<void> dscShowCollectionSheet(BuildContext context, DiscoveryItem col) {
