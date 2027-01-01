@@ -165,18 +165,30 @@ class HubExternalApisService {
     return _cached('ephem_$m$d', const Duration(hours: 12), () async {
       final uri = Uri.parse(
           'https://api.wikimedia.org/feed/v1/wikipedia/fr/onthisday/all/$m/$d');
-      final body = await _getJson(uri,
-          timeout: const Duration(seconds: 6),
-          headers: {'Accept': 'application/json'});
+      final body = await _getJson(
+        uri,
+        timeout: const Duration(seconds: 6),
+        headers: {'Accept': 'application/json'},
+      );
 
       HubEphemerisEvent from(Map e) {
-        final pages = (e['pages'] as List? ?? [])
+        final pagesList = (e['pages'] as List?) ?? [];
+        final pages = pagesList
             .map<String>((p) =>
                 'https://fr.wikipedia.org/wiki/${p['normalizedtitle'] ?? p['title']}')
             .toList();
-        final thumb = (e['pages'] as List?)?.isNotEmpty == true
-            ? e['pages'].first['thumbnail']?['source']?.toString()
-            : null;
+
+        String? thumb;
+        if (pagesList.isNotEmpty) {
+          final first = pagesList.first;
+          if (first is Map) {
+            final th = first['thumbnail'];
+            if (th is Map) {
+              thumb = th['source']?.toString();
+            }
+          }
+        }
+
         return HubEphemerisEvent(
           year: (e['year'] as num?)?.toInt() ?? 0,
           title: '${e['text'] ?? ''}',
@@ -203,8 +215,8 @@ class HubExternalApisService {
       final uri = Uri.parse('https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY');
       final body = await _getJson(uri, timeout: const Duration(seconds: 6));
       return HubNasaApod(
-        title: '${body['title']}',
-        explanation: '${body['explanation']}',
+        title: '${body['title'] ?? ''}',
+        explanation: '${body['explanation'] ?? ''}',
         url: body['url']?.toString(),
         hdUrl: body['hdurl']?.toString(),
         mediaType: '${body['media_type'] ?? 'image'}',
@@ -317,7 +329,7 @@ class HubExternalApisService {
   }
 
   // ---------------------------------------------------------------------------
-  // RECETTE DU JOUR (CORRIGÉ)
+  // RECETTE DU JOUR
   // ---------------------------------------------------------------------------
   Future<HubExternalCard?> fetchRecipeOfTheDay() async {
     return _cached('meal_today', const Duration(hours: 18), () async {
