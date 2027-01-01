@@ -21,7 +21,7 @@ import 'mix_cards.dart';
 import 'mix_bands.dart';
 import 'mix_people_bands.dart';
 import 'mix_service_cards.dart';
-import 'mix_extra_bands.dart';     // ✅ B2B (hero/strip/grid) + APIs externes (matches, currency, etc.)
+import 'mix_extra_bands.dart';
 import 'mix_quick_sheet.dart';
 import '../../../providers/hub_providers.dart' as hub;
 
@@ -320,7 +320,6 @@ class SmartMixSliver extends ConsumerWidget {
     } else if (filter == 'opps') {
       for (final it in opps) { addCard(it); }
       queue.add(sugg(0));
-      // B2B complet dans le filtre opps
       queue.add((c) => const MixOpportunitiesHeroBand());
       queue.add((c) => const MixOpportunitiesStripBand(limit: 5));
       queue.add((c) => const MixOpportunitiesGridBand());
