@@ -252,17 +252,20 @@ class DscContentCard extends ConsumerWidget {
             ]),
           ],
           const SizedBox(height: 7),
-          Wrap(spacing: 4, runSpacing: 4, children: [
-            if (item.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: item.durationLabel!),
-            if (item.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: item.level),
-            if (item.language != null) DscChip(icon: Icons.translate_rounded, text: item.language!.toUpperCase()),
-            if (item.category != null && item.kind != DiscoveryKind.learning) DscChip(icon: Icons.category_outlined, text: item.category!),
-            if (item.location != null) DscChip(icon: Icons.place_outlined, text: item.location!),
-            if (item.certifying) DscChip(icon: Icons.workspace_premium_rounded, text: 'Certifiante', bg: Dsc.goldBg, fg: Dsc.goldFg),
-            if (item.isFree == true) DscChip(icon: Icons.volunteer_activism_rounded, text: 'Gratuit', bg: Dsc.investBg, fg: Dsc.investFg)
-            else if (item.price != null && item.price! > 0) DscChip(icon: Icons.payments_outlined, text: dscMoney(item.price!, item.currency), bg: Dsc.goldBg, fg: Dsc.goldFg),
-            ...item.tags.take(2).map((t) => DscChip(icon: Icons.person_search_rounded, text: t)),
-          ]),
+          Wrap(
+            spacing: 4, runSpacing: 4,
+            children: <Widget>[
+              if (item.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: item.durationLabel!),
+              if (item.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: item.level),
+              if (item.language != null) DscChip(icon: Icons.translate_rounded, text: item.language!.toUpperCase()),
+              if (item.category != null && item.kind != DiscoveryKind.learning) DscChip(icon: Icons.category_outlined, text: item.category!),
+              if (item.location != null) DscChip(icon: Icons.place_outlined, text: item.location!),
+              if (item.certifying) DscChip(icon: Icons.workspace_premium_rounded, text: 'Certifiante', bg: Dsc.goldBg, fg: Dsc.goldFg),
+              if (item.isFree == true) DscChip(icon: Icons.volunteer_activism_rounded, text: 'Gratuit', bg: Dsc.investBg, fg: Dsc.investFg)
+              else if (item.price != null && item.price! > 0) DscChip(icon: Icons.payments_outlined, text: dscMoney(item.price!, item.currency), bg: Dsc.goldBg, fg: Dsc.goldFg),
+              ...item.tags.take(2).map((t) => DscChip(icon: Icons.person_search_rounded, text: t)),
+            ].take(3).toList(),
+          ),
           const SizedBox(height: 10),
           SizedBox(width: double.infinity, child: DscBtn(
             label: participated ? 'Demande envoyée' : item.ctaLabel,
