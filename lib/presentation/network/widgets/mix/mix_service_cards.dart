@@ -5,19 +5,15 @@
 // Chaque carte est masquable (✕ → FeedPrefs.hide('svc:xxx'), persisté).
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:go_router/go_router.dart';
-import 'package:thix_id/services/document_service.dart';
-import 'package:thix_id/services/wallet_service.dart';
-import 'package:thix_id/services/authorities_service.dart';
-import 'package:thix_id/services/thidia_service.dart';
-import 'package:thix_id/models/country.dart';
-import 'package:thix_id/models/authority.dart';
-import 'package:thix_id/models/wallet_model.dart';
-import 'package:thix_id/models/thidia_video.dart';
-import '../../ent_kit.dart';
-
+import 'package:thix_id/models/hub_models.dart';
+import 'package:thix_id/presentation/thix_money/models/wallet_model.dart';
+import 'package:thix_id/presentation/mon_pays/africa/africa_core.dart';
+import '../../providers/hub_providers.dart';
+import 'mix_bands.dart';
 // ════════════════════════════════════════════════════════════════════════════
 // PALETTE NEUTRE (miroir de NetworkProHome)
 // ════════════════════════════════════════════════════════════════════════════
@@ -180,7 +176,7 @@ final mixThidiaVideosProvider = FutureProvider.autoDispose<List<ThidiaVideo>>((r
 
 /// Pays du jour (rotation quotidienne sur la liste réelle du module Pays).
 Country mixCountryOfDay() {
-  final list = Country.africanCountries;
+  final list = orderedCountries();
   if (list.isEmpty) return Country.fallback;
   return list[DateTime.now().difference(DateTime(2026)).inDays % list.length];
 }
