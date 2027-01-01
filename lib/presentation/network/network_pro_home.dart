@@ -1,8 +1,10 @@
 // lib/presentation/network/network_pro_home.dart
 // ─────────────────────────────────────────────────────────────────────────────
 // THIX HUB — Home sociale : blanc, verre dépoli, texte noir / gris.
-// Haut de page allégé, Radar compact, navigation avec libellés.
-// ✅ Bandes personnes dans le fil : « Suggestions d'amis » + « Talents à découvrir ».
+// ✅ Badges rouges : Alertes (non-lus temps réel), Messages, Services (nouveaux).
+// ✅ Strip météo/heure/date/ville DYNAMIQUE (GPS/IP/ville saved, Open-Meteo),
+//    mêmes sources que la carte bleue (weatherProvider + weatherLocationProvider).
+// ✅ Bandes personnes : amis (RPC + fallback) + talents.
 // ─────────────────────────────────────────────────────────────────────────────
 import 'dart:async';
 import 'dart:math';
@@ -12,6 +14,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart'; // ✅ badges services
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:thix_id/core/theme/thix_design_policy.dart';
@@ -30,7 +33,7 @@ import 'package:thix_id/presentation/discovery/discovery_providers/discovery_pro
 import 'package:thix_id/presentation/discovery/discovery_pages/discovery_page.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'ent_kit.dart';
-import 'providers/people_suggestions_providers.dart'; // ✅ NOUVEAU : talentSuggestionsProvider
+import 'providers/people_suggestions_providers.dart';
 import 'widgets/create_post_dialog.dart';
 import 'widgets/create_story_dialog.dart';
 import 'widgets/post_card.dart';
@@ -39,6 +42,8 @@ import 'widgets/audio_spaces_strip.dart';
 import 'widgets/mix/smart_mix_sliver.dart';
 import 'widgets/mix/language_sheet.dart';
 import 'widgets/mix/unified_search_sheet.dart';
+import 'widgets/mix/weather_location_sheet.dart'; // ✅ showWeatherLocationSheet
+import 'widgets/mix/mix_bands.dart' show mixWeatherInfo; // ✅ WMO → icône/libellé
 import 'widgets/mix/mix_quick_sheet.dart' show showSavedItemsSheet, showAvailabilitySheet;
 import 'widgets/mix/mix_cards.dart' show mixAvailability;
 import 'package:thix_id/presentation/network/live/create_audio_space_sheet.dart';
@@ -113,6 +118,43 @@ final activeLiveSessionsProvider = StreamProvider.autoDispose<List<Map<String, d
   } catch (e) {
     debugPrint('[LiveSessions] stream unavailable: $e');
     yield const <Map<String, dynamic>>[];
+  }
+});
+
+// ✅ NOUVEAU — Compteur de notifications non lues (badge rouge « Alertes »).
+// Count initial via le service, puis TEMPS RÉEL sur la table `notifications`.
+// Si le realtime n'est pas activé, le count initial reste + refresh au retour.
+final unreadNotificationsProvider = StreamProvider.autoDispose<int>((ref) async* {
+  final supa = Supabase.instance.client;
+  final uid = supa.auth.currentUser?.id ?? '';
+  if (uid.isEmpty) { yield 0; return; }
+  try {
+    yield await ref.read(networkServiceProvider).getUnreadNotificationsCount();
+  } catch (_) {
+    yield 0;
+  }
+  try {
+    await for (final rows in supa
+        .from('notifications')
+        .stream(primaryKey: ['id'])
+        .eq('user_id', uid)
+        .limit(200)) {
+      yield rows.where((r) => r['is_read'] != true).length;
+    }
+  } catch (e) {
+    debugPrint('[NotifBadge] stream unavailable: $e');
+  }
+});
+
+// ✅ NOUVEAU — Badge « Services » : nombre de services jamais ouverts.
+// Effacé dès l'ouverture de la grille (persisté SharedPreferences).
+final servicesBadgeProvider = FutureProvider.autoDispose<int>((ref) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final seen = prefs.getInt('hub_services_seen_v1') ?? 0;
+    return (_kThixApps.length - seen).clamp(0, 99);
+  } catch (_) {
+    return 0;
   }
 });
 
@@ -232,11 +274,16 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   static const _refreshCooldown = Duration(seconds: 60);
   bool _isLoadingMore = false;
   bool _scanning = false;
+  bool _gpsBusy = false; // ✅ NOUVEAU : détection GPS en cours
   Timer? _scrollDebounce;
   Timer? _suggestionTimer;
   int _suggestionRefreshCount = 0;
   static const int _maxSuggestions = 100;
   static const int _maxSuggestionRefreshes = 10;
+
+  // ✅ NOUVEAU : horloge qui tick (heure/date du strip, refresh 30 s).
+  late final Stream<DateTime> _clock =
+      Stream<DateTime>.periodic(const Duration(seconds: 30), (_) => DateTime.now());
 
   @override
   bool get wantKeepAlive => true;
@@ -356,7 +403,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     HapticFeedback.mediumImpact();
     setState(() => _scanning = true);
     ref.read(_suggestionsProvider.notifier).state = [];
-    ref.invalidate(talentSuggestionsProvider); // ✅ NOUVEAU : « Activer » rafraîchit aussi les talents
+    ref.invalidate(talentSuggestionsProvider);
+    ref.invalidate(friendSuggestionsProvider); // ✅ amis fallback rafraîchi aussi
     await _loadSuggestions();
     await Future.delayed(const Duration(milliseconds: 500));
     if (mounted) setState(() => _scanning = false);
@@ -388,7 +436,9 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.invalidate(weatherProvider);
     ref.invalidate(discoveryFeedQueueProvider);
     ref.invalidate(discoverySectionProvider);
-    ref.invalidate(talentSuggestionsProvider); // ✅ NOUVEAU : pull-to-refresh recharge les talents
+    ref.invalidate(talentSuggestionsProvider);
+    ref.invalidate(friendSuggestionsProvider);      // ✅ amis
+    ref.invalidate(unreadNotificationsProvider);    // ✅ badge Alertes
   }
 
   void _selectFeed(String key) {
@@ -411,6 +461,30 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
       content: Text(message, style: const TextStyle(color: Colors.white)),
     ));
+  }
+
+  // ✅ NOUVEAU : efface le badge Services à l'ouverture de la grille.
+  Future<void> _markServicesSeen() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('hub_services_seen_v1', _kThixApps.length);
+    } catch (_) {}
+    if (mounted) ref.invalidate(servicesBadgeProvider);
+  }
+
+  // ✅ NOUVEAU : GPS à la demande depuis le strip (même logique que la carte bleue).
+  Future<void> _useGps() async {
+    if (_gpsBusy) return;
+    HapticFeedback.selectionClick();
+    setState(() => _gpsBusy = true);
+    final ok = await ref.read(weatherLocationProvider.notifier).useGps();
+    if (!mounted) return;
+    setState(() => _gpsBusy = false);
+    if (ok) {
+      ref.invalidate(weatherProvider);
+    } else {
+      _toast('GPS indisponible — touchez la ville pour la choisir');
+    }
   }
 
   Future<void> _openCreateStory() async {
@@ -442,6 +516,16 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     } catch (e) {
       debugPrint('[Nav] Push error: $e');
     }
+  }
+
+  // ✅ NOUVEAU : ouvre les alertes puis rafraîchit le badge au retour.
+  Future<void> _openNotifications() async {
+    try {
+      await context.push('/network/notifications');
+    } catch (e) {
+      debugPrint('[Nav] Push error: $e');
+    }
+    if (mounted) ref.invalidate(unreadNotificationsProvider);
   }
 
   void _openApp(_ThixApp app) {
@@ -501,6 +585,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   }
 
   void _openAppsSheet(AppLocalizations l10n, String userId) {
+    _markServicesSeen(); // ✅ badge Services effacé dès l'ouverture
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -621,16 +706,21 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     final liveHostIds = liveSessions.map((s) => s['host_id']?.toString() ?? '').where((id) => id.isNotEmpty).toSet();
     final onlineIds = ref.watch(presenceProvider).onlineUserIds;
     final unreadChats = ref.watch(chatListProvider).totalUnread;
+    final unreadNotifs = ref.watch(unreadNotificationsProvider).valueOrNull ?? 0; // ✅ badge Alertes
+    final servicesNew = ref.watch(servicesBadgeProvider).valueOrNull ?? 0;        // ✅ badge Services
     final barsVisible = ref.watch(_navVisibleProvider);
     final focus = ref.watch(_focusModeProvider);
     ref.watch(savedItemsProvider);
     final suggestions = ref.watch(_suggestionsProvider).where((s) => !_dismissed.contains('${s.id}')).toList();
 
-    // ✅ NOUVEAU — pools « personnes » pour les bandes du fil :
-    // amis = suggestions RPC existantes (mutual_count) ; talents = provider dédié,
-    // filtrés par _dismissed (× / Masquer). La déduplication talents↔amis est
-    // faite dans SmartMixSliver.
-    final friends = suggestions.whereType<NetworkConnection>().toList();
+    // ✅ Amis = RPC + fallback provider (bande jamais vide), dédupliqués.
+    final friends = <NetworkConnection>[
+      ...suggestions.whereType<NetworkConnection>(),
+      ...(ref.watch(friendSuggestionsProvider).valueOrNull ?? const <NetworkConnection>[]),
+    ].fold<List<NetworkConnection>>([], (acc, u) {
+      if (!acc.any((x) => x.id == u.id)) acc.add(u);
+      return acc;
+    });
     final talents = (ref.watch(talentSuggestionsProvider).valueOrNull ?? const <NetworkConnection>[])
         .where((t) => !_dismissed.contains(t.id))
         .toList();
@@ -674,10 +764,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                   data: (posts) => SmartMixSliver(
                     posts: posts,
                     suggestions: focus ? <NetworkConnection>[] : friends,
-                    talents: focus ? const <NetworkConnection>[] : talents,        // ✅ NOUVEAU : bande « Talents à découvrir »
-                    friends: focus ? const <NetworkConnection>[] : friends,        // ✅ NOUVEAU : bande « Suggestions d'amis »
-                    onDismissPeople: (id) => setState(() => _dismissed.add(id)),   // ✅ NOUVEAU : × / Masquer (fil + Radar)
-                    peopleSeeAllRoute: '/network/discover',                        // ✅ NOUVEAU : « Voir tout »
+                    talents: focus ? const <NetworkConnection>[] : talents,
+                    friends: focus ? const <NetworkConnection>[] : friends,
+                    onDismissPeople: (id) => setState(() => _dismissed.add(id)),
+                    peopleSeeAllRoute: '/network/discover',
                     currentUserId: currentUser.id,
                     onConnect: _connect,
                     discoveryBuilder: (c, i) => focus ? const SizedBox.shrink() : DiscoveryFeedSlot(index: i ~/ 3),
@@ -733,7 +823,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
               duration: const Duration(milliseconds: 240),
               curve: Curves.easeInOutCubic,
               offset: barsVisible ? Offset.zero : const Offset(0, 1.4),
-              child: _buildBottomNav(l10n, currentUser.id, unreadChats),
+              child: _buildBottomNav(l10n, currentUser.id, unreadChats, unreadNotifs, servicesNew),
             ),
           ),
         ]),
@@ -927,42 +1017,141 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  // ✅ Bande compacte : Météo · Date · Live · Mode lecture
-  Widget _buildHubStrip(int lives, bool focus) {
-    final now = DateTime.now();
+  // ════════════════════════════════════════════════════════════════════════
+  // ✅ STRIP DYNAMIQUE : Météo réelle · Ville détectée · Heure/Date live
+  //    Mêmes sources que la carte bleue : weatherProvider (Open-Meteo) +
+  //    weatherLocationProvider (ville saved → IP → GPS à la demande).
+  //    · tap sur la pill → sélecteur de ville (showWeatherLocationSheet)
+  //    · bouton 📍 → useGps() (géocodage inverse, persistance)
+  //    · tap si erreur météo → retry
+  // ════════════════════════════════════════════════════════════════════════
+  Color _wxColor(int code) {
+    if (code == 0) return const Color(0xFFF59E0B);          // soleil
+    if (code <= 3) return const Color(0xFF64748B);          // nuages
+    if (code <= 48) return const Color(0xFF94A3B8);         // brouillard
+    if (code <= 67) return const Color(0xFF3B82F6);         // pluie
+    if (code <= 77) return const Color(0xFF60A5FA);         // neige
+    if (code <= 82) return const Color(0xFF3B82F6);         // averses
+    return _Ui.live;                                        // orage
+  }
+
+  Widget _clockBlock() {
     const jours = ['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'];
     const mois = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'];
-    final dateStr = '${jours[now.weekday - 1]} ${now.day} ${mois[now.month - 1]}';
+    String two(int v) => v.toString().padLeft(2, '0');
+    return StreamBuilder<DateTime>(
+      stream: _clock,
+      initialData: DateTime.now(),
+      builder: (c, snap) {
+        final now = snap.data ?? DateTime.now();
+        return Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text('${two(now.hour)}:${two(now.minute)}',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _Ui.text(c), height: 1.15)),
+          Text('${jours[now.weekday - 1]} ${now.day} ${mois[now.month - 1]}',
+              style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: _Ui.grey(c), height: 1.15)),
+        ]);
+      },
+    );
+  }
+
+  Widget _buildHubStrip(int lives, bool focus) {
+    final spot = ref.watch(weatherLocationProvider).valueOrNull;
+    final wxAsync = ref.watch(weatherProvider);
+    final wx = wxAsync.valueOrNull;
+    final cur = wx != null ? Map<String, dynamic>.from(wx['current'] as Map? ?? const {}) : const <String, dynamic>{};
+    final daily = wx != null ? Map<String, dynamic>.from(wx['daily'] as Map? ?? const {}) : const <String, dynamic>{};
+    final temp = (cur['temperature_2m'] as num?)?.round();
+    final code = (cur['weather_code'] as num?)?.toInt() ?? 0;
+    final w = mixWeatherInfo(code);
+    final tmaxList = (daily['temperature_2m_max'] as List? ?? const []);
+    final tminList = (daily['temperature_2m_min'] as List? ?? const []);
+    final tmax = tmaxList.isNotEmpty ? (tmaxList[0] as num).round() : null;
+    final tmin = tminList.isNotEmpty ? (tminList[0] as num).round() : null;
+    final isGps = spot?.source == WeatherLocSource.gps;
+    final hasError = wxAsync.hasError;
+
+    final String subtitle;
+    if (spot == null) {
+      subtitle = 'Détection de la position…';
+    } else if (hasError) {
+      subtitle = 'Météo indisponible · toucher pour réessayer';
+    } else if (wx == null) {
+      subtitle = spot.sourceLabel;
+    } else {
+      subtitle = '${w.label}${tmin != null && tmax != null ? ' · $tmin°/$tmax°' : ''}';
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       child: Row(
         children: [
-          // ─── Carte météo + date ───
+          // ─── Pill météo + ville + heure/date (dynamique) ───
           Expanded(
-            child: Container(
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: _Ui.soft(context),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(children: [
-                const Icon(Icons.wb_cloudy_outlined, size: 16, color: Color(0xFF059669)),
-                const SizedBox(width: 6),
-                Text('30° Dar es Salaam', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context))),
-                const Spacer(),
-                Icon(Icons.schedule_rounded, size: 14, color: _Ui.grey(context)),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    dateStr,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _Ui.grey(context)),
-                  ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                if (hasError) {
+                  ref.invalidate(weatherProvider); // retry
+                } else {
+                  showWeatherLocationSheet(context);
+                }
+              },
+              child: Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: _Ui.soft(context),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-              ]),
+                child: Row(children: [
+                  if (spot == null || (wx == null && !hasError))
+                    SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.grey(context)))
+                  else
+                    Icon(hasError ? Icons.cloud_off_rounded : w.icon, size: 17, color: hasError ? _Ui.grey(context) : _wxColor(code)),
+                  const SizedBox(width: 6),
+                  Text(temp != null ? '$temp°' : '—°',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: _Ui.text(context))),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Flexible(
+                          child: Text(spot?.city ?? 'Localisation…',
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.text(context), height: 1.15)),
+                        ),
+                        if (isGps)
+                          Padding(padding: const EdgeInsets.only(left: 3),
+                            child: Icon(Icons.gps_fixed_rounded, size: 9, color: _Ui.text(context))),
+                      ]),
+                      Text(subtitle,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: _Ui.grey(context), height: 1.15)),
+                    ]),
+                  ),
+                  const SizedBox(width: 7),
+                  _clockBlock(),
+                  const SizedBox(width: 7),
+                  // ─── Bouton GPS (comme la carte bleue) ───
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _useGps,
+                    child: Tooltip(
+                      message: spot?.sourceLabel ?? 'Position',
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Center(
+                          child: _gpsBusy
+                              ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.text(context)))
+                              : Icon(Icons.my_location_rounded, size: 16, color: isGps ? _Ui.text(context) : _Ui.grey(context)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -1114,7 +1303,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  Widget _buildBottomNav(AppLocalizations l10n, String userId, int unread) {
+  // ✅ Badges rouges : Messages (unread), Alertes (non-lus realtime), Services (nouveaux).
+  Widget _buildBottomNav(AppLocalizations l10n, String userId, int unread, int unreadNotifs, int servicesNew) {
     return ClipRect(
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
@@ -1126,10 +1316,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
               height: 60,
               child: Row(children: [
                 _NavTab(icon: Icons.home_rounded, label: _t(l10n, 'network_nav_home', 'Accueil'), active: true, onTap: _onHomeTap),
-                _NavTab(icon: Icons.apps_rounded, label: 'Services', onTap: () => _openAppsSheet(l10n, userId)),
+                _NavTab(icon: Icons.apps_rounded, label: 'Services', badge: servicesNew, onTap: () => _openAppsSheet(l10n, userId)),
                 _NavTab(icon: Icons.add_box_outlined, label: 'Publier', onTap: _openCreatePost, onLongPress: _openQuickCreate),
                 _NavTab(icon: Icons.chat_bubble_outline_rounded, label: _t(l10n, 'network_nav_messages', 'Messages'), badge: unread, onTap: () => context.go('/chat')),
-                _NavTab(icon: Icons.notifications_none_rounded, label: 'Alertes', onTap: () => _safePush('/network/notifications')),
+                _NavTab(icon: Icons.notifications_none_rounded, label: 'Alertes', badge: unreadNotifs, onTap: _openNotifications),
                 _NavTab(icon: Icons.person_outline_rounded, label: _t(l10n, 'nyika_nav_profile', 'Profil'), onTap: () => _safePush('/network/profile/$userId')),
               ]),
             ),
@@ -1315,7 +1505,14 @@ class _NavTab extends StatelessWidget {
         },
         onLongPress: onLongPress,
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Badge(isLabelVisible: badge > 0, backgroundColor: _Ui.live, label: Text(badge > 9 ? '9+' : '$badge'), child: Icon(icon, size: 23, color: color)),
+          Badge(
+            isLabelVisible: badge > 0,
+            backgroundColor: _Ui.live, // ✅ rouge
+            textColor: Colors.white,
+            label: Text(badge > 9 ? '9+' : '$badge',
+                style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+            child: Icon(icon, size: 23, color: color),
+          ),
           const SizedBox(height: 3),
           Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: color)),
         ]),
