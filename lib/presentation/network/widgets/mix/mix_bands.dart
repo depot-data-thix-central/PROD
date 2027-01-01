@@ -11,7 +11,9 @@ import 'package:thix_id/models/network_post.dart';
 import 'package:thix_id/models/network_connection.dart';
 import 'package:thix_id/models/hub_mix_item.dart';
 import 'package:thix_id/features/network/presentation/providers/hub_mix_providers.dart';
-import '../post_card_parts.dart';
+// show : évite le conflit avec la mini-classe Ent locale de post_card_parts.dart
+import '../post_card_parts.dart'
+    show pcPlainText, pcCount, PcVideoThumbTile, PcFullScreenVideoPlayer;
 import '../../ent_kit.dart';
 import 'mix_cards.dart';
 
