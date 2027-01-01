@@ -10,7 +10,8 @@ import '../discovery_models/discovery_item.dart';
 import 'discovery_service.dart';
 
 export 'discovery_service.dart' show discoveryServiceProvider, discoveryConnectionServiceProvider, DiscoveryService;
-
+export 'package:thix_id/features/network/presentation/providers/hub_mix_providers.dart'
+    show feedPrefsProvider;
 // ─── Préférences (activation progressive, géo opt-in, intérêts) ───
 class DiscoveryPrefs {
   final Set<String> enabled; // kinds actifs (rollout progressif)
