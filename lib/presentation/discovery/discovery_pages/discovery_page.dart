@@ -1,3 +1,4 @@
+
 // lib/presentation/discovery/discovery_pages/discovery_page.dart
 // Page « Découvrir » — 16 modules (ordre cahier §5), filtres rapides,
 // personnalisation (intérêts, activation, géo opt-in), Q&R, mentorat reçu.
@@ -112,7 +113,6 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     ),
   );
 
-  // ✅ CORRIGÉ : l'ancien placeholder `primary2:` n'existe pas — toggle réel.
   Widget _questionActions(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
     child: Row(children: [
@@ -165,7 +165,8 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                 const SizedBox(height: 8),
                 TextField(controller: body, maxLines: 3, maxLength: 1000, style: TextStyle(fontSize: 13, color: Dsc.textMain(ctx)), decoration: deco('Contexte (optionnel)')),
                 const SizedBox(height: 8),
-                TextField(controller: sector, maxLength: 40, style: TextStyle(fontSize: 13, color: Dsc.textMain(ctx)), decoration: deco('Secteur (ex. Finance, Dev…)'),
+                // ✅ CORRIGÉ : ')' fermant du TextField ajouté (erreur ligne 190).
+                TextField(controller: sector, maxLength: 40, style: TextStyle(fontSize: 13, color: Dsc.textMain(ctx)), decoration: deco('Secteur (ex. Finance, Dev…)')),
                 const SizedBox(height: 12),
                 SizedBox(width: double.infinity, child: DscBtn(
                   label: 'Publier la question', busy: sending, icon: Icons.send_rounded,
