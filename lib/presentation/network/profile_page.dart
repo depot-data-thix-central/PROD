@@ -1,37 +1,23 @@
 // lib/presentation/network/profile_page.dart
-// ============================================================================
-// PROFILE PAGE — Production Enterprise (THIX PRO / THIX ID)
+// ─────────────────────────────────────────────────────────────────────────────
+// PROFIL UNIFIÉ THIX — fusion network/profile_page + dashboard.
+// Design aligné sur NetworkProHome : blanc/verre dépoli, texte noir/gris.
 //
-// ✅ NOUVEAUTÉS (cette version) :
-// - Onglet "Enregistrés" : posts sauvegardés (propriétaire uniquement)
-// - Posts épinglés : section dédiée en haut avec badge doré
-// - Filtre "Épinglés" dans l'onglet Publications
-// - Option de confidentialité messagerie (tous / abonnés / personne)
-// - Compteur d'impressions totales + taux d'engagement
-// - Partage de profil (QR code + lien)
-// - Gestion blocage/déblocage
-// - Signalement de profil (non-propriétaire)
-// - Demande de certification (bouton premium)
-// - Export données (GDPR)
-// - Statistiques avancées (graphiques)
+// Onglets (soi)  : Bio · Publications · Parcours · Documents · Photos · Vidéos
+//                  Audios · Enregistrés · Galerie privée · Paiements · Sécurité
+// Onglets (autre): Bio · Publications · Photos · Vidéos · Audios
 //
-// ✅ CONSERVÉ :
-// - Avatar circulaire + cover
-// - Upload avatar/cover avec compression
-// - Galerie privée (propriétaire)
-// - Edit bio
-// - Follow/unfollow
-// - Tabs : Bio, Publications, Photos, Vidéos, Audios, Galerie privée
-// - Grid/List toggle
-// - Infinite scroll
-
-// lib/presentation/network/profile_page.dart
-// ============================================================================
-// PROFILE PAGE — Production Enterprise (THIX PRO / THIX ID)
-// ============================================================================
+// Fusionné : cover/avatar upload, certification, follow, chat, QR, partage,
+// blocage, signalement, export RGPD, messagerie, galerie privée, épinglés,
+// + dashboard : ThixProfile, score complétion, parcours (éditeurs dashboard),
+// visibilité publique, documents filtrés, paiements temps réel + reçus PDF,
+// sécurité temps réel (biométrie/2FA/journal), CV PDF, déconnexion.
+// ─────────────────────────────────────────────────────────────────────────────
+import 'dart:async';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart';
+import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -39,1762 +25,1570 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:html/parser.dart' as html_parser;  // ✅ CORRIGÉ (pas de guillemet final)
+import 'package:html/parser.dart' as html_parser;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
-
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:thix_id/features/network/presentation/providers/user_profile_providers.dart';
 import 'package:thix_id/features/network/data/network_service_provider.dart';
 import 'package:thix_id/models/network_post.dart';
-import 'package:thix_id/presentation/network/widgets/post_card.dart';
-import 'package:thix_id/core/theme/thix_design_policy.dart';
+import 'package:thix_id/models/thix_profile.dart';
 import 'package:thix_id/models/certification_tier.dart';
 import 'package:thix_id/presentation/certification/widgets/certification_name_badge.dart';
-import 'package:thix_id/services/deep_link_service.dart';
+import 'package:thix_id/presentation/network/widgets/post_card.dart';
+import 'package:thix_id/services/profile_service.dart';
+import 'package:thix_id/services/user_service.dart';
+import 'package:thix_id/services/document_service.dart';
+import 'package:thix_id/presentation/dashboard/dashboard_editors.dart';
+import 'ent_kit.dart';
 
-
-// ============================================================================
-// VALIDATEURS
-// ============================================================================
-class _ProfileValidators {
-  _ProfileValidators._();
-
-  static const int maxAvatarSizeMB = 5;
-  static const int maxCoverSizeMB = 10;
-  static const int maxPrivateMediaSizeMB = 50;
-  static const int maxBioLength = 300;
-  static const int maxPrivateMediaCount = 50;
-  static const Duration uploadTimeout = Duration(seconds: 30);
-  static const Duration requestTimeout = Duration(seconds: 15);
-
-  static const Set<String> allowedImageExts = {'jpg', 'jpeg', 'png', 'webp', 'heic'};
-  static const Set<String> allowedVideoExts = {'mp4', 'mov', 'webm', 'm4v'};
-
-  static String sanitize(String? input, {int maxLength = 500}) {
-    if (input == null || input.trim().isEmpty) return '';
-    final doc = html_parser.parse(input);
-    var sanitized = doc.body?.text ?? input;
-    sanitized = sanitized
-        .replaceAll(RegExp(r'<[^>]*>'), '')
-        .replaceAll(RegExp(r'javascript:', caseSensitive: false), '')
-        .replaceAll(RegExp(r'on\w+\s*=', caseSensitive: false), '')
-        .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '')
-        .trim();
-    return sanitized.length > maxLength ? sanitized.substring(0, maxLength) : sanitized;
-  }
-
-  static String? sanitizeUrl(String? url) {
-    if (url == null || url.trim().isEmpty) return null;
-    final trimmed = url.trim();
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return null;
-    return trimmed.replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '');
-  }
-
-  static bool validateFileSize(int bytes, int maxMB) => bytes <= maxMB * 1024 * 1024;
-
-  static bool validateFileExtension(String name, Set<String> allowed) {
-    final ext = name.split('.').last.toLowerCase();
-    return allowed.contains(ext);
-  }
-
-  static String? validateMime(Uint8List bytes) {
-    if (bytes.length < 12) return 'Fichier trop petit';
-    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return null;
-    if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) return null;
-    if (bytes.length >= 12 && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46) {
-      return null;
-    }
-    if (bytes.length >= 8 && bytes[4] == 0x66 && bytes[5] == 0x74 && bytes[6] == 0x79 && bytes[7] == 0x70) {
-      return null;
-    }
-    return 'Format de fichier non reconnu';
-  }
+// ════════════════════════════════════════════════════════════════════════════
+// PALETTE NEUTRE (identique à NetworkProHome)
+// ════════════════════════════════════════════════════════════════════════════
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static const Color ok = Color(0xFF16A34A);
+  static const Color gold = Color(0xFFF59E0B);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
 }
 
-// ============================================================================
-// COMPRESSION
-// ============================================================================
-Future<Uint8List> _compressImageAsync(Uint8List bytes, {int quality = 85}) async {
-  if (kIsWeb) return bytes;
-  try {
-    return await compute((Uint8List input) async {
-      return await FlutterImageCompress.compressWithList(
-        input,
-        minHeight: 1080,
-        minWidth: 1080,
-        quality: quality,
-      );
-    }, bytes);
-  } catch (e) {
-    debugPrint('[Profile] Compression error: $e');
-    return bytes;
-  }
-}
-
-// ============================================================================
-// AVATAR CIRCULAIRE
-// ============================================================================
-class _ProfileCircleAvatar extends StatelessWidget {
-  final double size;
-  final String? imageUrl;
-  final Uint8List? imageBytes;
-  final IconData fallbackIcon;
-
-  const _ProfileCircleAvatar({
-    required this.size,
-    this.imageUrl,
-    this.imageBytes,
-    this.fallbackIcon = Icons.person,
-  });
-
+class _Glass extends StatelessWidget {
+  final Widget child;
+  final double radius;
+  final double alpha;
+  final EdgeInsetsGeometry? padding;
+  const _Glass({required this.child, this.radius = Ent.rLg, this.alpha = 0.82, this.padding});
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: ThixPolicy.surface,
-        border: Border.all(color: ThixPolicy.surface, width: 3),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.12),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: _Ui.bg(context).withValues(alpha: alpha),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: _Ui.line(context)),
           ),
-        ],
-      ),
-      child: ClipOval(
-        child: imageBytes != null
-            ? Image.memory(imageBytes!, fit: BoxFit.cover, width: size, height: size)
-            : imageUrl != null
-                ? CachedNetworkImage(
-                    imageUrl: imageUrl!,
-                    fit: BoxFit.cover,
-                    width: size,
-                    height: size,
-                    placeholder: (_, __) => Container(color: ThixPolicy.surfaceSoft),
-                    errorWidget: (_, __, ___) => Icon(
-                      fallbackIcon,
-                      size: size * 0.42,
-                      color: ThixPolicy.primary.withOpacity(0.5),
-                    ),
-                  )
-                : Container(
-                    color: ThixPolicy.surfaceSoft,
-                    child: Icon(
-                      fallbackIcon,
-                      size: size * 0.42,
-                      color: ThixPolicy.primary.withOpacity(0.5),
-                    ),
-                  ),
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
       ),
     );
   }
 }
 
-// ============================================================================
-// PAGE PRINCIPALE
-// ============================================================================
+class _Avatar extends StatelessWidget {
+  final double size;
+  final String? url;
+  final Uint8List? bytes;
+  const _Avatar({required this.size, this.url, this.bytes});
+  @override
+  Widget build(BuildContext context) {
+    final fb = Container(color: _Ui.soft(context), child: Icon(Icons.person_rounded, size: size * 0.5, color: _Ui.grey(context)));
+    Widget img() {
+      if (bytes != null) return Image.memory(bytes!, fit: BoxFit.cover, width: size, height: size);
+      if (url != null && url!.isNotEmpty) {
+        return CachedNetworkImage(imageUrl: url!, fit: BoxFit.cover, memCacheWidth: (size * 2.5).round(), placeholder: (_, __) => fb, errorWidget: (_, __, ___) => fb);
+      }
+      return fb;
+    }
+    return Container(
+      width: size, height: size, padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: _Ui.bg(context), border: Border.all(color: _Ui.line(context), width: 1.5)),
+      child: ClipOval(child: img()),
+    );
+  }
+}
+
+class _V {
+  static String sanitize(String? input, {int maxLength = 2000}) {
+    if (input == null) return '';
+    final text = html_parser.parse(input).body?.text ?? input;
+    final clean = text.replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '').trim();
+    return clean.length > maxLength ? clean.substring(0, maxLength) : clean;
+  }
+  static void checkImage(PlatformFile f, {required int maxMB}) {
+    if (f.size > maxMB * 1024 * 1024) throw Exception('Fichier > $maxMB Mo');
+    final ext = (f.extension ?? '').toLowerCase();
+    if (!const ['jpg', 'jpeg', 'png', 'webp', 'heic'].contains(ext)) throw Exception('Format image non supporté');
+  }
+}
+
+String _fmtDate(dynamic iso) {
+  final d = DateTime.tryParse('${iso ?? ''}');
+  if (d == null) return '';
+  const mois = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  return '${d.day} ${mois[d.month - 1]} ${d.year}';
+}
+
+String _money(num v, String cur) => '${v.toStringAsFixed(v.truncateToDouble() == v ? 0 : 2)} $cur';
+
+// ════════════════════════════════════════════════════════════════════════════
+// PAGE
+// ════════════════════════════════════════════════════════════════════════════
 class ProfilePage extends ConsumerStatefulWidget {
   final String? userId;
   const ProfilePage({super.key, this.userId});
-
   @override
   ConsumerState<ProfilePage> createState() => _ProfilePageState();
 }
 
 class _ProfilePageState extends ConsumerState<ProfilePage> {
-  final ScrollController _scrollController = ScrollController();
-  int _selectedTab = 1;
-  bool _isGridView = false;
-  bool _isUploading = false;
-  bool _isFollowLoading = false;
-  bool _showPinnedOnly = false;
+  final _profileService = ProfileService();
+  late final UserService _userService = UserService(Supabase.instance.client);
+  late final DocumentService _docService = DocumentService(client: Supabase.instance.client);
 
-  Uint8List? _localAvatarBytes;
-  Uint8List? _localCoverBytes;
-  String? _localAvatarUrl;
-  String? _localCoverUrl;
+  final ScrollController _scroll = ScrollController();
+  final ValueNotifier<bool> _showTop = ValueNotifier(false);
+  final ValueNotifier<bool> _barsVisible = ValueNotifier(true);
+  Timer? _scrollDebounce;
 
-  final _tabs = ['Bio', 'Publications', 'Enregistrés', 'Photos publiques', 'Vidéos', 'Audios', 'Galerie privée'];
+  int _tab = 1;
+  bool _grid = false;
+  bool _pinnedOnly = false;
+  bool _followBusy = false;
+  bool _loadingMore = false;
+  bool _uploadingAvatar = false;
+  bool _uploadingCover = false;
+  Uint8List? _avatarBytes, _coverBytes;
+  String? _avatarLocalUrl, _coverLocalUrl;
+
+  ThixProfile? _thix;
+  bool _thixLoading = true;
+  Future<List<Map<String, dynamic>>>? _docsFuture;
+  String _docFilter = 'all';
+  Future<List<Map<String, dynamic>>>? _galleryFuture;
+  Future<List<NetworkPost>>? _savedFuture;
+  Map<String, dynamic>? _security;
+  Stream<List<Map<String, dynamic>>>? _paymentsStream;
+  Stream<List<Map<String, dynamic>>>? _eventsStream;
+
+  String get _myUid => Supabase.instance.client.auth.currentUser?.id ?? '';
+  String get _uid => widget.userId ?? _myUid;
+  bool get _isOwn => widget.userId == null || widget.userId == _myUid;
+  String get _profileUrl => 'https://thix.id/network/profile/$_uid';
+
+  List<String> get _tabs => _isOwn
+      ? const ['Bio', 'Publications', 'Parcours', 'Documents', 'Photos', 'Vidéos', 'Audios', 'Enregistrés', 'Galerie privée', 'Paiements', 'Sécurité']
+      : const ['Bio', 'Publications', 'Photos', 'Vidéos', 'Audios'];
+  String get _tabLabel => _tabs[_tab.clamp(0, _tabs.length - 1)];
+  bool get _isPostsTab => const ['Publications', 'Photos', 'Vidéos', 'Audios'].contains(_tabLabel);
 
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScroll);
+    _scroll.addListener(_onScroll);
+    _loadThix();
+    if (_isOwn && _myUid.isNotEmpty) {
+      _docsFuture = _docService.fetchDocuments(_uid, limit: 50);
+      _galleryFuture = _loadGallery();
+      _savedFuture = ref.read(networkServiceProvider).getSavedPosts();
+      _paymentsStream = _userService.streamPayments(_uid);
+      _eventsStream = _userService.streamSecurityEvents(_uid);
+      _loadSecurity();
+      unawaited(_userService.logSecurityEvent('profile_open', 'Ouverture du profil unifié'));
+    }
   }
 
   @override
   void dispose() {
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
+    _scroll.dispose();
+    _showTop.dispose();
+    _barsVisible.dispose();
+    _scrollDebounce?.cancel();
     super.dispose();
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 400) {
-      final uid = widget.userId ?? Supabase.instance.client.auth.currentUser!.id;
-      ref.read(userPostsProvider(uid).notifier).loadMore();
-    }
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    _barsVisible.value = pos.pixels <= 80 || pos.userScrollDirection == ScrollDirection.forward;
+    _showTop.value = pos.pixels > 900;
+    _scrollDebounce?.cancel();
+    _scrollDebounce = Timer(const Duration(milliseconds: 150), () {
+      if (!mounted || !_scroll.hasClients || !_isPostsTab || _loadingMore) return;
+      if (pos.pixels >= pos.maxScrollExtent - 700) {
+        final n = ref.read(userPostsProvider(_uid).notifier);
+        if (!ref.read(userPostsProvider(_uid)).isLoading && n.hasMore) {
+          _loadingMore = true;
+          n.loadMore().whenComplete(() { if (mounted) _loadingMore = false; });
+        }
+      }
+    });
   }
 
-  void _showError(String msg) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: ThixPolicy.danger,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  // ─── UPLOAD AVATAR / COVER ───
-  Future<void> _pickAndUploadImage({required bool isAvatar}) async {
-    if (_isUploading) return;
-
+  // ─── Données ───
+  Future<void> _loadThix() async {
     try {
-      final result = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
-      final file = result?.files.first;
-      if (file == null || file.bytes == null) return;
-
-      final maxSize = isAvatar ? _ProfileValidators.maxAvatarSizeMB : _ProfileValidators.maxCoverSizeMB;
-      if (!_ProfileValidators.validateFileSize(file.bytes!.length, maxSize)) {
-        _showError('Image trop volumineuse (max ${maxSize}MB)');
-        return;
-      }
-      if (!_ProfileValidators.validateFileExtension(file.name, _ProfileValidators.allowedImageExts)) {
-        _showError('Format non supporté (JPG, PNG, WebP, HEIC)');
-        return;
-      }
-      final mimeErr = _ProfileValidators.validateMime(file.bytes!);
-      if (mimeErr != null) {
-        _showError(mimeErr);
-        return;
-      }
-
-      setState(() {
-        if (isAvatar) {
-          _localAvatarBytes = file.bytes;
-        } else {
-          _localCoverBytes = file.bytes;
-        }
-        _isUploading = true;
-      });
-
-      HapticFeedback.mediumImpact();
-
-      final ns = ref.read(networkServiceProvider);
-      final bucket = isAvatar ? 'avatars' : 'covers';
-
-      Uint8List uploadBytes = file.bytes!;
-      try {
-        uploadBytes = await _compressImageAsync(file.bytes!, quality: 88);
-      } catch (e) {
-        debugPrint('[Profile] Compression failed: $e');
-      }
-
-      String? uploadedUrl;
-      try {
-        final url = await ns
-            .uploadImageBytes(uploadBytes, fileExtension: file.extension ?? 'jpg', bucket: bucket)
-            .timeout(_ProfileValidators.uploadTimeout);
-
-        uploadedUrl = url;
-
-        await Supabase.instance.client
-            .from('profiles')
-            .update({isAvatar ? 'avatar_url' : 'cover_url': url})
-            .eq('id', ns.currentUserId)
-            .timeout(_ProfileValidators.requestTimeout);
-
-        setState(() {
-          if (isAvatar) {
-            _localAvatarUrl = url;
-            _localAvatarBytes = null;
-          } else {
-            _localCoverUrl = url;
-            _localCoverBytes = null;
-          }
-        });
-
-        final uid = widget.userId ?? ns.currentUserId;
-        ref.invalidate(userProfileProvider(uid));
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
-                  const SizedBox(width: 8),
-                  Text(isAvatar ? 'Photo de profil mise à jour' : 'Photo de couverture mise à jour'),
-                ],
-              ),
-              backgroundColor: ThixPolicy.success,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm)),
-            ),
-          );
-        }
-      } catch (e) {
-        debugPrint('[Profile] Upload error: $e');
-        if (uploadedUrl != null) {
-          await _cleanupUploadedFile(uploadedUrl, bucket);
-        }
-        _showError('Erreur lors de la mise à jour');
-      }
+      final p = await _profileService.fetchPublicProfileByUserId(_uid);
+      if (mounted) setState(() { _thix = p; _thixLoading = false; });
     } catch (e) {
-      debugPrint('[Profile] Pick image error: $e');
-      _showError('Erreur lors de la sélection');
-    } finally {
-      if (mounted) setState(() => _isUploading = false);
+      debugPrint('[Profile] thix load: $e');
+      if (mounted) setState(() => _thixLoading = false);
     }
   }
 
-  Future<void> _cleanupUploadedFile(String url, String bucket) async {
+  Future<List<Map<String, dynamic>>> _loadGallery() async {
+    final res = await Supabase.instance.client.from('private_gallery').select().eq('user_id', _uid).order('created_at', ascending: false).limit(100);
+    return (res as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> _loadSecurity() async {
     try {
-      final uri = Uri.parse(url);
-      final path = uri.path.replaceFirst('/storage/v1/object/public/', '');
-      final filePath = path.replaceFirst('$bucket/', '');
-      await Supabase.instance.client.storage.from(bucket).remove([filePath]);
+      final row = await Supabase.instance.client.from('profiles').select('biometrics_enabled, two_fa_enabled').eq('id', _uid).maybeSingle();
+      if (mounted) setState(() => _security = row ?? {'biometrics_enabled': true, 'two_fa_enabled': false});
     } catch (e) {
-      debugPrint('[Profile] Cleanup error: $e');
+      debugPrint('[Profile] security load: $e');
+      if (mounted) setState(() => _security = {'biometrics_enabled': true, 'two_fa_enabled': false});
     }
   }
 
-  // ─── GALERIE PRIVÉE ───
-  Future<void> _uploadPrivateMedia() async {
-    if (_isUploading) return;
-
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.media,
-        withData: true,
-        allowMultiple: true,
-      );
-      if (result == null || result.files.isEmpty) return;
-      if (result.files.length > 10) {
-        _showError('Maximum 10 fichiers par upload');
-        return;
-      }
-
-      setState(() => _isUploading = true);
-      final ns = ref.read(networkServiceProvider);
-      final uid = ns.currentUserId;
-
-      int successCount = 0;
-      int errorCount = 0;
-
-      for (var file in result.files) {
-        if (file.bytes == null) {
-          errorCount++;
-          continue;
-        }
-
-        final ext = file.extension?.toLowerCase() ?? 'jpg';
-        if (!_ProfileValidators.validateFileSize(file.bytes!.length, _ProfileValidators.maxPrivateMediaSizeMB)) {
-          errorCount++;
-          continue;
-        }
-
-        final isVideo = _ProfileValidators.allowedVideoExts.contains(ext);
-        final isImage = _ProfileValidators.allowedImageExts.contains(ext);
-        if (!isVideo && !isImage) {
-          errorCount++;
-          continue;
-        }
-
-        try {
-          Uint8List uploadBytes = file.bytes!;
-          if (isImage) {
-            try {
-              uploadBytes = await _compressImageAsync(file.bytes!, quality: 85);
-            } catch (_) {}
-          }
-
-          final fileName = '${DateTime.now().millisecondsSinceEpoch}_$uid.$ext';
-          final path = '$uid/$fileName';
-
-          await Supabase.instance.client.storage
-              .from('private_gallery')
-              .uploadBinary(path, uploadBytes)
-              .timeout(_ProfileValidators.uploadTimeout);
-
-          final url = Supabase.instance.client.storage.from('private_gallery').getPublicUrl(path);
-
-          await Supabase.instance.client.from('private_gallery').insert({
-            'user_id': uid,
-            'media_url': url,
-            'media_type': isVideo ? 'video' : 'image',
-            'created_at': DateTime.now().toUtc().toIso8601String(),
-          }).timeout(_ProfileValidators.requestTimeout);
-
-          successCount++;
-        } catch (e) {
-          debugPrint('[Profile] Upload error for ${file.name}: $e');
-          errorCount++;
-        }
-      }
-
-      setState(() {});
-      if (mounted) {
-        final message = successCount > 0
-            ? '$successCount média${successCount > 1 ? 's' : ''} ajouté${successCount > 1 ? 's' : ''}'
-            : 'Aucun média ajouté';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              errorCount > 0
-                  ? '$message ($errorCount erreur${errorCount > 1 ? 's' : ''})'
-                  : message,
-            ),
-            backgroundColor: successCount > 0 ? ThixPolicy.success : ThixPolicy.warning,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint('[Profile] Private gallery error: $e');
-      _showError('Erreur d\'upload privé');
-    } finally {
-      if (mounted) setState(() => _isUploading = false);
-    }
-  }
-
-  // ─── EDIT BIO ───
-  Future<void> _editBio(String currentBio) async {
-    final bioController = TextEditingController(text: currentBio);
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Text('Modifier ma Bio', style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
-        content: TextField(
-          controller: bioController,
-          maxLines: 4,
-          maxLength: _ProfileValidators.maxBioLength,
-          style: ThixPolicy.bodyStyle,
-          decoration: InputDecoration(
-            hintText: 'Parlez un peu de vous...',
-            hintStyle: ThixPolicy.bodySmallStyle.copyWith(color: ThixPolicy.textMuted),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-              borderSide: const BorderSide(color: ThixPolicy.primary, width: 1.5),
-            ),
-            filled: true,
-            fillColor: ThixPolicy.surfaceSoft,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Annuler', style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, bioController.text.trim()),
-            style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.primary, foregroundColor: Colors.white),
-            child: const Text('Enregistrer'),
-          ),
-        ],
-      ),
-    );
-
-    if (result != null && result.isNotEmpty && result != currentBio && mounted) {
-      setState(() => _isUploading = true);
-      try {
-        final uid = Supabase.instance.client.auth.currentUser!.id;
-        final sanitized = _ProfileValidators.sanitize(result, maxLength: _ProfileValidators.maxBioLength);
-
-        await Supabase.instance.client
-            .from('profiles')
-            .update({'bio': sanitized})
-            .eq('id', uid)
-            .timeout(_ProfileValidators.requestTimeout);
-
-        ref.invalidate(userProfileProvider(uid));
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Row(
-                children: [
-                  Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
-                  SizedBox(width: 8),
-                  Text('Bio mise à jour'),
-                ],
-              ),
-              backgroundColor: ThixPolicy.success,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-        HapticFeedback.mediumImpact();
-      } catch (e) {
-        debugPrint('[Profile] Bio update error: $e');
-        _showError('Erreur lors de la mise à jour');
-      } finally {
-        if (mounted) setState(() => _isUploading = false);
-      }
-    }
-  }
-
-  // ─── FOLLOW / UNFOLLOW ───
-  Future<void> _toggleFollow(String targetId, bool currentlyFollowing) async {
-    if (_isFollowLoading) return;
-    setState(() => _isFollowLoading = true);
+  Future<void> _refreshAll() async {
     HapticFeedback.mediumImpact();
-
-    try {
-      final ns = ref.read(networkServiceProvider);
-      if (currentlyFollowing) {
-        await ns.unfollowUser(targetId).timeout(_ProfileValidators.requestTimeout);
-      } else {
-        await ns.followUser(targetId).timeout(_ProfileValidators.requestTimeout);
-      }
-      ref.invalidate(followStatusProvider(targetId));
-      ref.invalidate(userProfileProvider(targetId));
-    } catch (e) {
-      debugPrint('[Profile] Follow error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur : $e'), backgroundColor: ThixPolicy.danger, behavior: SnackBarBehavior.floating),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isFollowLoading = false);
+    ref.invalidate(userProfileProvider(_uid));
+    if (!_isOwn) ref.invalidate(followStatusProvider(_uid));
+    await ref.read(userPostsProvider(_uid).notifier).refresh();
+    await _loadThix();
+    if (_isOwn && mounted) {
+      setState(() {
+        _docsFuture = _docService.fetchDocuments(_uid, limit: 50);
+        _galleryFuture = _loadGallery();
+        _savedFuture = ref.read(networkServiceProvider).getSavedPosts();
+      });
+      await _loadSecurity();
     }
   }
 
-  // ─── BLOCK / UNBLOCK ───
-  Future<void> _handleBlockUser(String uid) async {
+  void _toast(String m, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: error ? _Ui.live : const Color(0xFF111111),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
+      content: Text(m, style: const TextStyle(color: Colors.white)),
+    ));
+  }
+
+  void _safePush(String path, {Object? extra}) {
+    if (!mounted) return;
+    try { context.push(path, extra: extra); } catch (e) { debugPrint('[Nav] $e'); }
+  }
+
+  // ─── Score de complétion (fusion Trust Index) ───
+  (int, List<String>) _completion() {
+    final t = _thix;
+    if (t == null) return (0, const []);
+    var score = 0;
+    final missing = <String>[];
+    void add(bool ok, int pts, String hint) { ok ? score += pts : missing.add(hint); }
+    add((t.photoUrl ?? '').isNotEmpty, 10, 'Ajouter une photo de profil');
+    add((t.bio ?? '').isNotEmpty, 10, 'Écrire une bio');
+    add((t.profession ?? '').isNotEmpty, 10, 'Renseigner votre profession');
+    add((t.contactPhone ?? '').isNotEmpty, 8, 'Ajouter un contact téléphonique');
+    add((t.nationality ?? '').isNotEmpty, 6, 'Préciser votre nationalité');
+    add((t.residenceCity ?? '').isNotEmpty, 6, 'Préciser votre ville de résidence');
+    add((t.dateOfBirth ?? '').isNotEmpty, 5, 'Renseigner votre date de naissance');
+    add(t.education.isNotEmpty, 12, 'Ajouter une formation');
+    add(t.experience.isNotEmpty, 12, 'Ajouter une expérience');
+    add(t.skills.length >= 3, 10, 'Ajouter au moins 3 compétences');
+    add(t.languages.isNotEmpty, 5, 'Ajouter une langue');
+    add((t.nationalIdNumber ?? '').isNotEmpty, 6, 'Vérifier votre identité nationale');
+    return (score.clamp(0, 100), missing);
+  }
+
+  // ─── Actions : images ───
+  Future<void> _pickImage({required bool isAvatar}) async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+      if (picked == null || picked.files.isEmpty) return;
+      final f = picked.files.first;
+      _V.checkImage(f, maxMB: isAvatar ? 5 : 10);
+      if (f.bytes == null) return;
+      setState(() { isAvatar ? _uploadingAvatar = true : _uploadingCover = true; });
+      final compressed = await FlutterImageCompress.compressWithList(f.bytes!, minWidth: isAvatar ? 512 : 1600, quality: 85);
+      if (mounted) setState(() { isAvatar ? _avatarBytes = compressed : _coverBytes = compressed; });
+      final path = '$_uid/${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final bucket = isAvatar ? 'avatars' : 'covers';
+      await Supabase.instance.client.storage.from(bucket).uploadBinary(path, compressed, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
+      final url = Supabase.instance.client.storage.from(bucket).getPublicUrl(path);
+      await Supabase.instance.client.from('profiles').update({isAvatar ? 'avatar_url' : 'cover_url': url}).eq('id', _uid);
+      if (!mounted) return;
+      setState(() { isAvatar ? _avatarLocalUrl = url : _coverLocalUrl = url; });
+      ref.invalidate(userProfileProvider(_uid));
+      _toast(isAvatar ? 'Photo de profil mise à jour' : 'Couverture mise à jour');
+    } catch (e) {
+      _toast('Échec de l\'upload : $e', error: true);
+    } finally {
+      if (mounted) setState(() { isAvatar ? _uploadingAvatar = false : _uploadingCover = false; });
+    }
+  }
+
+  Future<void> _uploadPrivateMedia() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(allowMultiple: true, type: FileType.media, withData: true);
+      if (picked == null || picked.files.isEmpty) return;
+      _toast('Upload de ${picked.files.length} média(s)…');
+      for (final f in picked.files) {
+        if (f.bytes == null || f.size > 25 * 1024 * 1024) continue;
+        final isVideo = const ['mp4', 'mov', 'webm', 'mkv'].contains((f.extension ?? '').toLowerCase());
+        Uint8List bytes = f.bytes!;
+        if (!isVideo) bytes = await FlutterImageCompress.compressWithList(bytes, minWidth: 1600, quality: 85);
+        final safe = f.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final path = '$_uid/${DateTime.now().millisecondsSinceEpoch}_$safe';
+        await Supabase.instance.client.storage.from('private_gallery').uploadBinary(path, bytes);
+        final url = Supabase.instance.client.storage.from('private_gallery').getPublicUrl(path);
+        await Supabase.instance.client.from('private_gallery').insert({
+          'user_id': _uid, 'media_url': url, 'media_type': isVideo ? 'video' : 'image',
+          'created_at': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+      if (mounted) setState(() => _galleryFuture = _loadGallery());
+      _toast('Galerie privée mise à jour');
+    } catch (e) {
+      _toast('Upload impossible : $e', error: true);
+    }
+  }
+
+  // ─── Actions : social ───
+  Future<void> _toggleFollow(bool following) async {
+    if (_followBusy) return;
+    setState(() => _followBusy = true);
+    HapticFeedback.selectionClick();
+    try {
+      final ns = ref.read(networkServiceProvider);
+      following ? await ns.unfollowUser(_uid) : await ns.followUser(_uid);
+      ref.invalidate(followStatusProvider(_uid));
+      ref.invalidate(userProfileProvider(_uid));
+    } catch (e) {
+      _toast('Action impossible. Réessayez.', error: true);
+    } finally {
+      if (mounted) setState(() => _followBusy = false);
+    }
+  }
+
+  Future<void> _block() async {
+    final ok = await _confirm('Bloquer ce profil ?', 'Cette personne ne pourra plus interagir avec vous.');
+    if (ok != true) return;
+    try {
+      await Supabase.instance.client.from('blocked_users').insert({
+        'blocker_id': _myUid, 'blocked_id': _uid, 'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      try { await ref.read(networkServiceProvider).unfollowUser(_uid); } catch (_) {}
+      _toast('Profil bloqué');
+      if (mounted) context.pop();
+    } catch (e) {
+      _toast('Blocage impossible : $e', error: true);
+    }
+  }
+
+  Future<void> _report() async {
+    const reasons = ['Spam', 'Usurpation d\'identité', 'Contenu inapproprié', 'Harcèlement', 'Autre'];
+    String reason = reasons.first;
+    final details = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Row(
-          children: [
-            const Icon(Icons.block_rounded, color: ThixPolicy.danger, size: 24),
-            const SizedBox(width: 8),
-            Text('Bloquer cet utilisateur ?',
-                style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold, color: ThixPolicy.danger)),
-          ],
-        ),
-        content: Text(
-          'Vous ne verrez plus ses publications et il ne pourra plus interagir avec vous.',
-          style: ThixPolicy.bodyStyle.copyWith(height: 1.4),
-        ),
+      builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+        backgroundColor: _Ui.bg(c),
+        title: Text('Signaler ce profil', style: TextStyle(color: _Ui.text(c), fontSize: 16, fontWeight: FontWeight.w800)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final r in reasons)
+            RadioListTile<String>(value: r, groupValue: reason, dense: true, activeColor: _Ui.text(c),
+              title: Text(r, style: TextStyle(fontSize: 13, color: _Ui.text(c))), onChanged: (v) => set(() => reason = v!)),
+          TextField(controller: details, maxLines: 2, maxLength: 300, style: TextStyle(color: _Ui.text(c), fontSize: 13),
+            decoration: const InputDecoration(hintText: 'Détails (optionnel)')),
+        ]),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Annuler', style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.danger, foregroundColor: Colors.white),
-            child: const Text('Bloquer'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Annuler', style: TextStyle(color: _Ui.grey(c)))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: _Ui.live), onPressed: () => Navigator.pop(c, true), child: const Text('Signaler')),
         ],
-      ),
+      )),
     );
-
-    if (ok == true && mounted) {
-      try {
-        final currentUid = Supabase.instance.client.auth.currentUser!.id;
-        await Supabase.instance.client.from('blocked_users').insert({
-          'blocker_id': currentUid,
-          'blocked_id': uid,
-          'created_at': DateTime.now().toUtc().toIso8601String(),
-        }).timeout(_ProfileValidators.requestTimeout);
-
-        try {
-          await ref.read(networkServiceProvider).unfollowUser(uid);
-        } catch (_) {}
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Row(
-                children: [
-                  Icon(Icons.block_rounded, color: Colors.white, size: 20),
-                  SizedBox(width: 8),
-                  Text('Utilisateur bloqué'),
-                ],
-              ),
-              backgroundColor: ThixPolicy.danger,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-          context.go('/network');
-        }
-        HapticFeedback.heavyImpact();
-      } catch (e) {
-        debugPrint('[Profile] Block error: $e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Erreur lors du blocage'),
-              backgroundColor: ThixPolicy.danger,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      }
+    if (ok != true) return;
+    try {
+      await Supabase.instance.client.from('profile_reports').insert({
+        'reporter_id': _myUid, 'reported_user_id': _uid, 'reason': reason,
+        'details': _V.sanitize(details.text, maxLength: 300), 'status': 'pending',
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      _toast('Signalement envoyé. Merci.');
+    } catch (e) {
+      _toast('Signalement impossible : $e', error: true);
     }
   }
 
-  // ─── SHARE PROFILE ───
-  void _shareProfile(Map<String, dynamic> u) {
-    final uid = u['id']?.toString() ?? '';
-    final name = _ProfileValidators.sanitize(u['display_name']?.toString() ?? 'Utilisateur');
-    final url = PostShareLinks.profile(uid);
+  Future<bool?> _confirm(String title, String body) => showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      backgroundColor: _Ui.bg(c),
+      title: Text(title, style: TextStyle(color: _Ui.text(c), fontSize: 16, fontWeight: FontWeight.w800)),
+      content: Text(body, style: TextStyle(color: _Ui.grey(c), fontSize: 13)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Annuler', style: TextStyle(color: _Ui.grey(c)))),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: _Ui.text(c), foregroundColor: _Ui.bg(c)),
+          onPressed: () => Navigator.pop(c, true), child: const Text('Confirmer')),
+      ],
+    ),
+  );
 
-    HapticFeedback.mediumImpact();
-    Share.share(
-      'Découvrez le profil de $name sur THIX Hub\n\n$url',
-      subject: 'Profil THIX',
+  // ─── Actions : édition ───
+  Future<void> _editBio() async {
+    final ctrl = TextEditingController(text: _thix?.bio ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: _Ui.bg(c),
+        title: Text('Modifier la bio', style: TextStyle(color: _Ui.text(c), fontSize: 16, fontWeight: FontWeight.w800)),
+        content: TextField(controller: ctrl, maxLines: 4, maxLength: 200, autofocus: true,
+          style: TextStyle(color: _Ui.text(c), fontSize: 13), decoration: const InputDecoration(hintText: 'Parlez de vous…')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Annuler', style: TextStyle(color: _Ui.grey(c)))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: _Ui.text(c), foregroundColor: _Ui.bg(c)),
+            onPressed: () => Navigator.pop(c, true), child: const Text('Enregistrer')),
+        ],
+      ),
     );
+    if (ok != true) return;
+    try {
+      await _profileService.updateProfile(userId: _uid, bio: _V.sanitize(ctrl.text, maxLength: 200));
+      await _loadThix();
+      ref.invalidate(userProfileProvider(_uid));
+      _toast('Bio mise à jour');
+    } catch (e) {
+      _toast('Échec : $e', error: true);
+    }
   }
 
-  void _showQRCode(Map<String, dynamic> u) {
-    final uid = u['id']?.toString() ?? '';
-    final name = _ProfileValidators.sanitize(u['display_name']?.toString() ?? 'Utilisateur');
-    final url = PostShareLinks.profile(uid);
+  Future<void> _openProfileEditor() async {
+    if (_thix == null) { _toast('Profil en cours de chargement…'); return; }
+    HapticFeedback.selectionClick();
+    await ProfileEditorSheet.show(context, profile: _thix!, profileService: _profileService, authUser: Supabase.instance.client.auth.currentUser);
+    await _loadThix();
+    ref.invalidate(userProfileProvider(_uid));
+  }
 
+  Future<void> _openEditor(String kind) async {
+    if (_thix == null) { _toast('Profil en cours de chargement…'); return; }
+    HapticFeedback.selectionClick();
+    switch (kind) {
+      case 'experience': await ExperienceEditorSheet.show(context, profile: _thix!, profileService: _profileService); break;
+      case 'education': await EducationEditorSheet.show(context, profile: _thix!, profileService: _profileService); break;
+      case 'skills': await SkillsEditorSheet.show(context, profile: _thix!, profileService: _profileService); break;
+    }
+    await _loadThix();
+  }
+
+  Future<void> _editMessaging() async {
+    final current = '${_security?['messaging_preference'] ?? 'everyone'}';
+    String value = current;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+        backgroundColor: _Ui.bg(c),
+        title: Text('Qui peut m\'écrire ?', style: TextStyle(color: _Ui.text(c), fontSize: 16, fontWeight: FontWeight.w800)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final e in {'everyone': 'Tout le monde', 'followers': 'Mes abonnés', 'none': 'Personne'}.entries)
+            RadioListTile<String>(value: e.key, groupValue: value, dense: true, activeColor: _Ui.text(c),
+              title: Text(e.value, style: TextStyle(fontSize: 13, color: _Ui.text(c))), onChanged: (v) => set(() => value = v!)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Annuler', style: TextStyle(color: _Ui.grey(c)))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: _Ui.text(c), foregroundColor: _Ui.bg(c)),
+            onPressed: () => Navigator.pop(c, true), child: const Text('Enregistrer')),
+        ],
+      )),
+    );
+    if (ok != true) return;
+    try {
+      await Supabase.instance.client.from('profiles').update({'messaging_preference': value}).eq('id', _uid);
+      _toast('Préférence de messagerie mise à jour');
+    } catch (e) {
+      _toast('Échec : $e', error: true);
+    }
+  }
+
+  Future<void> _exportData() async {
+    try {
+      await Supabase.instance.client.rpc('export_user_data', params: {'p_user_id': _uid});
+      _toast('Export lancé — vous recevrez un email.');
+    } catch (e) {
+      _toast('Export impossible : $e', error: true);
+    }
+  }
+
+  Future<void> _logout() async {
+    final ok = await _confirm('Se déconnecter ?', 'Vous devrez vous reconnecter pour accéder à votre compte.');
+    if (ok != true) return;
+    await Supabase.instance.client.auth.signOut();
+    if (mounted) context.go('/');
+  }
+
+  // ─── Actions : sécurité ───
+  Future<void> _toggleSecurity(String key, bool value) async {
+    final label = key == 'biometrics_enabled' ? 'Biométrie' : 'Double authentification';
+    try {
+      await Supabase.instance.client.from('profiles').update({key: value}).eq('id', _uid);
+      setState(() => _security = {...?_security, key: value});
+      unawaited(_userService.logSecurityEvent(key, '$label ${value ? 'activée' : 'désactivée'}'));
+      _toast('$label ${value ? 'activée' : 'désactivée'}');
+    } catch (e) {
+      _toast('Échec : $e', error: true);
+    }
+  }
+
+  // ─── Partage / QR / CV ───
+  void _share(String name) {
+    HapticFeedback.selectionClick();
+    Share.share('$name sur THIX\n$_profileUrl');
+  }
+
+  void _copyLink() {
+    Clipboard.setData(ClipboardData(text: _profileUrl));
+    _toast('Lien du profil copié');
+  }
+
+  void _showQR(String name) {
+    HapticFeedback.selectionClick();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Text('QR Code de $name', style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
-              child: QrImageView(
-                data: url,
-                version: QrVersions.auto,
-                size: 220,
-                backgroundColor: Colors.white,
-                // ✅ CORRECTION : utilise 'circle' qui existe dans toutes les versions
-                eyeStyle: const QrEyeStyle(
-                  eyeShape: QrEyeShape.circle,
-                  color: ThixPolicy.primary,
-                ),
-                dataModuleStyle: const QrDataModuleStyle(
-                  dataModuleShape: QrDataModuleShape.circle,
-                  color: ThixPolicy.textMain,
-                ),
-              ),
-            ),
+      builder: (c) => Dialog(
+        backgroundColor: _Ui.bg(c),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _Ui.text(c))),
             const SizedBox(height: 16),
-            Text(url, style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textSecondary), textAlign: TextAlign.center),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Fermer'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─── REPORT PROFILE ───
-  Future<void> _reportProfile(String uid) async {
-    final reasons = ['Spam', 'Contenu inapproprié', 'Harcèlement', 'Usurpation d\'identité', 'Autre'];
-    String? selectedReason;
-    final detailsController = TextEditingController();
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          backgroundColor: ThixPolicy.card,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-          title: const Text('Signaler ce profil'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Pourquoi signalez-vous ce profil ?'),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: selectedReason,
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                ),
-                items: reasons.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
-                onChanged: (v) => setState(() => selectedReason = v),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: detailsController,
-                maxLines: 3,
-                maxLength: 500,
-                decoration: InputDecoration(
-                  hintText: 'Détails (optionnel)',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm)),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-            ElevatedButton(
-              onPressed: selectedReason == null ? null : () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.danger, foregroundColor: Colors.white),
-              child: const Text('Signaler'),
-            ),
-          ],
+            Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+              child: QrImageView(data: _profileUrl, version: QrVersions.auto, size: 200, backgroundColor: Colors.white)),
+            const SizedBox(height: 12),
+            Text('Scannez pour ouvrir ce profil', style: TextStyle(fontSize: 11.5, color: _Ui.grey(c))),
+            const SizedBox(height: 8),
+            TextButton(onPressed: () => Navigator.pop(c), child: Text('Fermer', style: TextStyle(color: _Ui.text(c), fontWeight: FontWeight.w700))),
+          ]),
         ),
       ),
     );
-
-    if (confirmed == true && selectedReason != null && mounted) {
-      try {
-        final currentUid = Supabase.instance.client.auth.currentUser!.id;
-        await Supabase.instance.client.from('profile_reports').insert({
-          'reporter_id': currentUid,
-          'reported_user_id': uid,
-          'reason': selectedReason,
-          'details': _ProfileValidators.sanitize(detailsController.text.trim()),
-          'status': 'pending',
-          'created_at': DateTime.now().toUtc().toIso8601String(),
-        }).timeout(_ProfileValidators.requestTimeout);
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Signalement envoyé'),
-              backgroundColor: ThixPolicy.success,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      } catch (e) {
-        _showError('Erreur lors du signalement');
-      }
-    }
   }
 
-  // ─── MESSAGING PREFERENCES ───
-  Future<void> _editMessagingPreferences() async {
-    final uid = Supabase.instance.client.auth.currentUser!.id;
-    final profile = await Supabase.instance.client.from('profiles').select('messaging_preference').eq('id', uid).maybeSingle();
-    String currentPref = profile?['messaging_preference']?.toString() ?? 'everyone';
+  String _pdfSafe(String? s) => _V.sanitize(s, maxLength: 4000);
 
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        title: const Text('Qui peut m\'envoyer des messages ?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RadioListTile<String>(
-              title: const Text('Tout le monde'),
-              value: 'everyone',
-              groupValue: currentPref,
-              onChanged: (v) => Navigator.pop(ctx, v),
-            ),
-            RadioListTile<String>(
-              title: const Text('Mes abonnés uniquement'),
-              value: 'followers',
-              groupValue: currentPref,
-              onChanged: (v) => Navigator.pop(ctx, v),
-            ),
-            RadioListTile<String>(
-              title: const Text('Personne'),
-              value: 'none',
-              groupValue: currentPref,
-              onChanged: (v) => Navigator.pop(ctx, v),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (result != null && result != currentPref && mounted) {
-      try {
-        await Supabase.instance.client
-            .from('profiles')
-            .update({'messaging_preference': result})
-            .eq('id', uid)
-            .timeout(_ProfileValidators.requestTimeout);
-
-        ref.invalidate(userProfileProvider(uid));
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Préférences de messagerie mises à jour'),
-              backgroundColor: ThixPolicy.success,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      } catch (e) {
-        _showError('Erreur lors de la mise à jour');
-      }
-    }
-  }
-
-  // ─── EXPORT DATA (GDPR) ───
-  Future<void> _exportUserData() async {
-    HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Export de vos données en cours...'),
-        backgroundColor: ThixPolicy.primary,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-
-    try {
-      final uid = Supabase.instance.client.auth.currentUser!.id;
-      await Supabase.instance.client.rpc('export_user_data', params: {'p_user_id': uid}).timeout(const Duration(seconds: 30));
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Vos données seront envoyées par email sous 24h'),
-            backgroundColor: ThixPolicy.success,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Erreur lors de l\'export'),
-            backgroundColor: ThixPolicy.danger,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
-  }
-
-  // ─── OPEN CHAT ───
-  void _openChat(String uid, Map<String, dynamic> u) {
+  Future<void> _downloadCv() async {
+    final t = _thix;
+    if (t == null) { _toast('Profil en cours de chargement…'); return; }
     HapticFeedback.selectionClick();
-    context.push(
-      '/network/chat/$uid',
-      extra: {
-        'userName': _ProfileValidators.sanitize(
-          u['display_name']?.toString() ?? 'Discussion',
-          maxLength: 50,
-        ),
-        'userAvatar': _ProfileValidators.sanitizeUrl(u['avatar_url']?.toString()),
-      },
+    final doc = pw.Document();
+    pw.Widget h(String s) => pw.Padding(padding: const pw.EdgeInsets.only(top: 14, bottom: 6),
+      child: pw.Text(s, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColor.fromInt(0xFF111111))));
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(36),
+      build: (_) => [
+        pw.Text(t.displayName, style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold)),
+        if ((t.profession ?? '').isNotEmpty) pw.Text(_pdfSafe(t.profession), style: const pw.TextStyle(fontSize: 13, color: PdfColors.grey700)),
+        pw.SizedBox(height: 4),
+        pw.Text([if ((t.contactPhone ?? '').isNotEmpty) t.contactPhone, if ((t.residenceCity ?? '').isNotEmpty) t.residenceCity, if ((t.nationality ?? '').isNotEmpty) t.nationality, 'THIX ID : ${t.thixId}'].join('  ·  '), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+        pw.Divider(),
+        if ((t.bio ?? '').isNotEmpty) ...[h('Profil'), pw.Text(_pdfSafe(t.bio), style: const pw.TextStyle(fontSize: 10))],
+        if (t.experience.isNotEmpty) ...[
+          h('Expériences'),
+          for (final e in t.experience) pw.Padding(padding: const pw.EdgeInsets.only(bottom: 8), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text(_pdfSafe('${e['title'] ?? e['position'] ?? e['role'] ?? 'Poste'}'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+            pw.Text(_pdfSafe('${e['organization'] ?? e['company'] ?? e['org'] ?? ''} · ${e['period'] ?? '${e['start_date'] ?? e['start'] ?? ''} – ${e['end_date'] ?? e['end'] ?? 'Aujourd\'hui'}'}'), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+            if ((e['tasks'] ?? e['description'] ?? '') != '') pw.Text(_pdfSafe('${e['tasks'] ?? e['description']}'), style: const pw.TextStyle(fontSize: 9)),
+          ])),
+        ],
+        if (t.education.isNotEmpty) ...[
+          h('Formations'),
+          for (final e in t.education) pw.Padding(padding: const pw.EdgeInsets.only(bottom: 6), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text(_pdfSafe('${e['degree'] ?? e['diploma'] ?? 'Diplôme'}'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+            pw.Text(_pdfSafe('${e['institution'] ?? e['school'] ?? ''} · ${e['start_year'] ?? ''} – ${e['end_year'] ?? ''}'), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+          ])),
+        ],
+        if (t.skills.isNotEmpty) ...[
+          h('Compétences'),
+          pw.Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final s in t.skills) pw.Container(padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey400), borderRadius: pw.BorderRadius.circular(20)),
+              child: pw.Text(_pdfSafe('${s['name'] ?? ''}${(s['level'] ?? '') != '' ? ' · ${s['level']}' : ''}'), style: const pw.TextStyle(fontSize: 9))),
+          ]),
+        ],
+        if (t.languages.isNotEmpty) ...[h('Langues'), pw.Text(t.languages.map(_pdfSafe).join(' · '), style: const pw.TextStyle(fontSize: 10))],
+        pw.SizedBox(height: 20),
+        pw.Text('Généré par THIX ID — $_profileUrl', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500)),
+      ],
+    ));
+    await Printing.layoutPdf(onLayout: (_) async => doc.save(), name: 'CV_${t.displayName.replaceAll(' ', '_')}.pdf');
+  }
+
+  Future<void> _receipt(Map<String, dynamic> tx, String name) async {
+    final doc = pw.Document();
+    doc.addPage(pw.Page(pageFormat: PdfPageFormat.a5, build: (_) => pw.Padding(
+      padding: const pw.EdgeInsets.all(28),
+      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.Text('REÇU THIX', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+        pw.Divider(),
+        for (final e in {'Titulaire': name, 'Objet': '${tx['title'] ?? 'Transaction'}', 'Référence': '${tx['tx_ref'] ?? tx['id'] ?? ''}', 'Montant': _money((tx['amount'] as num?) ?? 0, '${tx['currency'] ?? 'USD'}'), 'Méthode': '${tx['method'] ?? '—'}', 'Statut': '${tx['status'] ?? '—'}', 'Date': _fmtDate(tx['created_at'])}.entries)
+          pw.Padding(padding: const pw.EdgeInsets.only(bottom: 6), child: pw.Row(children: [
+            pw.SizedBox(width: 90, child: pw.Text(e.key, style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600))),
+            pw.Expanded(child: pw.Text(_pdfSafe(e.value), style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+          ])),
+        pw.Spacer(),
+        pw.Text('Document généré automatiquement par THIX ID.', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500)),
+      ]),
+    )));
+    await Printing.layoutPdf(onLayout: (_) async => doc.save(), name: 'recu_${tx['tx_ref'] ?? 'thix'}.pdf');
+  }
+
+  // ─── Feuilles ───
+  void _moreSheet(String name) {
+    showModalBottomSheet(
+      context: context, backgroundColor: Colors.transparent,
+      builder: (c) => _Glass(
+        radius: 24, alpha: 0.94,
+        child: SafeArea(child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(color: _Ui.line(c), borderRadius: BorderRadius.circular(4)))),
+            const SizedBox(height: 10),
+            if (_isOwn) ...[
+              _tile(c, Icons.edit_rounded, 'Modifier le profil (identité, résidence…)', _openProfileEditor),
+              _tile(c, Icons.picture_as_pdf_rounded, 'Télécharger mon CV', _downloadCv),
+              _tile(c, Icons.qr_code_rounded, 'Mon QR code', () => _showQR(name)),
+              _tile(c, Icons.ios_share_rounded, 'Partager mon profil', () => _share(name)),
+              _tile(c, Icons.link_rounded, 'Copier le lien', _copyLink),
+              _tile(c, Icons.chat_bubble_outline_rounded, 'Préférences de messagerie', _editMessaging),
+              _tile(c, Icons.download_rounded, 'Exporter mes données (RGPD)', _exportData),
+              _tile(c, Icons.settings_outlined, 'Paramètres', () => _safePush('/settings')),
+              Divider(color: _Ui.line(c)),
+              _tile(c, Icons.logout_rounded, 'Se déconnecter', _logout, danger: true),
+            ] else ...[
+              _tile(c, Icons.ios_share_rounded, 'Partager ce profil', () => _share(name)),
+              _tile(c, Icons.link_rounded, 'Copier le lien', _copyLink),
+              _tile(c, Icons.qr_code_rounded, 'QR code du profil', () => _showQR(name)),
+              Divider(color: _Ui.line(c)),
+              _tile(c, Icons.flag_outlined, 'Signaler', _report, danger: true),
+              _tile(c, Icons.block_rounded, 'Bloquer', _block, danger: true),
+            ],
+          ]),
+        )),
+      ),
     );
   }
 
-  // ─── BUILD ───
+  Widget _tile(BuildContext c, IconData icon, String label, VoidCallback onTap, {bool danger = false}) {
+    final color = danger ? _Ui.live : _Ui.text(c);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, color: color, size: 21),
+      title: Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: color)),
+      onTap: () { Navigator.pop(c); HapticFeedback.selectionClick(); onTap(); },
+    );
+  }
+
+  // ════════════════════════════════════════════════════════════════════════
+  // BUILD
+  // ════════════════════════════════════════════════════════════════════════
   @override
   Widget build(BuildContext context) {
-    final currentUid = Supabase.instance.client.auth.currentUser?.id ?? '';
-    final uid = widget.userId ?? currentUid;
-    final isOwn = uid == currentUid;
-
-    final profileAsync = ref.watch(userProfileProvider(uid));
-    final postsAsync = ref.watch(userPostsProvider(uid));
+    if (_myUid.isEmpty) {
+      return Scaffold(backgroundColor: _Ui.bg(context), body: Center(child: Text('Connectez-vous pour voir ce profil', style: TextStyle(color: _Ui.grey(context)))));
+    }
+    final profileAsync = ref.watch(userProfileProvider(_uid));
+    final u = profileAsync.valueOrNull ?? const <String, dynamic>{};
+    final name = '${u['display_name'] ?? _thix?.displayName ?? 'Profil'}';
+    final topPad = MediaQuery.of(context).padding.top + 56;
 
     return Scaffold(
-      backgroundColor: ThixPolicy.surfaceSoft,
-      body: profileAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator(color: ThixPolicy.primary)),
-        error: (e, _) => Center(child: Text('Erreur: $e', style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.danger))),
-        data: (userProfile) {
-          final u = userProfile ?? <String, dynamic>{};
-          return Stack(
-            children: [
-              RefreshIndicator(
-                color: ThixPolicy.primary,
-                onRefresh: () async {
-                  ref.invalidate(userProfileProvider(uid));
-                  ref.invalidate(userPostsProvider(uid));
-                },
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    SliverToBoxAdapter(child: _buildTopSection(u, isOwn, uid)),
-                    const SliverToBoxAdapter(child: SizedBox(height: 56)),
-                    SliverToBoxAdapter(child: _buildProfileInfo(u)),
-                    SliverToBoxAdapter(child: _buildStats(u, uid)),
-                    if (isOwn) SliverToBoxAdapter(child: _buildEngagementStats(u)),
-                    SliverToBoxAdapter(child: _buildTabs()),
-                    if (_tabs[_selectedTab] == 'Bio')
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _ProfileValidators.sanitize(u['bio'], maxLength: _ProfileValidators.maxBioLength).isEmpty
-                                    ? 'Aucune biographie disponible pour le moment.'
-                                    : _ProfileValidators.sanitize(u['bio'], maxLength: _ProfileValidators.maxBioLength),
-                                style: ThixPolicy.bodyStyle.copyWith(height: 1.5, fontSize: 15),
-                              ),
-                              if (isOwn) ...[
-                                const SizedBox(height: 24),
-                                OutlinedButton.icon(
-                                  onPressed: () => _editBio(u['bio'] ?? ''),
-                                  icon: const Icon(Icons.edit_note_rounded, size: 18),
-                                  label: const Text('Modifier ma Bio'),
-                                  style: OutlinedButton.styleFrom(
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                OutlinedButton.icon(
-                                  onPressed: _editMessagingPreferences,
-                                  icon: const Icon(Icons.mail_outline_rounded, size: 18),
-                                  label: const Text('Préférences de messagerie'),
-                                  style: OutlinedButton.styleFrom(
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                OutlinedButton.icon(
-                                  onPressed: _exportUserData,
-                                  icon: const Icon(Icons.download_rounded, size: 18),
-                                  label: const Text('Exporter mes données'),
-                                  style: OutlinedButton.styleFrom(
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      )
-                    else if (_tabs[_selectedTab] == 'Galerie privée')
-                      SliverToBoxAdapter(child: _buildPrivateGallery(isOwn, uid))
-                    else if (_tabs[_selectedTab] == 'Enregistrés')
-                      _buildSavedPosts(currentUid)
-                    else
-                      _buildPostsSection(postsAsync, currentUid, uid, isOwn),
-                    const SliverToBoxAdapter(child: SizedBox(height: 100)),
-                  ],
-                ),
-              ),
-              if (_isUploading)
-                Container(
-                  color: Colors.black.withOpacity(0.6),
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: ThixPolicy.card,
-                        borderRadius: BorderRadius.circular(ThixPolicy.rLg),
-                        boxShadow: ThixPolicy.shadowCard(),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const CircularProgressIndicator(color: ThixPolicy.primary),
-                          const SizedBox(height: 16),
-                          Text('Traitement en cours...', style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+      backgroundColor: _Ui.bg(context),
+      body: Stack(children: [
+        RefreshIndicator(
+          color: _Ui.text(context), backgroundColor: _Ui.bg(context), edgeOffset: topPad,
+          onRefresh: _refreshAll,
+          child: CustomScrollView(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+            slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: topPad)),
+              SliverToBoxAdapter(child: _cover(u)),
+              SliverToBoxAdapter(child: _info(u, name)),
+              SliverToBoxAdapter(child: _actions(u, name)),
+              SliverToBoxAdapter(child: _stats(u)),
+              if (_isOwn) SliverToBoxAdapter(child: _completionCard()),
+              SliverToBoxAdapter(child: Container(height: 6, color: _Ui.soft(context))),
+              SliverPersistentHeader(pinned: true, delegate: _TabsDelegate(
+                tabs: _tabs, selected: _tab, isPostsTab: _isPostsTab, grid: _grid,
+                pinnedOnly: _pinnedOnly, showPinnedFilter: _tabLabel == 'Publications',
+                onSelect: (i) { HapticFeedback.selectionClick(); setState(() { _tab = i; _pinnedOnly = false; }); },
+                onToggleGrid: () { HapticFeedback.selectionClick(); setState(() => _grid = !_grid); },
+                onPinned: (v) { HapticFeedback.selectionClick(); setState(() => _pinnedOnly = v); },
+              )),
+              ..._tabSlivers(u),
+              const SliverToBoxAdapter(child: SizedBox(height: 120)),
             ],
+          ),
+        ),
+        // AppBar verre dépoli (masquée au scroll descendant, comme la home)
+        Positioned(top: 0, left: 0, right: 0,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _barsVisible,
+            builder: (c, visible, _) => AnimatedSlide(
+              duration: const Duration(milliseconds: 220), curve: Curves.easeInOutCubic,
+              offset: visible ? Offset.zero : const Offset(0, -1.2),
+              child: ClipRect(child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: Container(
+                  padding: EdgeInsets.only(top: MediaQuery.of(c).padding.top),
+                  decoration: BoxDecoration(color: _Ui.bg(c).withValues(alpha: 0.82), border: Border(bottom: BorderSide(color: _Ui.line(c)))),
+                  child: SizedBox(height: 56, child: Row(children: [
+                    IconButton(onPressed: () => context.canPop() ? context.pop() : context.go('/network'), icon: Icon(Icons.arrow_back_rounded, color: _Ui.text(c), size: 22)),
+                    Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _Ui.text(c))),
+                      if ((_thix?.thixId ?? '').isNotEmpty) Text('@${_thix!.thixId}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: _Ui.grey(c))),
+                    ])),
+                    IconButton(tooltip: 'QR', onPressed: () => _showQR(name), icon: Icon(Icons.qr_code_rounded, color: _Ui.text(c), size: 21)),
+                    IconButton(tooltip: 'Partager', onPressed: () => _share(name), icon: Icon(Icons.ios_share_rounded, color: _Ui.text(c), size: 20)),
+                    IconButton(tooltip: 'Plus', onPressed: () => _moreSheet(name), icon: Icon(Icons.more_horiz_rounded, color: _Ui.text(c), size: 22)),
+                  ])),
+                ),
+              )),
+            ),
+          ),
+        ),
+        Positioned(right: 14, bottom: MediaQuery.of(context).padding.bottom + 24,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _showTop,
+            builder: (c, show, _) => show
+                ? GestureDetector(
+                    onTap: () => _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut),
+                    child: _Glass(radius: 30, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.arrow_upward_rounded, size: 15, color: _Ui.text(c)),
+                        const SizedBox(width: 5),
+                        Text('Haut de page', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.text(c))),
+                      ])))
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  // ─── En-tête : cover + avatar ───
+  Widget _cover(Map<String, dynamic> u) {
+    final coverUrl = _coverLocalUrl ?? '${u['cover_url'] ?? ''}';
+    return SizedBox(
+      height: 216,
+      child: Stack(clipBehavior: Clip.none, children: [
+        SizedBox(height: 160, width: double.infinity,
+          child: Stack(fit: StackFit.expand, children: [
+            if (_coverBytes != null) Image.memory(_coverBytes!, fit: BoxFit.cover)
+            else if (coverUrl.isNotEmpty) CachedNetworkImage(imageUrl: coverUrl, fit: BoxFit.cover, memCacheWidth: 1200, errorWidget: (_, __, ___) => Container(color: _Ui.soft(context)))
+            else Container(color: _Ui.soft(context)),
+            if (_isOwn)
+              Positioned(right: 10, bottom: 10,
+                child: GestureDetector(
+                  onTap: _uploadingCover ? null : () => _pickImage(isAvatar: false),
+                  child: _Glass(radius: Ent.rPill, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: _uploadingCover
+                        ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.text(context)))
+                        : Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.photo_camera_outlined, size: 15, color: _Ui.text(context)),
+                            const SizedBox(width: 5),
+                            Text('Couverture', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+                          ])),
+                )),
+          ])),
+        Positioned(left: 16, bottom: 0,
+          child: Stack(children: [
+            _Avatar(size: 96, url: _avatarLocalUrl ?? '${u['avatar_url'] ?? ''}', bytes: _avatarBytes),
+            if (_isOwn)
+              Positioned(right: 0, bottom: 0,
+                child: GestureDetector(
+                  onTap: _uploadingAvatar ? null : () => _pickImage(isAvatar: true),
+                  child: Container(width: 28, height: 28,
+                    decoration: BoxDecoration(color: _Ui.text(context), shape: BoxShape.circle, border: Border.all(color: _Ui.bg(context), width: 2)),
+                    child: _uploadingAvatar
+                        ? Padding(padding: const EdgeInsets.all(6), child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.bg(context)))
+                        : Icon(Icons.edit_rounded, size: 13, color: _Ui.bg(context))),
+                )),
+          ])),
+      ]),
+    );
+  }
+
+  Widget _info(Map<String, dynamic> u, String name) {
+    final tier = CertificationTierX.parse(u['certification_tier']);
+    final status = CertificationStatusX.parse(u['certification_status']);
+    final certified = status == CertificationStatus.approved || status == CertificationStatus.generated || u['is_verified'] == true;
+    final profession = '${u['profession'] ?? _thix?.profession ?? ''}';
+    final city = _thix?.residenceCity ?? '';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Flexible(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, letterSpacing: -0.4, color: _Ui.text(context)))),
+          if (certified) CertificationNameBadge(tier: tier, status: status, showLabel: false, iconSize: 20, padding: const EdgeInsets.only(left: 6)),
+        ]),
+        const SizedBox(height: 2),
+        Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (profession.isNotEmpty) Text(profession, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(context))),
+          if ((_thix?.thixId ?? '').isNotEmpty)
+            Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+              child: Text('@${_thix!.thixId}', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ui.grey(context)))),
+          if ((city ?? '').isNotEmpty) Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.place_outlined, size: 12, color: _Ui.grey(context)),
+            const SizedBox(width: 2),
+            Text(city!, style: TextStyle(fontSize: 11.5, color: _Ui.grey(context))),
+          ]),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _actions(Map<String, dynamic> u, String name) {
+    final following = ref.watch(followStatusProvider(_uid)).valueOrNull ?? false;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(children: [
+        if (_isOwn) ...[
+          Expanded(child: _pillBtn(Icons.edit_rounded, 'Modifier le profil', primary: true, onTap: _openProfileEditor)),
+          const SizedBox(width: 8),
+          _pillBtn(Icons.picture_as_pdf_rounded, 'CV', onTap: _downloadCv),
+          const SizedBox(width: 8),
+          _pillBtn(Icons.qr_code_rounded, '', onTap: () => _showQR(name)),
+        ] else ...[
+          Expanded(child: _pillBtn(
+            following ? Icons.person_remove_outlined : Icons.person_add_alt_1_rounded,
+            following ? 'Abonné' : 'Suivre',
+            primary: !following, busy: _followBusy,
+            onTap: () => _toggleFollow(following),
+          )),
+          const SizedBox(width: 8),
+          Expanded(child: _pillBtn(Icons.chat_bubble_outline_rounded, 'Message', onTap: () => _safePush('/network/chat/$_uid', extra: name))),
+          const SizedBox(width: 8),
+          _pillBtn(Icons.more_horiz_rounded, '', onTap: () => _moreSheet(name)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _pillBtn(IconData icon, String label, {bool primary = false, bool busy = false, VoidCallback? onTap}) {
+    final fg = primary ? _Ui.bg(context) : _Ui.text(context);
+    return GestureDetector(
+      onTap: busy ? null : () { HapticFeedback.selectionClick(); onTap?.call(); },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        height: 40,
+        padding: EdgeInsets.symmetric(horizontal: label.isEmpty ? 12 : 14),
+        decoration: BoxDecoration(
+          color: primary ? _Ui.text(context) : Colors.transparent,
+          borderRadius: BorderRadius.circular(Ent.rPill),
+          border: Border.all(color: primary ? _Ui.text(context) : _Ui.line(context)),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+          if (busy) SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
+          else Icon(icon, size: 16, color: fg),
+          if (label.isNotEmpty) ...[
+            const SizedBox(width: 6),
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: fg))),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _stats(Map<String, dynamic> u) {
+    Widget stat(String value, String label, VoidCallback? onTap) => Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque, onTap: onTap,
+        child: Column(children: [
+          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: _Ui.text(context))),
+          const SizedBox(height: 1),
+          Text(label, style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
+        ]),
+      ),
+    );
+    final impressions = (u['total_impressions'] as num?)?.toInt() ?? 0;
+    final rate = (u['engagement_rate'] as num?)?.toDouble() ?? 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(children: [
+        Row(children: [
+          stat('${u['followers_count'] ?? 0}', 'Abonnés', () => _safePush('/network/followers/$_uid')),
+          Container(width: 1, height: 26, color: _Ui.line(context)),
+          stat('${u['following_count'] ?? 0}', 'Abonnements', () => _safePush('/network/following/$_uid')),
+          Container(width: 1, height: 26, color: _Ui.line(context)),
+          stat('${u['posts_count'] ?? 0}', 'Publications', () => setState(() => _tab = 1)),
+        ]),
+        if (_isOwn && (impressions > 0 || rate > 0)) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(Icons.insights_rounded, size: 15, color: _Ui.text(context)),
+              const SizedBox(width: 8),
+              Text('$impressions impressions', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+              const SizedBox(width: 12),
+              Text('${rate.toStringAsFixed(1)} % engagement', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.grey(context))),
+            ]),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  Widget _completionCard() {
+    if (_thixLoading) return const SizedBox.shrink();
+    final (score, missing) = _completion();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: GestureDetector(
+        onTap: _openProfileEditor,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: _Ui.bg(context), borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _Ui.line(context)), boxShadow: Ent.shadow(const Color(0xFF0A0A0B), a: 0.05)),
+          child: Row(children: [
+            SizedBox(width: 52, height: 52, child: CustomPaint(painter: _RingPainter(score / 100, _Ui.text(context), _Ui.line(context)),
+              child: Center(child: Text('$score', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: _Ui.text(context)))))),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Complétion du profil', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))),
+              const SizedBox(height: 2),
+              Text(missing.isEmpty ? 'Profil complet — excellent !' : missing.first, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
+            ])),
+            Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  // ════════════════════════════════════════════════════════════════════════
+  // ONGLETS → SLIVERS
+  // ════════════════════════════════════════════════════════════════════════
+  List<Widget> _tabSlivers(Map<String, dynamic> u) {
+    switch (_tabLabel) {
+      case 'Bio': return [_box(_bioTab(u))];
+      case 'Publications': case 'Photos': case 'Vidéos': case 'Audios': return _postsSlivers();
+      case 'Parcours': return [_box(_parcoursTab())];
+      case 'Documents': return [_box(_documentsTab())];
+      case 'Enregistrés': return _savedSlivers();
+      case 'Galerie privée': return [_box(_galleryTab())];
+      case 'Paiements': return [_box(_paymentsTab(u))];
+      case 'Sécurité': return [_box(_securityTab())];
+      default: return [_box(const SizedBox.shrink())];
+    }
+  }
+
+  Widget _box(Widget child) => SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: child));
+
+  Widget _card({required String title, IconData? icon, Widget? action, required List<Widget> children}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: _Ui.bg(context), borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _Ui.line(context)), boxShadow: Ent.shadow(const Color(0xFF0A0A0B), a: 0.04)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          if (icon != null) ...[Icon(icon, size: 16, color: _Ui.text(context)), const SizedBox(width: 7)],
+          Expanded(child: Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _Ui.text(context)))),
+          if (action != null) action!,
+        ]),
+        const SizedBox(height: 10),
+        ...children,
+      ]),
+    );
+  }
+
+  Widget _miniBtn(String label, IconData icon, VoidCallback onTap) => GestureDetector(
+    onTap: () { HapticFeedback.selectionClick(); onTap(); },
+    child: Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(border: Border.all(color: _Ui.line(context)), borderRadius: BorderRadius.circular(Ent.rPill)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 13, color: _Ui.text(context)),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+      ])),
+  );
+
+  Widget _infoRow(String k, String v) => Padding(
+    padding: const EdgeInsets.only(bottom: 7),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(width: 110, child: Text(k, style: TextStyle(fontSize: 11.5, color: _Ui.grey(context)))),
+      Expanded(child: Text(v.isEmpty ? '—' : v, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _Ui.text(context)))),
+    ]),
+  );
+
+  Widget _empty(IconData icon, String text, {String? actionLabel, VoidCallback? onAction}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 36),
+    child: Column(children: [
+      Icon(icon, size: 42, color: _Ui.line(context)),
+      const SizedBox(height: 10),
+      Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: _Ui.grey(context))),
+      if (actionLabel != null) ...[const SizedBox(height: 12), _pillBtn(Icons.add_rounded, actionLabel, primary: true, onTap: onAction)],
+    ]),
+  );
+
+  // ─── Bio ───
+  Widget _bioTab(Map<String, dynamic> u) {
+    final bio = _V.sanitize('${u['bio'] ?? _thix?.bio ?? ''}');
+    final t = _thix;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _card(title: 'À propos', icon: Icons.info_outline_rounded,
+        action: _isOwn ? _miniBtn('Modifier', Icons.edit_rounded, _editBio) : null,
+        children: [
+          Text(bio.isEmpty ? 'Aucune bio pour le moment.' : bio, style: TextStyle(fontSize: 13, height: 1.45, color: bio.isEmpty ? _Ui.grey(context) : _Ui.text(context))),
+          if (t != null && t.languages.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final l in t.languages)
+                Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+                  child: Text(l, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _Ui.text(context)))),
+            ]),
+          ],
+        ]),
+      if (_isOwn && t != null) ...[
+        _card(title: 'Informations professionnelles', icon: Icons.work_outline_rounded, children: [
+          _infoRow('Profession', t.profession ?? ''),
+          _infoRow('THIX ID', t.thixId),
+          _infoRow('Téléphone', t.contactPhone ?? ''),
+          _infoRow('Résidence', [t.residenceCity, t.residenceProvince, t.residenceCountry].where((e) => (e ?? '').isNotEmpty).join(', ')),
+          _infoRow('Membre depuis', _fmtDate(t.createdAt.toIso8601String())),
+        ]),
+        _card(title: 'Identité civile (privé)', icon: Icons.lock_outline_rounded, children: [
+          _infoRow('Nom complet', t.fullName ?? ''),
+          _infoRow('Naissance', '${t.dateOfBirth ?? '—'}${(t.placeOfBirth ?? '').isNotEmpty ? ' · ${t.placeOfBirth}' : ''}'),
+          _infoRow('Nationalité', t.nationality ?? ''),
+          _infoRow('Contact urgence', '${t.emergencyContactName ?? '—'}${(t.emergencyContactPhone ?? '').isNotEmpty ? ' · ${t.emergencyContactPhone}' : ''}'),
+          _miniBtn('Modifier ces informations', Icons.edit_rounded, _openProfileEditor),
+        ]),
+        _card(title: 'Données & confidentialité', icon: Icons.shield_outlined, children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            _miniBtn('Messagerie', Icons.chat_bubble_outline_rounded, _editMessaging),
+            _miniBtn('Exporter (RGPD)', Icons.download_rounded, _exportData),
+            _miniBtn('Mon CV PDF', Icons.picture_as_pdf_rounded, _downloadCv),
+          ]),
+        ]),
+      ],
+    ]);
+  }
+
+  // ─── Publications / Photos / Vidéos / Audios ───
+  List<Widget> _postsSlivers() {
+    final postsAsync = ref.watch(userPostsProvider(_uid));
+    return [postsAsync.when(
+      loading: () => SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(context))))),
+      error: (e, _) => SliverToBoxAdapter(child: _empty(Icons.error_outline_rounded, 'Erreur : $e', actionLabel: 'Réessayer', onAction: _refreshAll)),
+      data: (posts) {
+        var displayed = posts;
+        if (_tabLabel == 'Publications' && _pinnedOnly) displayed = posts.where((p) => p.isPinned).toList();
+        if (_tabLabel == 'Photos') displayed = posts.where((p) => p.hasImages).toList();
+        if (_tabLabel == 'Vidéos') displayed = posts.where((p) => p.hasVideos).toList();
+        if (_tabLabel == 'Audios') displayed = posts.where((p) => p.hasAudio).toList();
+        if (displayed.isEmpty) return SliverToBoxAdapter(child: _empty(Icons.article_outlined, 'Rien à afficher ici pour le moment'));
+
+        Widget card(NetworkPost p) => PostCard(post: p, currentProfileId: _myUid,
+          onComment: () => _safePush('/network/comments/${p.id}'),
+          onShare: () => Share.share('https://thix.id/network/post/${p.id}'),
+          onRefresh: () => ref.read(userPostsProvider(_uid).notifier).refresh());
+
+        if (_grid) {
+          return SliverPadding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            sliver: SliverGrid(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, childAspectRatio: 0.55, crossAxisSpacing: 8, mainAxisSpacing: 8),
+              delegate: SliverChildBuilderDelegate((c, i) => ClipRRect(borderRadius: BorderRadius.circular(14), child: card(displayed[i])), childCount: displayed.length),
+            ),
+          );
+        }
+
+        final pinned = _tabLabel == 'Publications' && !_pinnedOnly ? displayed.where((p) => p.isPinned).toList() : <NetworkPost>[];
+        final normal = pinned.isEmpty ? displayed : displayed.where((p) => !p.isPinned).toList();
+        final entries = <(String, NetworkPost?)>[
+          if (pinned.isNotEmpty) ('pinned_header', null),
+          for (final p in pinned) ('post', p),
+          if (pinned.isNotEmpty && normal.isNotEmpty) ('normal_header', null),
+          for (final p in normal) ('post', p),
+          if (ref.read(userPostsProvider(_uid).notifier).hasMore) ('loader', null),
+        ];
+        return SliverList.builder(
+          itemCount: entries.length,
+          itemBuilder: (c, i) {
+            final (kind, post) = entries[i];
+            switch (kind) {
+              case 'pinned_header':
+                return Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Row(children: [Icon(Icons.push_pin_rounded, size: 14, color: _Ui.gold), const SizedBox(width: 6),
+                    Text('Épinglés (${pinned.length})', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _Ui.gold))]));
+              case 'normal_header':
+                return Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  child: Text('Toutes les publications', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _Ui.grey(context))));
+              case 'loader':
+                return Padding(padding: const EdgeInsets.all(22), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.grey(context)))));
+              default:
+                return ColoredBox(color: _Ui.bg(c), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (i > 0) Container(height: 6, color: _Ui.soft(c)),
+                  card(post!),
+                ]));
+            }
+          },
+        );
+      },
+    )];
+  }
+
+  // ─── Parcours (dashboard fusionné) ───
+  Widget _parcoursTab() {
+    if (_thixLoading) return Padding(padding: const EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(context))));
+    final t = _thix;
+    if (t == null) return _empty(Icons.school_outlined, 'Parcours indisponible');
+    final v = t.visibility;
+
+    Future<void> setVis(ThixVisibilitySettings nv) async {
+      try { await _profileService.updateVisibility(userId: _uid, visibility: nv); await _loadThix(); }
+      catch (e) { _toast('Échec : $e', error: true); }
+    }
+
+    Widget visSwitch(String label, bool value, ValueChanged<bool> onChanged) => Row(mainAxisSize: MainAxisSize.min, children: [
+      Text('Public', style: TextStyle(fontSize: 10.5, color: _Ui.grey(context))),
+      SizedBox(height: 30, child: Switch(value: value, activeColor: _Ui.ok, onChanged: (x) { HapticFeedback.selectionClick(); onChanged(x); })),
+    ]);
+
+    Widget entry(String title, String sub, String detail) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(width: 34, height: 34, decoration: BoxDecoration(color: _Ui.soft(context), shape: BoxShape.circle), child: Icon(Icons.bookmark_border_rounded, size: 16, color: _Ui.text(context))),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))),
+          if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
+          if (detail.isNotEmpty) Text(detail, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, height: 1.35, color: _Ui.text(context))),
+        ])),
+      ]),
+    );
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _card(title: 'Expériences', icon: Icons.work_outline_rounded,
+        action: _isOwn ? Row(mainAxisSize: MainAxisSize.min, children: [
+          visSwitch('', v.experience, (x) => setVis(v.copyWith(experience: x))),
+          const SizedBox(width: 6),
+          _miniBtn('Gérer', Icons.edit_rounded, () => _openEditor('experience')),
+        ]) : null,
+        children: t.experience.isEmpty
+            ? [Text('Aucune expérience renseignée.', style: TextStyle(fontSize: 12, color: _Ui.grey(context)))]
+            : [for (final e in t.experience.take(10)) entry(
+                '${e['title'] ?? e['position'] ?? e['role'] ?? 'Poste'}',
+                '${e['organization'] ?? e['company'] ?? e['org'] ?? ''} · ${e['period'] ?? '${e['start_date'] ?? e['start'] ?? ''} – ${e['end_date'] ?? e['end'] ?? ''}'}',
+                '${e['tasks'] ?? e['description'] ?? ''}')]),
+      _card(title: 'Formations', icon: Icons.school_outlined,
+        action: _isOwn ? Row(mainAxisSize: MainAxisSize.min, children: [
+          visSwitch('', v.education, (x) => setVis(v.copyWith(education: x))),
+          const SizedBox(width: 6),
+          _miniBtn('Gérer', Icons.edit_rounded, () => _openEditor('education')),
+        ]) : null,
+        children: t.education.isEmpty
+            ? [Text('Aucune formation renseignée.', style: TextStyle(fontSize: 12, color: _Ui.grey(context)))]
+            : [for (final e in t.education.take(10)) entry(
+                '${e['degree'] ?? e['diploma'] ?? 'Diplôme'}',
+                '${e['institution'] ?? e['school'] ?? ''} · ${e['start_year'] ?? ''} – ${e['end_year'] ?? ''}',
+                '${e['description'] ?? ''}')]),
+      _card(title: 'Compétences', icon: Icons.bolt_rounded,
+        action: _isOwn ? Row(mainAxisSize: MainAxisSize.min, children: [
+          visSwitch('', v.skills, (x) => setVis(v.copyWith(skills: x))),
+          const SizedBox(width: 6),
+          _miniBtn('Gérer', Icons.edit_rounded, () => _openEditor('skills')),
+        ]) : null,
+        children: t.skills.isEmpty
+            ? [Text('Aucune compétence renseignée.', style: TextStyle(fontSize: 12, color: _Ui.grey(context)))]
+            : [Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final s in t.skills)
+                  Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(Ent.rPill), border: Border.all(color: _Ui.line(context))),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text('${s['name'] ?? ''}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+                      if ('${s['level'] ?? ''}'.isNotEmpty) ...[
+                        const SizedBox(width: 5),
+                        Text('${s['level']}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _Ui.grey(context))),
+                      ],
+                    ])),
+              ])]),
+    ]);
+  }
+
+  // ─── Documents (dashboard fusionné) ───
+  Widget _documentsTab() {
+    const filters = ['all', 'CIN', 'Passeport', 'Permis', 'Diplôme', 'PreuveAdresse', 'other'];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final f in filters)
+          GestureDetector(
+            onTap: () { HapticFeedback.selectionClick(); setState(() => _docFilter = f); },
+            child: AnimatedContainer(duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+              decoration: BoxDecoration(color: _docFilter == f ? _Ui.text(context) : Colors.transparent,
+                borderRadius: BorderRadius.circular(Ent.rPill), border: Border.all(color: _docFilter == f ? _Ui.text(context) : _Ui.line(context))),
+              child: Text(f == 'all' ? 'Tous' : f, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _docFilter == f ? _Ui.bg(context) : _Ui.grey(context)))),
+          ),
+      ]),
+      const SizedBox(height: 12),
+      Row(children: [
+        _miniBtn('Nouveau document', Icons.upload_file_rounded, _uploadDocument),
+        const SizedBox(width: 8),
+        _miniBtn('Ouvrir THIX Doc', Icons.folder_open_rounded, () => _safePush('/vault')),
+      ]),
+      const SizedBox(height: 12),
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _docsFuture,
+        builder: (c, snap) {
+          if (snap.connectionState != ConnectionState.done) return Padding(padding: const EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(c))));
+          var docs = snap.data ?? const <Map<String, dynamic>>[];
+          if (_docFilter != 'all') docs = docs.where((d) => '${d['doc_type'] ?? 'other'}'.toLowerCase() == _docFilter.toLowerCase()).toList();
+          if (docs.isEmpty) return _empty(Icons.folder_off_outlined, 'Aucun document${_docFilter != 'all' ? ' dans ce filtre' : ''}');
+          return Column(children: [
+            for (final d in docs.take(50))
+              Container(
+                margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(border: Border.all(color: _Ui.line(c)), borderRadius: BorderRadius.circular(14)),
+                child: Row(children: [
+                  Container(width: 38, height: 38, decoration: BoxDecoration(color: _Ui.soft(c), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(Icons.description_outlined, size: 18, color: _Ui.text(c))),
+                  const SizedBox(width: 10),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${d['title'] ?? d['file_name'] ?? 'Document'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(c))),
+                    Text('${d['doc_type'] ?? '—'} · ${_fmtDate(d['created_at'])}', style: TextStyle(fontSize: 10.5, color: _Ui.grey(c))),
+                  ])),
+                  _statusChip('${d['status'] ?? 'uploaded'}'),
+                  IconButton(icon: Icon(Icons.open_in_new_rounded, size: 17, color: _Ui.text(c)),
+                    onPressed: () async {
+                      try { final url = await _docService.resolveRowDownloadUrl(d); if (url.isNotEmpty) await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication); }
+                      catch (e) { _toast('Ouverture impossible : $e', error: true); }
+                    }),
+                ]),
+              ),
+          ]);
+        },
+      ),
+    ]);
+  }
+
+  Future<void> _uploadDocument() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(withData: true);
+      if (picked == null || picked.files.isEmpty) return;
+      final f = picked.files.first;
+      final type = _docFilter == 'all' ? 'OTHER' : _docFilter.toUpperCase();
+      _toast('Upload en cours…');
+      await _docService.uploadPickedFile(uid: _uid, docId: type, title: f.name, file: f, docType: type);
+      if (mounted) setState(() => _docsFuture = _docService.fetchDocuments(_uid, limit: 50));
+      _toast('Document ajouté');
+    } catch (e) {
+      _toast('Upload impossible : $e', error: true);
+    }
+  }
+
+  Widget _statusChip(String status) {
+    final s = status.toLowerCase();
+    final (Color fg, Color bg, String label) = switch (s) {
+      'success' || 'completed' || 'paid' || 'verified' || 'approved' => (_Ui.ok, _Ui.ok.withValues(alpha: 0.12), 'Validé'),
+      'pending' || 'uploaded' || 'processing' => (_Ui.gold, _Ui.gold.withValues(alpha: 0.12), 'En cours'),
+      'failed' || 'rejected' || 'refunded' || 'expired' => (_Ui.live, _Ui.live.withValues(alpha: 0.12), 'Échoué'),
+      _ => (_Ui.grey(context), _Ui.soft(context), status),
+    };
+    return Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(Ent.rPill)),
+      child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: fg)));
+  }
+
+  // ─── Enregistrés ───
+  List<Widget> _savedSlivers() {
+    return [SliverToBoxAdapter(child: FutureBuilder<List<NetworkPost>>(
+      future: _savedFuture,
+      builder: (c, snap) {
+        if (snap.connectionState != ConnectionState.done) return Padding(padding: const EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(c))));
+        final posts = snap.data ?? const <NetworkPost>[];
+        if (posts.isEmpty) return _empty(Icons.bookmark_border_rounded, 'Aucune publication enregistrée');
+        return Column(children: [
+          for (final p in posts) PostCard(post: p, currentProfileId: _myUid, onRefresh: () => setState(() => _savedFuture = ref.read(networkServiceProvider).getSavedPosts())),
+        ]);
+      },
+    ))];
+  }
+
+  // ─── Galerie privée ───
+  Widget _galleryTab() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Icon(Icons.lock_outline_rounded, size: 15, color: _Ui.grey(context)),
+        const SizedBox(width: 6),
+        Expanded(child: Text('Visible uniquement par vous', style: TextStyle(fontSize: 11.5, color: _Ui.grey(context)))),
+        _miniBtn('Ajouter', Icons.add_photo_alternate_outlined, _uploadPrivateMedia),
+      ]),
+      const SizedBox(height: 12),
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _galleryFuture,
+        builder: (c, snap) {
+          if (snap.connectionState != ConnectionState.done) return Padding(padding: const EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(c))));
+          final items = snap.data ?? const <Map<String, dynamic>>[];
+          if (items.isEmpty) return _empty(Icons.photo_library_outlined, 'Galerie privée vide', actionLabel: 'Ajouter des médias', onAction: _uploadPrivateMedia);
+          return GridView.builder(
+            shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 6, mainAxisSpacing: 6),
+            itemCount: items.length,
+            itemBuilder: (c, i) {
+              final m = items[i];
+              final isVideo = '${m['media_type']}' == 'video';
+              return GestureDetector(
+                onTap: () => showDialog(context: c, builder: (_) => Dialog(backgroundColor: Colors.black, insetPadding: const EdgeInsets.all(12),
+                  child: Stack(children: [
+                    isVideo
+                        ? const Padding(padding: EdgeInsets.all(60), child: Icon(Icons.play_circle_fill_rounded, size: 60, color: Colors.white))
+                        : CachedNetworkImage(imageUrl: '${m['media_url']}', fit: BoxFit.contain),
+                    Positioned(top: 6, right: 6, child: IconButton(icon: const Icon(Icons.close_rounded, color: Colors.white), onPressed: () => Navigator.pop(c))),
+                    Positioned(bottom: 6, right: 6, child: IconButton(icon: const Icon(Icons.delete_outline_rounded, color: Colors.white70),
+                      onPressed: () async {
+                        Navigator.pop(c);
+                        final ok = await _confirm('Supprimer ce média ?', 'Cette action est définitive.');
+                        if (ok != true) return;
+                        try { await Supabase.instance.client.from('private_gallery').delete().eq('id', m['id']); if (mounted) setState(() => _galleryFuture = _loadGallery()); }
+                        catch (e) { _toast('Suppression impossible : $e', error: true); }
+                      })),
+                  ]))),
+                child: ClipRRect(borderRadius: BorderRadius.circular(10),
+                  child: Stack(fit: StackFit.expand, children: [
+                    if (isVideo) Container(color: _Ui.soft(c), child: Icon(Icons.videocam_rounded, color: _Ui.grey(c)))
+                    else CachedNetworkImage(imageUrl: '${m['media_url']}', fit: BoxFit.cover, memCacheWidth: 300),
+                    if (isVideo) const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white70, size: 26)),
+                  ])),
+              );
+            },
           );
         },
       ),
-    );
+    ]);
   }
 
-  // ─── POSTS SECTION (avec épinglés) ───
-  Widget _buildPostsSection(AsyncValue<List<NetworkPost>> postsAsync, String currentUid, String uid, bool isOwn) {
-    return postsAsync.when(
-      data: (posts) {
-        var displayed = posts;
-
-        // Filtre par onglet
-        if (_tabs[_selectedTab] == 'Publications') {
-          if (_showPinnedOnly) {
-            displayed = posts.where((p) => p.isPinned).toList();
+  // ─── Paiements temps réel (dashboard fusionné) ───
+  Widget _paymentsTab(Map<String, dynamic> u) {
+    final name = '${u['display_name'] ?? _thix?.displayName ?? 'Utilisateur'}';
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _paymentsStream,
+      builder: (c, snap) {
+        if (snap.hasError) return _empty(Icons.error_outline_rounded, 'Paiements indisponibles');
+        if (!snap.hasData) return Padding(padding: const EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(c))));
+        final txs = snap.data!;
+        if (txs.isEmpty) return _empty(Icons.receipt_long_outlined, 'Aucune transaction pour le moment');
+        final now = DateTime.now();
+        double month = 0;
+        for (final t in txs) {
+          final d = DateTime.tryParse('${t['created_at']}');
+          final st = '${t['status']}'.toLowerCase();
+          if (d != null && d.month == now.month && d.year == now.year && (st == 'success' || st == 'completed' || st == 'paid')) {
+            month += ((t['amount'] as num?) ?? 0).toDouble();
           }
-        } else if (_tabs[_selectedTab] == 'Photos publiques') {
-          displayed = posts.where((p) => p.hasImages).toList();
-        } else if (_tabs[_selectedTab] == 'Vidéos') {
-          displayed = posts.where((p) => p.hasVideos).toList();
-        } else if (_tabs[_selectedTab] == 'Audios') {
-          displayed = posts.where((p) => p.hasAudio).toList();
         }
-
-        if (displayed.isEmpty) {
-          return SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(48),
-              child: Column(
-                children: [
-                  Icon(Icons.article_outlined, size: 48, color: ThixPolicy.textMuted),
-                  const SizedBox(height: 12),
-                  Text(_showPinnedOnly ? 'Aucun post épinglé' : 'Aucun contenu', style: ThixPolicy.bodySmallStyle),
-                ],
-              ),
-            ),
-          );
-        }
-
-        // Séparer épinglés et normaux
-        final pinnedPosts = displayed.where((p) => p.isPinned).toList();
-        final normalPosts = displayed.where((p) => !p.isPinned).toList();
-
-        if (_isGridView) {
-          return SliverGrid(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 2,
-              mainAxisSpacing: 2,
-            ),
-            delegate: SliverChildBuilderDelegate(
-              (_, i) => _buildGridItem(displayed[i]),
-              childCount: displayed.length,
-            ),
-          );
-        }
-
-        return SliverList(
-          delegate: SliverChildBuilderDelegate(
-            (context, i) {
-              // Section épinglés
-              if (pinnedPosts.isNotEmpty && i == 0 && _tabs[_selectedTab] == 'Publications' && !_showPinnedOnly) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Badge "Posts épinglés"
-                    Container(
-                      margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: ThixPolicy.gold.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-                        border: Border.all(color: ThixPolicy.gold.withOpacity(0.3)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.push_pin_rounded, size: 14, color: ThixPolicy.gold),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Épinglés (${pinnedPosts.length})',
-                            style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold, color: ThixPolicy.gold),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Posts épinglés
-                    ...pinnedPosts.map((p) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: PostCard(
-                            post: p,
-                            currentProfileId: currentUid,
-                            onRefresh: () => ref.read(userPostsProvider(uid).notifier).refresh(),
-                          ),
-                        )),
-                    // Séparateur
-                    if (normalPosts.isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                        height: 1,
-                        color: ThixPolicy.border.withOpacity(0.3),
-                      ),
-                    // Badge "Toutes les publications"
-                    if (normalPosts.isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                        child: Text(
-                          'Toutes les publications',
-                          style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold, color: ThixPolicy.textSecondary),
-                        ),
-                      ),
-                    // Posts normaux
-                    ...normalPosts.map((p) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: PostCard(
-                            post: p,
-                            currentProfileId: currentUid,
-                            onRefresh: () => ref.read(userPostsProvider(uid).notifier).refresh(),
-                          ),
-                        )),
-                  ],
-                );
-              }
-
-              // Mode normal (sans section épinglés)
-              final post = displayed[i];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: PostCard(
-                  post: post,
-                  currentProfileId: currentUid,
-                  onRefresh: () => ref.read(userPostsProvider(uid).notifier).refresh(),
-                ),
-              );
-            },
-            childCount: _tabs[_selectedTab] == 'Publications' && !_showPinnedOnly && pinnedPosts.isNotEmpty ? 1 : displayed.length,
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: _Ui.text(c), borderRadius: BorderRadius.circular(16)),
+            child: Row(children: [
+              Icon(Icons.account_balance_wallet_rounded, color: _Ui.bg(c), size: 22),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Ce mois-ci', style: TextStyle(fontSize: 11, color: _Ui.bg(c).withValues(alpha: 0.7))),
+                Text(_money(month, 'USD'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _Ui.bg(c))),
+              ])),
+              Text('${txs.length} transactions', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _Ui.bg(c).withValues(alpha: 0.7))),
+            ]),
           ),
-        );
-      },
-      loading: () => const SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.all(40),
-          child: Center(child: CircularProgressIndicator(color: ThixPolicy.primary)),
-        ),
-      ),
-      error: (e, _) => SliverToBoxAdapter(
-        child: Center(
-          child: Text('Erreur: $e', style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.danger)),
-        ),
-      ),
-    );
-  }
-
-  // ─── SAVED POSTS ───
-  Widget _buildSavedPosts(String currentUid) {
-    return FutureBuilder<List<NetworkPost>>(
-      future: ref.read(networkServiceProvider).getSavedPosts(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator(color: ThixPolicy.primary)),
+          const SizedBox(height: 12),
+          for (final t in txs.take(40))
+            Container(
+              margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(border: Border.all(color: _Ui.line(c)), borderRadius: BorderRadius.circular(14)),
+              child: Row(children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${t['title'] ?? 'Transaction'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(c))),
+                  Text('${t['method'] ?? '—'} · ${_fmtDate(t['created_at'])}', style: TextStyle(fontSize: 10.5, color: _Ui.grey(c))),
+                ])),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(_money((t['amount'] as num?) ?? 0, '${t['currency'] ?? 'USD'}'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _Ui.text(c))),
+                  const SizedBox(height: 3),
+                  _statusChip('${t['status'] ?? '—'}'),
+                ]),
+                IconButton(tooltip: 'Reçu PDF', icon: Icon(Icons.download_rounded, size: 18, color: _Ui.text(c)), onPressed: () => _receipt(t, name)),
+              ]),
             ),
-          );
-        }
-
-        final posts = snapshot.data ?? [];
-        if (posts.isEmpty) {
-          return SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(48),
-              child: Column(
-                children: [
-                  Icon(Icons.bookmark_outline_rounded, size: 48, color: ThixPolicy.textMuted),
-                  const SizedBox(height: 12),
-                  Text('Aucun post enregistré', style: ThixPolicy.bodySmallStyle),
-                ],
-              ),
-            ),
-          );
-        }
-
-        return SliverList(
-          delegate: SliverChildBuilderDelegate(
-            (_, i) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: PostCard(
-                post: posts[i],
-                currentProfileId: currentUid,
-                onRefresh: () {},
-              ),
-            ),
-            childCount: posts.length,
-          ),
-        );
+        ]);
       },
     );
   }
 
-  // ─── TOP SECTION (avatar CIRCULAIRE + chat) ───
-  Widget _buildTopSection(Map<String, dynamic> u, bool isOwn, String uid) {
-    final avatarUrl = _ProfileValidators.sanitizeUrl(_localAvatarUrl ?? u['avatar_url']?.toString());
-    final coverUrl = _ProfileValidators.sanitizeUrl(_localCoverUrl ?? u['cover_url']?.toString());
-
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          height: 240,
-          width: double.infinity,
-          color: ThixPolicy.inkDeep,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (_localCoverBytes != null)
-                Image.memory(_localCoverBytes!, fit: BoxFit.cover)
-              else if (coverUrl != null)
-                CachedNetworkImage(
-                  imageUrl: coverUrl,
-                  fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(color: ThixPolicy.inkDeep),
-                  errorWidget: (_, __, ___) => Container(color: ThixPolicy.inkDeep),
-                ),
-              Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.black.withOpacity(0.25), Colors.black.withOpacity(0.0)],
-                  ),
-                ),
-              ),
-              if (isOwn)
-                Positioned(
-                  bottom: 16,
-                  right: 16,
-                  child: GestureDetector(
-                    onTap: () => _pickAndUploadImage(isAvatar: false),
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: Colors.black.withOpacity(0.55), shape: BoxShape.circle),
-                      child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 18),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        // Avatar circulaire
-        Positioned(
-          bottom: -46,
-          left: 16,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              _ProfileCircleAvatar(size: 96, imageUrl: avatarUrl, imageBytes: _localAvatarBytes),
-              if (isOwn)
-                Positioned(
-                  bottom: 2,
-                  right: -2,
-                  child: GestureDetector(
-                    onTap: () => _pickAndUploadImage(isAvatar: true),
-                    child: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: ThixPolicy.primary,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: ThixPolicy.surface, width: 2.5),
-                      ),
-                      child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 15),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        // Boutons droite
-        Positioned(
-          bottom: -20,
-          right: 16,
-          child: isOwn
-              ? Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.share_rounded),
-                      color: ThixPolicy.textMain,
-                      onPressed: () => _shareProfile(u),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.qr_code_rounded),
-                      color: ThixPolicy.textMain,
-                      onPressed: () => _showQRCode(u),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        context.push('/network/profile-settings');
-                      },
-                      icon: const Icon(Icons.settings_outlined, size: 16),
-                      label: const Text('Paramètres'),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: ThixPolicy.surface,
-                        foregroundColor: ThixPolicy.textMain,
-                        side: const BorderSide(color: ThixPolicy.borderStrong),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rFull)),
-                      ),
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    // Bouton partager
-                    Container(
-                      decoration: BoxDecoration(
-                        color: ThixPolicy.surface,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: ThixPolicy.borderStrong),
-                      ),
-                      child: IconButton(
-                        icon: const Icon(Icons.share_rounded),
-                        color: ThixPolicy.textMain,
-                        onPressed: () => _shareProfile(u),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Bouton message
-                    Container(
-                      decoration: BoxDecoration(
-                        color: ThixPolicy.surface,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: ThixPolicy.borderStrong),
-                      ),
-                      child: IconButton(
-                        icon: const Icon(Icons.mail_outline_rounded),
-                        color: ThixPolicy.textMain,
-                        onPressed: () => _openChat(uid, u),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Menu (bloquer/signaler)
-                    PopupMenuButton<String>(
-                      icon: const Icon(Icons.more_vert_rounded, color: ThixPolicy.textMain),
-                      onSelected: (value) {
-                        if (value == 'block') _handleBlockUser(uid);
-                        if (value == 'report') _reportProfile(uid);
-                      },
-                      itemBuilder: (ctx) => [
-                        const PopupMenuItem(value: 'report', child: Text('Signaler ce profil')),
-                        const PopupMenuItem(value: 'block', child: Text('Bloquer', style: TextStyle(color: Colors.red))),
-                      ],
-                    ),
-                    const SizedBox(width: 8),
-                    Consumer(
-                      builder: (context, ref, _) {
-                        final followAsync = ref.watch(followStatusProvider(uid));
-                        final isFollowing = followAsync.valueOrNull ?? false;
-
-                        return ElevatedButton(
-                          onPressed: _isFollowLoading ? null : () => _toggleFollow(uid, isFollowing),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isFollowing ? ThixPolicy.surfaceStrong : ThixPolicy.primary,
-                            foregroundColor: isFollowing ? ThixPolicy.textMain : Colors.white,
-                            elevation: isFollowing ? 0 : 1,
-                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rFull)),
-                          ),
-                          child: _isFollowLoading
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                )
-                              : Text(
-                                  isFollowing ? 'Abonné' : 'Suivre',
-                                  style: ThixPolicy.labelStyle.copyWith(
-                                    fontWeight: ThixPolicy.bold,
-                                    color: isFollowing ? ThixPolicy.textMain : Colors.white,
-                                  ),
-                                ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProfileInfo(Map<String, dynamic> u) {
-    final tier = CertificationTierX.parse(u['certification_tier']);
-    final status = CertificationStatusX.parse(u['certification_status']);
-    final isCertified = status == CertificationStatus.approved || status == CertificationStatus.generated;
-    final displayName = _ProfileValidators.sanitize(u['display_name']?.toString() ?? 'Utilisateur THIX', maxLength: 100);
-    final profession = _ProfileValidators.sanitize(u['profession']?.toString() ?? 'Membre THIX', maxLength: 100);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Flexible(
-                child: Text(
-                  displayName,
-                  style: ThixPolicy.h2Style.copyWith(fontWeight: ThixPolicy.bold),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (isCertified)
-                CertificationNameBadge(
-                  tier: tier,
-                  status: status,
-                  showLabel: false,
-                  iconSize: 22,
-                  padding: const EdgeInsets.only(left: 6),
-                )
-              else if (u['is_verified'] == true)
-                const Padding(
-                  padding: EdgeInsets.only(left: 6),
-                  child: Icon(Icons.verified_rounded, color: ThixPolicy.gold, size: 20),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(profession, style: ThixPolicy.bodySmallStyle),
-          const SizedBox(height: 16),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStats(Map<String, dynamic> u, String uid) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        color: ThixPolicy.card,
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-        border: Border.all(color: ThixPolicy.border.withOpacity(0.5)),
-        boxShadow: ThixPolicy.shadowSoft(opacity: 0.03),
-      ),
-      child: Row(
-        children: [
-          _statTile('${u['followers_count'] ?? 0}', 'Abonnés', () {
-            HapticFeedback.selectionClick();
-            context.push('/network/followers/$uid');
-          }),
-          Container(width: 1, height: 28, color: ThixPolicy.border),
-          _statTile('${u['following_count'] ?? 0}', 'Abonnements', () {
-            HapticFeedback.selectionClick();
-            context.push('/network/following/$uid');
-          }),
-          Container(width: 1, height: 28, color: ThixPolicy.border),
-          _statTile('${u['posts_count'] ?? 0}', 'Publications', () {
-            HapticFeedback.selectionClick();
-            _scrollController.animateTo(350, duration: const Duration(milliseconds: 450), curve: Curves.easeOut);
-          }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEngagementStats(Map<String, dynamic> u) {
-    final impressions = u['total_impressions'] ?? 0;
-    final engagementRate = u['engagement_rate'] ?? 0.0;
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: ThixPolicy.card,
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-        border: Border.all(color: ThixPolicy.border.withOpacity(0.5)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              children: [
-                Text('$impressions', style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
-                const SizedBox(height: 2),
-                Text('Impressions', style: ThixPolicy.captionStyle),
-              ],
-            ),
-          ),
-          Container(width: 1, height: 28, color: ThixPolicy.border),
-          Expanded(
-            child: Column(
-              children: [
-                Text('${(engagementRate * 100).toStringAsFixed(1)}%', style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
-                const SizedBox(height: 2),
-                Text('Engagement', style: ThixPolicy.captionStyle),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statTile(String value, String label, VoidCallback onTap) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-        child: Column(
-          children: [
-            Text(value, style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold, color: ThixPolicy.inkDeep)),
-            const SizedBox(height: 2),
-            Text(label, style: ThixPolicy.captionStyle),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPrivateGallery(bool isOwn, String uid) {
-    if (!isOwn) {
+  // ─── Sécurité temps réel (dashboard fusionné) ───
+  Widget _securityTab() {
+    final sec = _security ?? const {'biometrics_enabled': true, 'two_fa_enabled': false};
+    Widget toggle(String key, IconData icon, String title, String sub) {
+      final value = sec[key] == true;
       return Padding(
-        padding: const EdgeInsets.all(48),
-        child: Column(
-          children: [
-            Icon(Icons.lock_outline_rounded, size: 48, color: ThixPolicy.textMuted),
-            const SizedBox(height: 12),
-            Text('Ce contenu est privé', style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.bold)),
-          ],
-        ),
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(children: [
+          Container(width: 38, height: 38, decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(10)), child: Icon(icon, size: 18, color: _Ui.text(context))),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+            Text(sub, style: TextStyle(fontSize: 10.5, color: _Ui.grey(context))),
+          ])),
+          Switch(value: value, activeColor: _Ui.ok, onChanged: (v) { HapticFeedback.selectionClick(); _toggleSecurity(key, v); }),
+        ]),
       );
     }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _card(title: 'Protection du compte', icon: Icons.shield_outlined, children: [
+        toggle('biometrics_enabled', Icons.fingerprint_rounded, 'Biométrie', 'Déverrouillage par empreinte / visage'),
+        toggle('two_fa_enabled', Icons.phonelink_lock_rounded, 'Double authentification (2FA)', 'Code de vérification à chaque connexion'),
+        const SizedBox(height: 4),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _miniBtn('Paramètres', Icons.settings_outlined, () => _safePush('/settings')),
+          _miniBtn('Exporter mes données', Icons.download_rounded, _exportData),
+        ]),
+      ]),
+      _card(title: 'Journal de sécurité', icon: Icons.history_rounded, children: [
+        StreamBuilder<List<Map<String, dynamic>>>(
+          stream: _eventsStream,
+          builder: (c, snap) {
+            if (!snap.hasData) return Padding(padding: const EdgeInsets.all(20), child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.grey(c)))));
+            final events = snap.data!.take(15).toList();
+            if (events.isEmpty) return Text('Aucun événement enregistré.', style: TextStyle(fontSize: 12, color: _Ui.grey(c)));
+            return Column(children: [
+              for (final e in events)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 9),
+                  child: Row(children: [
+                    Icon(Icons.circle, size: 7, color: '${e['type']}'.contains('fail') ? _Ui.live : _Ui.ok),
+                    const SizedBox(width: 9),
+                    Expanded(child: Text('${e['label'] ?? e['type'] ?? 'Événement'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ui.text(c)))),
+                    Text(_fmtDate(e['created_at']), style: TextStyle(fontSize: 10, color: _Ui.grey(c))),
+                  ]),
+                ),
+            ]);
+          },
+        ),
+      ]),
+    ]);
+  }
+}
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        children: [
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: _uploadPrivateMedia,
-            icon: const Icon(Icons.add_photo_alternate_rounded, color: Colors.white),
-            label: Text(
-              'Ajouter à ma galerie privée',
-              style: ThixPolicy.labelStyle.copyWith(color: Colors.white, fontWeight: ThixPolicy.bold),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: ThixPolicy.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rFull)),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            ),
-          ),
-          const SizedBox(height: 24),
-          FutureBuilder<List<Map<String, dynamic>>>(
-            future: Supabase.instance.client
-                .from('private_gallery')
-                .select()
-                .eq('user_id', uid)
-                .order('created_at', ascending: false)
-                .timeout(_ProfileValidators.requestTimeout),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Padding(
-                  padding: EdgeInsets.all(40),
-                  child: CircularProgressIndicator(color: ThixPolicy.primary),
-                );
-              }
-              if (snapshot.hasError) {
+// ════════════════════════════════════════════════════════════════════════════
+// TAB BAR ÉPINGLÉE EN VERRE (style home)
+// ════════════════════════════════════════════════════════════════════════════
+class _TabsDelegate extends SliverPersistentHeaderDelegate {
+  final List<String> tabs;
+  final int selected;
+  final bool isPostsTab, grid, pinnedOnly, showPinnedFilter;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onToggleGrid;
+  final ValueChanged<bool> onPinned;
+  _TabsDelegate({required this.tabs, required this.selected, required this.isPostsTab, required this.grid,
+    required this.pinnedOnly, required this.showPinnedFilter, required this.onSelect, required this.onToggleGrid, required this.onPinned});
+
+  double get _h => 50 + (showPinnedFilter ? 40 : 0);
+  @override double get minExtent => _h;
+  @override double get maxExtent => _h;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return ClipRect(child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+      child: Container(
+        decoration: BoxDecoration(color: _Ui.bg(context).withValues(alpha: 0.86), border: Border(bottom: BorderSide(color: _Ui.line(context)))),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(height: 50, child: Row(children: [
+            Expanded(child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(children: List.generate(tabs.length, (i) {
+                final sel = i == selected;
                 return Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text('Erreur de chargement', style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.danger)),
-                );
-              }
-
-              final media = snapshot.data ?? [];
-              if (media.isEmpty) {
-                return Container(
-                  padding: const EdgeInsets.all(32),
-                  decoration: BoxDecoration(
-                    color: ThixPolicy.card,
-                    borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                    border: Border.all(color: ThixPolicy.border.withOpacity(0.5)),
-                  ),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        Icon(Icons.lock_person_rounded, size: 42, color: ThixPolicy.textSecondary.withOpacity(0.5)),
-                        const SizedBox(height: 12),
-                        Text('Aucun média privé pour le moment', style: ThixPolicy.captionStyle),
-                      ],
+                  padding: const EdgeInsets.only(right: 7),
+                  child: GestureDetector(
+                    onTap: () => onSelect(i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 170),
+                      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+                      decoration: BoxDecoration(color: sel ? _Ui.text(context) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(Ent.rPill), border: Border.all(color: sel ? _Ui.text(context) : _Ui.line(context))),
+                      child: Text(tabs[i], style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: sel ? _Ui.bg(context) : _Ui.grey(context))),
                     ),
                   ),
                 );
-              }
-
-              return GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  crossAxisSpacing: 2,
-                  mainAxisSpacing: 2,
-                ),
-                itemCount: media.length,
-                itemBuilder: (context, index) {
-                  final item = media[index];
-                  final url = _ProfileValidators.sanitizeUrl(item['media_url']?.toString());
-                  final mediaType = item['media_type']?.toString() ?? 'image';
-
-                  return GestureDetector(
-                    onTap: () => HapticFeedback.selectionClick(),
-                    child: url != null
-                        ? CachedNetworkImage(
-                            imageUrl: url,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(color: ThixPolicy.surfaceSoft),
-                            errorWidget: (_, __, ___) => Container(
-                              color: ThixPolicy.surfaceSoft,
-                              child: const Icon(Icons.broken_image, color: ThixPolicy.textMuted),
-                            ),
-                          )
-                        : Container(
-                            color: ThixPolicy.surfaceSoft,
-                            child: Icon(
-                              mediaType == 'video' ? Icons.videocam_rounded : Icons.image_rounded,
-                              color: ThixPolicy.textMuted,
-                            ),
-                          ),
-                  );
-                },
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTabs() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: List.generate(_tabs.length, (i) {
-                      final selected = _selectedTab == i;
-                      // Cacher "Enregistrés" et "Galerie privée" pour les autres profils
-                      final isOwn = widget.userId == null || widget.userId == Supabase.instance.client.auth.currentUser?.id;
-                      if ((_tabs[i] == 'Enregistrés' || _tabs[i] == 'Galerie privée') && !isOwn) {
-                        return const SizedBox.shrink();
-                      }
-
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: GestureDetector(
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            setState(() {
-                              _selectedTab = i;
-                              _showPinnedOnly = false;
-                            });
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-                            decoration: BoxDecoration(
-                              color: selected ? ThixPolicy.inkDeep : ThixPolicy.card,
-                              borderRadius: BorderRadius.circular(ThixPolicy.rFull),
-                              border: Border.all(color: selected ? ThixPolicy.inkDeep : ThixPolicy.border),
-                            ),
-                            child: Text(
-                              _tabs[i],
-                              style: ThixPolicy.labelStyle.copyWith(
-                                color: selected ? Colors.white : ThixPolicy.textSecondary,
-                                fontWeight: ThixPolicy.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
+              })),
+            )),
+            if (isPostsTab)
+              IconButton(tooltip: grid ? 'Vue liste' : 'Vue grille',
+                onPressed: onToggleGrid, icon: Icon(grid ? Icons.view_agenda_rounded : Icons.grid_view_rounded, size: 19, color: _Ui.text(context))),
+          ])),
+          if (showPinnedFilter)
+            SizedBox(height: 40, child: Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 14),
+                child: GestureDetector(
+                  onTap: () => onPinned(!pinnedOnly),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(color: pinnedOnly ? _Ui.gold.withValues(alpha: 0.15) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(Ent.rPill), border: Border.all(color: pinnedOnly ? _Ui.gold : _Ui.line(context))),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.push_pin_rounded, size: 13, color: pinnedOnly ? _Ui.gold : _Ui.grey(context)),
+                      const SizedBox(width: 5),
+                      Text('Épinglés uniquement', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pinnedOnly ? _Ui.gold : _Ui.grey(context))),
+                    ]),
                   ),
                 ),
               ),
-              if (_tabs[_selectedTab] != 'Bio' && _tabs[_selectedTab] != 'Galerie privée' && _tabs[_selectedTab] != 'Enregistrés')
-                IconButton(
-                  icon: Icon(
-                    _isGridView ? Icons.view_agenda_rounded : Icons.grid_view_rounded,
-                    color: ThixPolicy.textSecondary,
-                  ),
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _isGridView = !_isGridView);
-                  },
-                ),
-            ],
-          ),
-          // Filtre "Épinglés uniquement" (onglet Publications uniquement)
-          if (_tabs[_selectedTab] == 'Publications')
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                children: [
-                  const SizedBox(width: 8),
-                  FilterChip(
-                    label: const Text('Épinglés uniquement'),
-                    selected: _showPinnedOnly,
-                    onSelected: (v) {
-                      HapticFeedback.selectionClick();
-                      setState(() => _showPinnedOnly = v);
-                    },
-                    selectedColor: ThixPolicy.gold.withOpacity(0.2),
-                    checkmarkColor: ThixPolicy.gold,
-                  ),
-                ],
-              ),
-            ),
-        ],
+            )),
+        ]),
       ),
-    );
+    ));
   }
 
-  Widget _buildGridItem(NetworkPost post) {
-    final mediaUrl = post.hasImages ? _ProfileValidators.sanitizeUrl(post.imageUrls.first) : null;
+  @override
+  bool shouldRebuild(covariant _TabsDelegate old) =>
+      old.selected != selected || old.grid != grid || old.pinnedOnly != pinnedOnly ||
+      old.showPinnedFilter != showPinnedFilter || old.tabs.length != tabs.length || old.isPostsTab != isPostsTab;
+}
 
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        context.push('/network/comments/${post.id}');
-      },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Container(
-            color: ThixPolicy.card,
-            child: mediaUrl != null
-                ? CachedNetworkImage(
-                    imageUrl: mediaUrl,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => Container(color: ThixPolicy.surfaceSoft),
-                    errorWidget: (_, __, ___) => Container(
-                      color: ThixPolicy.surfaceSoft,
-                      child: const Icon(Icons.broken_image, color: ThixPolicy.textMuted),
-                    ),
-                  )
-                : Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Center(
-                      child: Text(
-                        _ProfileValidators.sanitize(post.content, maxLength: 200),
-                        maxLines: 4,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.inkDeep),
-                      ),
-                    ),
-                  ),
-          ),
-          if (post.isPinned)
-            Positioned(
-              top: 4,
-              right: 4,
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(color: ThixPolicy.gold, shape: BoxShape.circle),
-                child: const Icon(Icons.push_pin_rounded, size: 14, color: Colors.white),
-              ),
-            ),
-        ],
-      ),
-    );
+// ════════════════════════════════════════════════════════════════════════════
+// ANNEAU DE SCORE
+// ════════════════════════════════════════════════════════════════════════════
+class _RingPainter extends CustomPainter {
+  final double progress;
+  final Color color, track;
+  _RingPainter(this.progress, this.color, this.track);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2 - 3;
+    final base = Paint()..style = PaintingStyle.stroke..strokeWidth = 5..color = track;
+    final arc = Paint()..style = PaintingStyle.stroke..strokeWidth = 5..strokeCap = StrokeCap.round..color = color;
+    canvas.drawCircle(center, radius, base);
+    canvas.drawArc(Rect.fromCircle(center: center, radius: radius), -1.5708, 6.2832 * progress.clamp(0.0, 1.0), false, arc);
   }
+  @override
+  bool shouldRepaint(covariant _RingPainter old) => old.progress != progress || old.color != color || old.track != track;
 }
