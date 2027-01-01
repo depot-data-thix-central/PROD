@@ -1,8 +1,10 @@
 // lib/presentation/discovery/discovery_widgets/discovery_tokens.dart
-// THIX DISCOVERY — Design System Premium Light
-// Glassmorphism + Editorial + Soft UI + Dynamic Accent Colors.
-// Palette : Forest Green #153F32 · Sage #A8C9B5 · Graphite #252B29
-// Mode clair ET sombre supportés.
+// THIX DISCOVERY — Design System « BLEU SAPHIR PRO »
+// Light Premium · Glassmorphism · Soft UI · Editorial · Dynamic Accent Colors.
+// Palette signature : Bleu Saphir #1D4ED8 / #3B82F6 / #93C5FD sur blanc frais #F6F8FB.
+// Accents catégories conservés (cahier §3.1) : formation bleu doux, opps violet,
+// événements orange, investissement bleu sauge, bourses or doux.
+// Mode clair ET sombre supportés. Vert conservé UNIQUEMENT en sémantique (succès).
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,39 +13,50 @@ import '../discovery_models/discovery_item.dart';
 class Dsc {
   Dsc._();
 
-  // ─── Palette principale ───
+  // ─── Palette principale (bleu saphir pro) ───
   static const Color white = Color(0xFFFFFFFF);
-  static const Color ivory = Color(0xFFF7F8F5);
-  static const Color forest = Color(0xFF153F32);
-  static const Color sage = Color(0xFFA8C9B5);
-  static const Color graphite = Color(0xFF252B29);
-  static const Color softGrey = Color(0xFFEFF1EF);
-  static const Color borderGrey = Color(0xFFE5E9E6);
+  static const Color ivory = Color(0xFFF6F8FB);   // fond clair frais
+  static const Color forest = Color(0xFF1D4ED8);  // signature = bleu saphir (nom conservé)
+  static const Color sage = Color(0xFF93C5FD);    // accent clair sur foncé / done
+  static const Color accentSoft = Color(0xFF3B82F6);
+  static const Color graphite = Color(0xFF1E293B); // texte principal clair
+  static const Color softGrey = Color(0xFFEEF2F7);
+  static const Color borderGrey = Color(0xFFE3E8F0);
+  static const Color danger = Color(0xFFDC2626);
   static const Color live = Color(0xFFDC2626);
+  static const Color success = Color(0xFF16A34A); // sémantique uniquement (online/succès)
 
-  // ─── Accents par catégorie ───
-  static const Color learnBg = Color(0xFFDCEBFA), learnFg = Color(0xFF1D4ED8);
-  static const Color oppBg = Color(0xFFEAE2FA), oppFg = Color(0xFF6D28D9);
-  static const Color eventBg = Color(0xFFFCE8D5), eventFg = Color(0xFFB45309);
-  static const Color investBg = Color(0xFFDCEBE2), investFg = Color(0xFF15803D);
-  static const Color goldBg = Color(0xFFF5E8B8), goldFg = Color(0xFF92600A);
+  // ─── Accents par catégorie (dynamic accent colors) ───
+  static const Color learnBg = Color(0xFFDCEBFA), learnFg = Color(0xFF1D4ED8); // Formation
+  static const Color oppBg = Color(0xFFEAE2FA), oppFg = Color(0xFF6D28D9);     // Opportunités
+  static const Color eventBg = Color(0xFFFCE8D5), eventFg = Color(0xFFB45309); // Événements/challenges
+  static const Color investBg = Color(0xFFDCE7FB), investFg = Color(0xFF1D4ED8); // Investissement
+  static const Color goldBg = Color(0xFFF5E8B8), goldFg = Color(0xFF92600A);   // Bourses/programmes
 
-  // ─── Rayons & espacements ───
+  // ─── Dégradé signature (aligné Ent.brandGradient) ───
+  static const LinearGradient brandGradient = LinearGradient(
+    colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+    begin: Alignment.topLeft, end: Alignment.bottomRight,
+  );
+
+  // ─── Rayons (cahier : cartes 16–22, boutons 12–16) ───
   static const double rCard = 20, rBtn = 14, rChip = 10;
 
+  // ─── Surfaces adaptatives clair / sombre ───
   static bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-  static Color surface(BuildContext c) => isDark(c) ? const Color(0xFF101613) : ivory;
-  static Color card(BuildContext c) => isDark(c) ? const Color(0xFF18211D) : white;
-  static Color textMain(BuildContext c) => isDark(c) ? const Color(0xFFF2F5F3) : graphite;
-  static Color textSub(BuildContext c) => isDark(c) ? const Color(0xFF9DB4A8) : const Color(0xFF5C6660);
+  static Color surface(BuildContext c) => isDark(c) ? const Color(0xFF0B1220) : ivory;
+  static Color card(BuildContext c) => isDark(c) ? const Color(0xFF141C2F) : white;
+  static Color textMain(BuildContext c) => isDark(c) ? const Color(0xFFF1F5F9) : graphite;
+  static Color textSub(BuildContext c) => isDark(c) ? const Color(0xFF94A3B8) : const Color(0xFF5B6472);
   static Color border(BuildContext c) =>
       isDark(c) ? Colors.white.withValues(alpha: 0.08) : borderGrey;
-  static Color chipBg(BuildContext c) => isDark(c) ? const Color(0xFF212B26) : softGrey;
+  static Color chipBg(BuildContext c) => isDark(c) ? const Color(0xFF1E293B) : softGrey;
 
   static List<BoxShadow> shadow(BuildContext c) => [
-    BoxShadow(color: forest.withValues(alpha: isDark(c) ? 0.40 : 0.06), blurRadius: 16, offset: const Offset(0, 4)),
+    BoxShadow(color: forest.withValues(alpha: isDark(c) ? 0.35 : 0.06), blurRadius: 16, offset: const Offset(0, 4)),
   ];
 
+  // ─── Métadonnées par kind (badge catégorie) ───
   static ({Color bg, Color fg, IconData icon, String label}) kindMeta(DiscoveryKind k) => switch (k) {
     DiscoveryKind.learning => (bg: learnBg, fg: learnFg, icon: Icons.school_rounded, label: 'Formation'),
     DiscoveryKind.people => (bg: investBg, fg: forest, icon: Icons.person_add_alt_1_rounded, label: 'Suggestion'),
@@ -63,6 +76,7 @@ class Dsc {
     DiscoveryKind.deal => (bg: eventBg, fg: eventFg, icon: Icons.local_offer_rounded, label: 'Bon plan'),
   };
 
+  // ─── Titres de sections (page Découvrir + bandes du fil) ───
   static ({String title, String subtitle}) sectionMeta(DiscoveryKind k) => switch (k) {
     DiscoveryKind.learning => (title: 'Formations à la une', subtitle: 'Développez vos compétences'),
     DiscoveryKind.people => (title: 'Personnes que vous connaissez peut-être', subtitle: 'Élargissez votre réseau'),
@@ -84,7 +98,8 @@ class Dsc {
 }
 
 // ════════════════════════════════════════════════════════════════
-// GLASSMORPHISM — surfaces translucides (menus, panneaux, overlays)
+// GLASSMORPHISM — surfaces translucides (headers, menus, overlays)
+// Jamais sur les cartes de texte : lisibilité garantie.
 // ════════════════════════════════════════════════════════════════
 class DscGlass extends StatelessWidget {
   final Widget child;
@@ -101,7 +116,7 @@ class DscGlass extends StatelessWidget {
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: (dark ? const Color(0xFF18211D) : Colors.white).withValues(alpha: dark ? 0.86 : 0.80),
+            color: (dark ? const Color(0xFF141C2F) : Colors.white).withValues(alpha: dark ? 0.86 : 0.80),
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(
               color: dark ? Colors.white.withValues(alpha: 0.09) : Colors.white.withValues(alpha: 0.9),
@@ -148,8 +163,8 @@ class _DscPressableState extends State<DscPressable> {
 }
 
 // ════════════════════════════════════════════════════════════════
-// BOUTON doux avec état busy / done
-// height paramétrable : 38 (cartes) / 32 (tuiles in-feed)
+// BOUTON doux — UN SEUL (height paramétrable : 38 cartes / 30–32 tuiles)
+// États : normal · busy (spinner) · done (check sage) · disabled
 // ════════════════════════════════════════════════════════════════
 class DscBtn extends StatelessWidget {
   final String label;
@@ -171,9 +186,14 @@ class DscBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final off = disabled || done || busy;
-    final darkPrimary = Dsc.isDark(context) && primary && !done;
-    final bg = done ? Dsc.sage.withValues(alpha: 0.35) : (primary ? Dsc.forest : Colors.transparent);
-    final fg = done ? Dsc.forest : (primary ? Colors.white : Dsc.forest);
+    final dark = Dsc.isDark(context);
+    final darkPrimary = dark && primary && !done;
+    final fg = done
+        ? (dark ? Dsc.sage : Dsc.forest)
+        : (primary ? Colors.white : (dark ? Dsc.sage : Dsc.forest));
+    final bg = done
+        ? Dsc.sage.withValues(alpha: dark ? 0.18 : 0.35)
+        : (primary ? Dsc.forest : Colors.transparent);
     return GestureDetector(
       onTap: off ? null : onTap,
       child: AnimatedContainer(
@@ -181,15 +201,15 @@ class DscBtn extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: darkPrimary ? Dsc.sage.withValues(alpha: 0.22) : bg,
+          color: darkPrimary ? Dsc.forest.withValues(alpha: 0.28) : bg,
           borderRadius: BorderRadius.circular(Dsc.rBtn),
           border: primary && !done ? null : Border.all(color: Dsc.border(context)),
         ),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
           if (busy)
-            SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: primary ? Dsc.sage : Dsc.forest))
+            SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: darkPrimary ? Dsc.sage : fg))
           else if (done)
-            const Icon(Icons.check_circle_rounded, size: 14, color: Dsc.forest)
+            Icon(Icons.check_circle_rounded, size: 14, color: dark ? Dsc.sage : Dsc.forest)
           else if (icon != null)
             Icon(icon, size: 14, color: darkPrimary ? Dsc.sage : fg),
           if (icon != null || busy || done) const SizedBox(width: 6),
@@ -202,7 +222,7 @@ class DscBtn extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
-// CHIP + BADGE CATÉGORIE + VÉRIFIÉ + DEADLINE
+// CHIP discret + BADGE CATÉGORIE + VÉRIFIÉ + DEADLINE
 // ════════════════════════════════════════════════════════════════
 class DscChip extends StatelessWidget {
   final IconData icon;
@@ -232,6 +252,7 @@ class DscCatBadge extends StatelessWidget {
   }
 }
 
+/// Badge vérifié : affiché UNIQUEMENT si la donnée serveur est vraie.
 class DscVerified extends StatelessWidget {
   const DscVerified({super.key});
   @override
@@ -241,6 +262,7 @@ class DscVerified extends StatelessWidget {
   );
 }
 
+/// Étiquette deadline dynamique : jamais « ouvert » si expiré.
 class DscDeadline extends StatelessWidget {
   final DateTime? deadline;
   const DscDeadline({super.key, this.deadline});
@@ -260,7 +282,7 @@ class DscDeadline extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
-// SHELLS pour Bottom Sheets (handle + coquille)
+// SHELLS pour Bottom Sheets (poignée + coquille arrondie)
 // ════════════════════════════════════════════════════════════════
 class DscHandle extends StatelessWidget {
   const DscHandle({super.key});
