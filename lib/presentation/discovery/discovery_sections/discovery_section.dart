@@ -142,16 +142,24 @@ class DiscoveryFeedSlot extends ConsumerWidget {
   final int index;
   const DiscoveryFeedSlot({super.key, required this.index});
 
-  double get _h => switch (_kindFor(index)) {
-    DiscoveryKind.people || DiscoveryKind.talent || DiscoveryKind.mentor || DiscoveryKind.newMember => 208.0,
-    DiscoveryKind.question => 196.0,
-    _ => 240.0,
-  };
-
-  DiscoveryKind? _kindFor(int index) {
-    // Déterminé à partir des prefs (priorité = intérêts) ; fallback statique.
-    return _cachedKind; // résolu dans build()
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(discoveryPrefsProvider).valueOrNull;
+    if (prefs == null || prefs.enabled.isEmpty) return const SizedBox.shrink();
+    final order = _priorityOrder(prefs);
+    if (order.isEmpty) return const SizedBox.shrink();
+    // ✅ Repli : si le kind prévu est vide/en chargement, on passe au suivant.
+    //    Jamais de bande titrée vide dans le fil.
+    for (var step = 0; step < order.length; step++) {
+      final kind = order[(index + step) % order.length];
+      final items = ref.watch(discoverySectionProvider(DiscoveryQuery(kind))).valueOrNull;
+      if (items != null && items.isNotEmpty) {
+        return DiscoverySection(kind: kind, respectSeen: true);
+      }
+    }
+    return const SizedBox.shrink();
   }
+}
 
   static DiscoveryKind? _cachedKind;
 
