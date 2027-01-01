@@ -1,14 +1,15 @@
 // Sources RÉELLES uniquement. Chaque requête est guarded : si la table
 // n'existe pas encore, la section affiche son état vide — jamais de crash,
 // jamais de donnée fictive.
+// Sources RÉELLES uniquement. Chaque requête est guarded.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:thix_id/features/network/data/network_service_provider.dart';
 import 'package:thix_id/services/chat/connection_service.dart';
 import 'package:thix_id/services/opportunity_service.dart';
+import 'package:thix_id/models/opportunity_item.dart'; // ✅ AJOUT — type utilisé par _oppCache/_opps()
 import '../discovery_models/discovery_item.dart';
-
 final discoveryConnectionServiceProvider = Provider<ConnectionService>((ref) => ConnectionService());
 
 final discoveryServiceProvider = Provider<DiscoveryService>((ref) => DiscoveryService(ref));
