@@ -7,9 +7,6 @@
 //                        Jamais d'espace vide : slot hors queue = SizedBox.shrink.
 // - DiscoveryFeedSlot  : bande titrée compacte (titre + Voir tout + cartes)
 //                        injectée dans le fil. Vide → SizedBox.shrink.
-//
-// ⛔ DiscoveryHomeBands / DiscoveryFeedBand supprimés : le haut de la home ne
-//    doit plus porter de bandes découverte (cahier : cartes dissoutes au fil).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../discovery_models/discovery_item.dart';
@@ -25,7 +22,7 @@ class DiscoverySection extends ConsumerWidget {
   final DiscoveryKind kind;
   final String filter;
   final bool respectSeen;
-  final double? height; // null → hauteur adaptée au type de carte (anti-débordement)
+  final double? height;
   const DiscoverySection({super.key, required this.kind, this.filter = '', this.respectSeen = false, this.height});
 
   double get _h => height ?? switch (kind) {
@@ -112,9 +109,8 @@ class _StateBox extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
-// ✅ CARTE INLINE DISSOUTE DANS LE FIL (home) — pleine largeur,
-//    même gabarit visuel que les cartes du mix. Aucun espace vide :
-//    slot au-delà de la queue → SizedBox.shrink (invisible).
+// CARTE INLINE DISSOUTE DANS LE FIL (home) — pleine largeur,
+// même gabarit visuel que les cartes du mix. Aucun espace vide.
 // ════════════════════════════════════════════════════════════════
 class DiscoveryInlineCard extends ConsumerWidget {
   final int slot;
@@ -123,7 +119,7 @@ class DiscoveryInlineCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final queue = ref.watch(discoveryFeedQueueProvider).valueOrNull ?? const <DiscoveryItem>[];
-    if (slot >= queue.length) return const SizedBox.shrink(); // ✅ jamais de trou
+    if (slot >= queue.length) return const SizedBox.shrink();
     final it = queue[slot];
     return switch (it.kind) {
       DiscoveryKind.question => DscQuestionTile(item: it),
@@ -134,13 +130,19 @@ class DiscoveryInlineCard extends ConsumerWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
-// BANDE COMPACTE INJECTÉE DANS LE FIL (titre + Voir tout + cartes)
-// Vide → SizedBox.shrink : jamais d'espace mort dans le feed.
-// Utilisé par la home via `DiscoveryFeedSlot(index: i ~/ 3)`.
+// SLOT DÉCOUVERTE POUR LE FIL (injecté par SmartMixSliver)
+// Alterne les modules activés par l'utilisateur (priorité = intérêts).
+// Repli : si le kind prévu est vide, on passe au suivant.
 // ════════════════════════════════════════════════════════════════
 class DiscoveryFeedSlot extends ConsumerWidget {
   final int index;
   const DiscoveryFeedSlot({super.key, required this.index});
+
+  double _heightFor(DiscoveryKind kind) => switch (kind) {
+    DiscoveryKind.people || DiscoveryKind.talent || DiscoveryKind.mentor || DiscoveryKind.newMember => 208.0,
+    DiscoveryKind.question => 196.0,
+    _ => 240.0,
+  };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -148,41 +150,37 @@ class DiscoveryFeedSlot extends ConsumerWidget {
     if (prefs == null || prefs.enabled.isEmpty) return const SizedBox.shrink();
     final order = _priorityOrder(prefs);
     if (order.isEmpty) return const SizedBox.shrink();
-    // ✅ Repli : si le kind prévu est vide/en chargement, on passe au suivant.
-    //    Jamais de bande titrée vide dans le fil.
+
+    // Cherche un kind non-vide en partant de l'index demandé.
     for (var step = 0; step < order.length; step++) {
       final kind = order[(index + step) % order.length];
       final items = ref.watch(discoverySectionProvider(DiscoveryQuery(kind))).valueOrNull;
       if (items != null && items.isNotEmpty) {
-        return DiscoverySection(kind: kind, respectSeen: true);
+        return _SlotBody(kind: kind, height: _heightFor(kind));
       }
     }
     return const SizedBox.shrink();
   }
 }
 
-  static DiscoveryKind? _cachedKind;
+class _SlotBody extends ConsumerWidget {
+  final DiscoveryKind kind;
+  final double height;
+  const _SlotBody({required this.kind, required this.height});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final prefs = ref.watch(discoveryPrefsProvider).valueOrNull;
-    if (prefs == null || prefs.enabled.isEmpty) return const SizedBox.shrink();
-    final order = _priorityOrder(prefs);
-    if (order.isEmpty) return const SizedBox.shrink();
-    final kind = order[index % order.length];
-    _cachedKind = kind;
-
     final meta = Dsc.sectionMeta(kind);
     final km = Dsc.kindMeta(kind);
     final async = ref.watch(discoverySectionProvider(DiscoveryQuery(kind)));
     final seen = ref.watch(discoverySeenProvider);
 
     return async.when(
-      loading: () => const SizedBox.shrink(), // pas d'état vide lors du chargement
+      loading: () => const SizedBox.shrink(),
       error: (_, __) => const SizedBox.shrink(),
       data: (all) {
         final items = all.where((e) => !seen.contains(e.saveKey)).take(8).toList();
-        if (items.isEmpty) return const SizedBox.shrink(); // ✅ pas de bande vide
+        if (items.isEmpty) return const SizedBox.shrink();
 
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final n = ref.read(discoverySeenProvider.notifier);
@@ -208,7 +206,7 @@ class DiscoveryFeedSlot extends ConsumerWidget {
                 child: Text('Voir tout', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Dsc.forest, decoration: TextDecoration.underline, decorationColor: Dsc.sage)),
               ),
             ])),
-            SizedBox(height: _h, child: ListView.separated(
+            SizedBox(height: height, child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               itemCount: items.length,
