@@ -53,9 +53,6 @@ String _t(AppLocalizations l10n, String key, String fb, {List<String>? args}) {
 // ════════════════════════════════════════════════════════════════════════════
 class _Ui {
   static const Color live = Color(0xFFE5484D);
-  static const Color emerald = Color(0xFF059669);
-  static const Color emeraldSoft = Color(0xFF10B981);
-  static const Color emeraldPale = Color(0xFFECFDF5);
   static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
   static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
   static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
@@ -105,7 +102,6 @@ final _feedTypeProvider = StateProvider<String>((ref) => 'foryou');
 final _suggestionsProvider = StateProvider<List<dynamic>>((ref) => []);
 final _navVisibleProvider = StateProvider<bool>((ref) => true);
 final _focusModeProvider = StateProvider<bool>((ref) => false);
-final _notificationsUnreadProvider = StateProvider<int>((ref) => 0);
 
 final activeLiveSessionsProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) async* {
   try {
@@ -236,7 +232,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   bool _scanning = false;
   Timer? _scrollDebounce;
   Timer? _suggestionTimer;
-  Timer? _navStopTimer;
   int _suggestionRefreshCount = 0;
   static const int _maxSuggestions = 100;
   static const int _maxSuggestionRefreshes = 10;
@@ -257,11 +252,9 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     _showTop.dispose();
     _scrollDebounce?.cancel();
     _suggestionTimer?.cancel();
-    _navStopTimer?.cancel();
     super.dispose();
   }
 
-  // ✅ Masquage intelligent : scroll bas → barres montent ; scroll haut ou arrêt → réapparaissent.
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
@@ -272,12 +265,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
       bars.state = false;
     }
     _showTop.value = pos.pixels > 900;
-
-    // Réapparition après arrêt du scroll (280ms)
-    _navStopTimer?.cancel();
-    _navStopTimer = Timer(const Duration(milliseconds: 280), () {
-      if (mounted && !bars.state) bars.state = true;
-    });
 
     _scrollDebounce?.cancel();
     _scrollDebounce = Timer(const Duration(milliseconds: 150), () {
@@ -314,24 +301,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     await ref.read(feedProvider.notifier).loadFeed(feedType: ref.read(_feedTypeProvider), force: needsRefresh);
     if (!mounted) return;
     if (needsRefresh) _lastRefreshTime = now;
-    await Future.wait([_loadStories(), _loadSuggestions(), _loadNotificationBadge()]);
-  }
-
-  // ✅ Compteur réel de notifications non lues
-  Future<void> _loadNotificationBadge() async {
-    try {
-      final uid = Supabase.instance.client.auth.currentUser?.id;
-      if (uid == null) return;
-      final rows = await Supabase.instance.client
-          .from('notifications')
-          .select('id')
-          .eq('user_id', uid)
-          .eq('is_read', false)
-          .limit(99);
-      if (mounted) ref.read(_notificationsUnreadProvider.notifier).state = (rows as List).length;
-    } catch (e) {
-      debugPrint('[Notifications] badge error: $e');
-    }
+    await Future.wait([_loadStories(), _loadSuggestions()]);
   }
 
   Future<void> _loadStories() async {
@@ -408,7 +378,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     await ref.read(feedProvider.notifier).loadFeed(feedType: ref.read(_feedTypeProvider), force: true);
     if (!mounted) return;
     _lastRefreshTime = DateTime.now();
-    await Future.wait([_loadStories(), _loadSuggestions(), _loadNotificationBadge()]);
+    await Future.wait([_loadStories(), _loadSuggestions()]);
     if (!mounted) return;
     ref.invalidate(activeLiveSessionsProvider);
     ref.invalidate(hubMixSourcesProvider);
@@ -647,7 +617,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     final liveHostIds = liveSessions.map((s) => s['host_id']?.toString() ?? '').where((id) => id.isNotEmpty).toSet();
     final onlineIds = ref.watch(presenceProvider).onlineUserIds;
     final unreadChats = ref.watch(chatListProvider).totalUnread;
-    final unreadNotifs = ref.watch(_notificationsUnreadProvider);
     final barsVisible = ref.watch(_navVisibleProvider);
     final focus = ref.watch(_focusModeProvider);
     ref.watch(savedItemsProvider);
@@ -716,7 +685,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
               ],
             ),
           ),
-          Positioned(top: 0, left: 0, right: 0, child: _buildHeader(l10n, barsVisible, unreadNotifs)),
+          Positioned(top: 0, left: 0, right: 0, child: _buildHeader(l10n, barsVisible)),
           Positioned(
             right: 14,
             bottom: safeBottom + 76,
@@ -746,11 +715,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
               duration: const Duration(milliseconds: 240),
               curve: Curves.easeInOutCubic,
               offset: barsVisible ? Offset.zero : const Offset(0, 1.4),
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 180),
-                opacity: barsVisible ? 1 : 0,
-                child: _buildBottomNav(l10n, currentUser.id, unreadChats),
-              ),
+              child: _buildBottomNav(l10n, currentUser.id, unreadChats),
             ),
           ),
         ]),
@@ -758,7 +723,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  Widget _buildHeader(AppLocalizations l10n, bool expanded, int unreadNotifs) {
+  Widget _buildHeader(AppLocalizations l10n, bool expanded) {
     final feedType = ref.watch(_feedTypeProvider);
     final filtered = ref.watch(mixFilterProvider) != 'all' || ref.watch(_focusModeProvider);
     final feeds = {
@@ -801,16 +766,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                               ),
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Notifications',
-                            onPressed: () => _safePush('/network/notifications'),
-                            icon: Badge(
-                              isLabelVisible: unreadNotifs > 0,
-                              backgroundColor: _Ui.live,
-                              label: Text(unreadNotifs > 99 ? '99+' : '$unreadNotifs'),
-                              child: Icon(Icons.notifications_none_rounded, size: 22, color: _Ui.text(context)),
-                            ),
-                          ),
                           IconButton(tooltip: 'Langue', onPressed: () => showLanguageSheet(context), icon: Icon(Icons.translate_rounded, size: 21, color: _Ui.text(context))),
                         ]),
                       ),
@@ -827,7 +782,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                       child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
                         Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: feedType == e.key ? FontWeight.w800 : FontWeight.w500, color: feedType == e.key ? _Ui.text(context) : _Ui.grey(context))),
                         const SizedBox(height: 9),
-                        Container(height: 2.5, width: 34, color: feedType == e.key ? _Ui.emerald : Colors.transparent),
+                        Container(height: 2.5, width: 34, color: feedType == e.key ? _Ui.text(context) : Colors.transparent),
                       ]),
                     ),
                   ),
@@ -899,164 +854,148 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  // ✅ Composer + micro-chips colorées (comme la capture)
   Widget _buildComposer(AppLocalizations l10n, String? avatarUrl, String userId) {
-    final isDark = _Ui.dark(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
       decoration: BoxDecoration(border: Border(top: BorderSide(color: _Ui.line(context)))),
-      child: Column(
-        children: [
-          Row(children: [
-            GestureDetector(
-              onTap: () => _safePush('/network/profile/$userId'),
-              child: Stack(clipBehavior: Clip.none, children: [
-                EntAvatar(size: 40, imageUrl: avatarUrl),
-                Positioned(
-                  right: -3,
-                  bottom: -3,
-                  child: GestureDetector(
-                    onTap: () => showAvailabilitySheet(context),
-                    child: Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(color: _Ui.bg(context), shape: BoxShape.circle, border: Border.all(color: _Ui.line(context))),
-                      child: Icon(mixAvailability(ref.watch(myAvailabilityProvider).valueOrNull).icon, size: 11, color: _Ui.text(context)),
-                    ),
-                  ),
-                ),
-              ]),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
+      child: Row(children: [
+        GestureDetector(
+          onTap: () => _safePush('/network/profile/$userId'),
+          child: Stack(clipBehavior: Clip.none, children: [
+            EntAvatar(size: 40, imageUrl: avatarUrl),
+            Positioned(
+              right: -3,
+              bottom: -3,
               child: GestureDetector(
-                onTap: _openCreatePost,
+                onTap: () => showAvailabilitySheet(context),
                 child: Container(
-                  height: 40,
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(Ent.rPill)),
-                  child: Text(_t(l10n, 'network_quick_post_hint', 'Quoi de neuf ?'), style: TextStyle(fontSize: 13, color: _Ui.grey(context))),
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(color: _Ui.bg(context), shape: BoxShape.circle, border: Border.all(color: _Ui.line(context))),
+                  child: Icon(mixAvailability(ref.watch(myAvailabilityProvider).valueOrNull).icon, size: 11, color: _Ui.text(context)),
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: _openCreatePost,
-              child: Container(
-                width: 40, height: 40,
-                decoration: BoxDecoration(color: _Ui.emerald, borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.edit_rounded, size: 18, color: Colors.white),
               ),
             ),
           ]),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _ComposerChip(
-                icon: Icons.image_rounded,
-                iconBg: const Color(0xFF7C3AED),
-                chipBg: isDark ? _Ui.soft(context) : const Color(0xFFF3EEFF),
-                label: 'Photo',
-                onTap: _openCreatePost,
-              ),
-              const SizedBox(width: 6),
-              _ComposerChip(
-                icon: Icons.play_circle_rounded,
-                iconBg: const Color(0xFFE11D48),
-                chipBg: isDark ? _Ui.soft(context) : const Color(0xFFFDE8EC),
-                label: 'Vidéo',
-                onTap: _openCreatePost,
-              ),
-              const SizedBox(width: 6),
-              _ComposerChip(
-                icon: Icons.sensors_rounded,
-                iconBg: const Color(0xFFEA580C),
-                chipBg: isDark ? _Ui.soft(context) : const Color(0xFFFEF3E2),
-                label: 'En direct',
-                onTap: _openCreateAudioSpace,
-              ),
-              const SizedBox(width: 6),
-              _ComposerChip(
-                icon: Icons.group_rounded,
-                iconBg: _Ui.emerald,
-                chipBg: isDark ? _Ui.soft(context) : _Ui.emeraldPale,
-                label: 'Groupe',
-                onTap: () => _safePush('/chat/group/create'),
-              ),
-            ],
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: GestureDetector(
+            onTap: _openCreatePost,
+            child: Container(
+              height: 40,
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+              child: Text(_t(l10n, 'network_quick_post_hint', 'Quoi de neuf ?'), style: TextStyle(fontSize: 13, color: _Ui.grey(context))),
+            ),
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 8),
+        GestureDetector(
+          onTap: _openCreateAudioSpace,
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(border: Border.all(color: _Ui.line(context)), borderRadius: BorderRadius.circular(Ent.rPill)),
+            child: Row(children: [
+              Icon(Icons.mic_rounded, size: 16, color: _Ui.text(context)),
+              const SizedBox(width: 4),
+              Text('Space', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+            ]),
+          ),
+        ),
+      ]),
     );
   }
 
-  // ✅ Barre Hub compacte : Météo + Heure/Date + Live + Focus
+  // ✅ Bande compacte : Météo · Date · Live · Mode lecture
   Widget _buildHubStrip(int lives, bool focus) {
     final now = DateTime.now();
     const jours = ['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'];
     const mois = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'];
-    final dateStr = '${jours[now.weekday - 1]} ${now.day} ${mois[now.month - 1]} · ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final dateStr = '${jours[now.weekday - 1]} ${now.day} ${mois[now.month - 1]}';
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       child: Row(
         children: [
+          // ─── Carte météo + date ───
           Expanded(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(14)),
-              child: Row(
-                children: [
-                  Icon(Icons.wb_cloudy_outlined, size: 15, color: _Ui.emerald),
-                  const SizedBox(width: 6),
-                  Text('30° Dar es Salaam', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _Ui.text(context))),
-                  const Spacer(),
-                  Icon(Icons.schedule_rounded, size: 13, color: _Ui.grey(context)),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      dateStr,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: _Ui.grey(context)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: _openCreateAudioSpace,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: lives > 0 ? _Ui.live.withValues(alpha: 0.10) : _Ui.soft(context),
-                borderRadius: BorderRadius.circular(14),
+                color: _Ui.soft(context),
+                borderRadius: BorderRadius.circular(20),
               ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(width: 6, height: 6, decoration: BoxDecoration(color: lives > 0 ? _Ui.live : _Ui.grey(context), shape: BoxShape.circle)),
-                const SizedBox(width: 5),
-                Text('$lives Live', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: lives > 0 ? _Ui.live : _Ui.grey(context))),
+              child: Row(children: [
+                const Icon(Icons.wb_cloudy_outlined, size: 16, color: Color(0xFF059669)),
+                const SizedBox(width: 6),
+                Text('30° Dar es Salaam', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+                const Spacer(),
+                Icon(Icons.schedule_rounded, size: 14, color: _Ui.grey(context)),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    dateStr,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _Ui.grey(context)),
+                  ),
+                ),
               ]),
             ),
           ),
           const SizedBox(width: 8),
+          // ─── Pill Live (point rouge si lives > 0, gris sinon) ───
+          GestureDetector(
+            onTap: _openCreateAudioSpace,
+            child: Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: lives > 0 ? _Ui.live.withValues(alpha: 0.10) : _Ui.soft(context),
+                borderRadius: BorderRadius.circular(20),
+                border: lives > 0 ? Border.all(color: _Ui.live.withValues(alpha: 0.35)) : null,
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 7, height: 7,
+                  decoration: BoxDecoration(
+                    color: lives > 0 ? _Ui.live : _Ui.grey(context),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '$lives Live',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: lives > 0 ? _Ui.live : _Ui.text(context),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 8),
+          // ─── Bouton mode lecture (œil) ───
           GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
               ref.read(_focusModeProvider.notifier).state = !focus;
             },
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              width: 40, height: 40,
               decoration: BoxDecoration(
-                color: focus ? _Ui.emerald : _Ui.soft(context),
-                borderRadius: BorderRadius.circular(14),
+                color: focus ? _Ui.text(context) : _Ui.soft(context),
+                shape: BoxShape.circle,
               ),
               child: Icon(
                 focus ? Icons.visibility_rounded : Icons.visibility_outlined,
-                size: 15,
-                color: focus ? Colors.white : _Ui.text(context),
+                size: 18,
+                color: focus ? _Ui.bg(context) : _Ui.text(context),
               ),
             ),
           ),
@@ -1065,87 +1004,62 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  // ✅ Radar compact blanc/verre (comme la capture)
   Widget _buildRadar(AppLocalizations l10n, List<dynamic> suggestions, Set<String> liveHostIds) {
-    final count = suggestions.length;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: _Ui.bg(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _Ui.line(context)),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 2))],
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: _Ui.line(context)))),
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(children: [
+            Icon(Icons.radar_rounded, size: 20, color: _Ui.text(context)),
+            const SizedBox(width: 8),
+            Expanded(child: Text('THIX Radar', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _Ui.text(context)))),
+            GestureDetector(
+              onTap: _scanRadar,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(color: _Ui.text(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+                child: _scanning
+                    ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.bg(context)))
+                    : Text(_t(l10n, 'nyika_radar_activate', 'Activer'), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _Ui.bg(context))),
+              ),
+            ),
+          ]),
         ),
-        child: Column(
-          children: [
-            Row(children: [
-              Container(
-                width: 38, height: 38,
-                decoration: BoxDecoration(color: _Ui.soft(context), shape: BoxShape.circle, border: Border.all(color: _Ui.line(context))),
-                child: Icon(Icons.radar_rounded, size: 20, color: _Ui.text(context)),
+        if (suggestions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SizedBox(
+              height: 44,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                itemCount: suggestions.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (c, i) {
+                  final u = suggestions[i];
+                  final id = '${u.id}';
+                  return GestureDetector(
+                    onTap: () => _safePush('/network/profile/$id'),
+                    child: Container(
+                      padding: const EdgeInsets.only(left: 5, right: 4),
+                      decoration: BoxDecoration(border: Border.all(color: _Ui.line(c)), borderRadius: BorderRadius.circular(Ent.rPill)),
+                      child: Row(children: [
+                        EntAvatar(size: 32, imageUrl: u.avatar as String?, isLive: liveHostIds.contains(id)),
+                        const SizedBox(width: 6),
+                        Text('${u.name}'.split(' ').first, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.text(c))),
+                        const SizedBox(width: 6),
+                        GestureDetector(onTap: () => _connect(u), child: Padding(padding: const EdgeInsets.all(5), child: Icon(Icons.person_add_alt_1_rounded, size: 17, color: _Ui.text(c)))),
+                        GestureDetector(onTap: () => setState(() => _dismissed.add(id)), child: Padding(padding: const EdgeInsets.all(5), child: Icon(Icons.close_rounded, size: 15, color: _Ui.grey(c)))),
+                      ]),
+                    ),
+                  );
+                },
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('THIX Radar', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _Ui.text(context))),
-                    Text('Trouvez les profils autour de vous', style: TextStyle(fontSize: 10.5, color: _Ui.grey(context))),
-                  ],
-                ),
-              ),
-              GestureDetector(
-                onTap: _scanRadar,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                  decoration: BoxDecoration(color: _Ui.text(context), borderRadius: BorderRadius.circular(Ent.rPill)),
-                  child: _scanning
-                      ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.bg(context)))
-                      : Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(Icons.radar_rounded, size: 12, color: _Ui.bg(context)),
-                          const SizedBox(width: 5),
-                          Text(count > 0 ? '$count profils' : 'Scanner', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _Ui.bg(context))),
-                        ]),
-                ),
-              ),
-            ]),
-            if (suggestions.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: SizedBox(
-                  height: 44,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: suggestions.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                    itemBuilder: (c, i) {
-                      final u = suggestions[i];
-                      final id = '${u.id}';
-                      return GestureDetector(
-                        onTap: () => _safePush('/network/profile/$id'),
-                        child: Container(
-                          padding: const EdgeInsets.only(left: 5, right: 4),
-                          decoration: BoxDecoration(border: Border.all(color: _Ui.line(c)), borderRadius: BorderRadius.circular(Ent.rPill)),
-                          child: Row(children: [
-                            EntAvatar(size: 32, imageUrl: u.avatar as String?, isLive: liveHostIds.contains(id)),
-                            const SizedBox(width: 6),
-                            Text('${u.name}'.split(' ').first, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.text(c))),
-                            const SizedBox(width: 6),
-                            GestureDetector(onTap: () => _connect(u), child: Padding(padding: const EdgeInsets.all(5), child: Icon(Icons.person_add_alt_1_rounded, size: 17, color: _Ui.text(c)))),
-                            GestureDetector(onTap: () => setState(() => _dismissed.add(id)), child: Padding(padding: const EdgeInsets.all(5), child: Icon(Icons.close_rounded, size: 15, color: _Ui.grey(c)))),
-                          ]),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+            ),
+          ),
+      ]),
     );
   }
 
@@ -1182,31 +1096,21 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  // ✅ Bottom nav capsule blanche en verre + bordure émeraude douce (comme photo 4)
   Widget _buildBottomNav(AppLocalizations l10n, String userId, int unread) {
-    final isDark = _Ui.dark(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(14, 0, 14, MediaQuery.of(context).padding.bottom + 10),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(36),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-          child: Container(
-            decoration: BoxDecoration(
-              color: (isDark ? const Color(0xFF1C1C1E) : Colors.white).withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(36),
-              border: Border.all(color: _Ui.emerald.withValues(alpha: isDark ? 0.30 : 0.18), width: 1.2),
-              boxShadow: [
-                BoxShadow(color: _Ui.emerald.withValues(alpha: isDark ? 0.40 : 0.14), blurRadius: 22, offset: const Offset(0, 8)),
-              ],
-            ),
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          decoration: BoxDecoration(color: _Ui.bg(context).withValues(alpha: 0.82), border: Border(top: BorderSide(color: _Ui.line(context)))),
+          child: SafeArea(
+            top: false,
             child: SizedBox(
-              height: 64,
+              height: 60,
               child: Row(children: [
                 _NavTab(icon: Icons.home_rounded, label: _t(l10n, 'network_nav_home', 'Accueil'), active: true, onTap: _onHomeTap),
                 _NavTab(icon: Icons.apps_rounded, label: 'Services', onTap: () => _openAppsSheet(l10n, userId)),
                 _NavTab(icon: Icons.add_box_outlined, label: 'Publier', onTap: _openCreatePost, onLongPress: _openQuickCreate),
-                _NavTab(icon: Icons.chat_bubble_outline_rounded, label: 'THIX Chat', badge: unread, onTap: () => context.go('/chat')),
+                _NavTab(icon: Icons.chat_bubble_outline_rounded, label: _t(l10n, 'network_nav_messages', 'Messages'), badge: unread, onTap: () => context.go('/chat')),
                 _NavTab(icon: Icons.notifications_none_rounded, label: 'Alertes', onTap: () => _safePush('/network/notifications')),
                 _NavTab(icon: Icons.person_outline_rounded, label: _t(l10n, 'nyika_nav_profile', 'Profil'), onTap: () => _safePush('/network/profile/$userId')),
               ]),
@@ -1358,7 +1262,7 @@ class _StoryCircle extends StatelessWidget {
                 right: 0,
                 child: GestureDetector(
                   onTap: onAdd,
-                  child: Container(width: 20, height: 20, decoration: BoxDecoration(color: _Ui.emerald, shape: BoxShape.circle, border: Border.all(color: _Ui.bg(context), width: 2)), child: Icon(Icons.add_rounded, size: 12, color: _Ui.bg(context))),
+                  child: Container(width: 20, height: 20, decoration: BoxDecoration(color: _Ui.text(context), shape: BoxShape.circle, border: Border.all(color: _Ui.bg(context), width: 2)), child: Icon(Icons.add_rounded, size: 12, color: _Ui.bg(context))),
                 ),
               ),
             if (online && !isLive)
@@ -1367,37 +1271,6 @@ class _StoryCircle extends StatelessWidget {
           const SizedBox(height: 4),
           Text(isLive ? 'En direct' : label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: isLive ? _Ui.live : _Ui.text(context))),
         ]),
-      ),
-    );
-  }
-}
-
-// ✅ Micro-chip colorée du composer
-class _ComposerChip extends StatelessWidget {
-  final IconData icon;
-  final Color iconBg;
-  final Color chipBg;
-  final String label;
-  final VoidCallback onTap;
-  const _ComposerChip({required this.icon, required this.iconBg, required this.chipBg, required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          height: 38,
-          decoration: BoxDecoration(color: chipBg, borderRadius: BorderRadius.circular(12)),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(padding: const EdgeInsets.all(5), decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(8)), child: Icon(icon, size: 13, color: Colors.white)),
-              const SizedBox(width: 5),
-              Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _Ui.text(context)))),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1414,7 +1287,7 @@ class _NavTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? _Ui.emerald : _Ui.grey(context);
+    final color = active ? _Ui.text(context) : _Ui.grey(context);
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1424,7 +1297,7 @@ class _NavTab extends StatelessWidget {
         },
         onLongPress: onLongPress,
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Badge(isLabelVisible: badge > 0, backgroundColor: _Ui.live, label: Text(badge > 9 ? '9+' : '$badge'), child: Icon(icon, size: 22, color: color)),
+          Badge(isLabelVisible: badge > 0, backgroundColor: _Ui.live, label: Text(badge > 9 ? '9+' : '$badge'), child: Icon(icon, size: 23, color: color)),
           const SizedBox(height: 3),
           Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: color)),
         ]),
