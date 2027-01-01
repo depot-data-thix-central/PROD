@@ -10,7 +10,7 @@
 // ✅ Cache texte recalculé après édition (fix « voir plus » obsolète)
 // Les parties communes sont dans post_card_parts.dart
 
-
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
