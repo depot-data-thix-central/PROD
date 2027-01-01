@@ -1,12 +1,11 @@
-// lib/presentation/network/widgets/mix/mix_extra_bands.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:thix_id/models/hub_opportunity.dart';
-import 'package:thix_id/models/hub_external_data.dart';
+import '../../../../models/hub_external_data.dart';
+import '../../../../models/hub_opportunity.dart';
 import '../../providers/hub_providers.dart';
 import '../../ent_kit.dart';
 import 'mix_bands.dart';
@@ -23,7 +22,8 @@ class _Ui {
 }
 
 BoxDecoration _deco(BuildContext c) => BoxDecoration(
-  color: _Ui.bg(c), borderRadius: BorderRadius.circular(16),
+  color: _Ui.bg(c),
+  borderRadius: BorderRadius.circular(16),
   border: Border.all(color: _Ui.line(c)),
   boxShadow: Ent.shadow(const Color(0xFF0A0A0B), a: 0.05, blur: 10, y: 3),
 );
@@ -49,12 +49,12 @@ class _WithDismiss extends StatelessWidget {
           onTap: onHide,
           child: Container(width: 22, height: 22,
             decoration: BoxDecoration(color: _Ui.bg(context), shape: BoxShape.circle, border: Border.all(color: _Ui.line(context))),
-            child: Icon(Icons.close_rounded, size: 12, color: _Ui.grey(context)))),
+            child: Icon(Icons.close_rounded, size: 12, color: _Ui.grey(context))))),
     ]);
   }
 }
 
-// ═══════════ OPPORTUNITIES HERO ═══════════
+// ═══════════ OPPORTUNITÉS B2B — Hero ═══════════
 class MixOpportunitiesHeroBand extends ConsumerWidget {
   const MixOpportunitiesHeroBand({super.key});
   @override
@@ -67,8 +67,7 @@ class MixOpportunitiesHeroBand extends ConsumerWidget {
         if (data.isEmpty) return const SizedBox.shrink();
         final opp = data.first;
         return Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: GestureDetector(
-            onTap: () => _openUrl(opp.url),
+          child: GestureDetector(onTap: () => _openUrl(opp.url),
             child: Container(padding: const EdgeInsets.all(14), decoration: _deco(context),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
@@ -110,7 +109,7 @@ class MixOpportunitiesHeroBand extends ConsumerWidget {
   }
 }
 
-// ═══════════ OPPORTUNITIES STRIP ═══════════
+// ═══════════ OPPORTUNITÉS B2B — Strip ═══════════
 class MixOpportunitiesStripBand extends ConsumerWidget {
   final int limit;
   const MixOpportunitiesStripBand({super.key, this.limit = 5});
@@ -162,7 +161,7 @@ class MixOpportunitiesStripBand extends ConsumerWidget {
   }
 }
 
-// ═══════════ OPPORTUNITIES GRID ═══════════
+// ═══════════ OPPORTUNITÉS B2B — Grid ═══════════
 class MixOpportunitiesGridBand extends ConsumerWidget {
   const MixOpportunitiesGridBand({super.key});
   @override
@@ -207,7 +206,7 @@ class MixOpportunitiesGridBand extends ConsumerWidget {
   }
 }
 
-// ═══════════ MATCHES STRIP ═══════════
+// ═══════════ APIs EXTERNES — Matchs ═══════════
 class MixMatchesStrip extends ConsumerWidget {
   final VoidCallback? onDismiss;
   const MixMatchesStrip({super.key, this.onDismiss});
@@ -230,7 +229,8 @@ class MixMatchesStrip extends ConsumerWidget {
               final m = matches[i];
               return Container(width: 180, padding: const EdgeInsets.all(10), decoration: _deco(c),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Text(m.league, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: _Ui.grey(c))),
+                  Text(m.league, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: _Ui.grey(c))),
                   const SizedBox(height: 6),
                   _teamRow(m.homeTeam, m.homeLogo, c),
                   const SizedBox(height: 4),
@@ -259,7 +259,7 @@ class MixMatchesStrip extends ConsumerWidget {
   ]);
 }
 
-// ═══════════ CURRENCY CARD ═══════════
+// ═══════════ APIs EXTERNES — Taux de change ═══════════
 class MixCurrencyCard extends ConsumerWidget {
   final String base;
   final List<String> targets;
@@ -308,7 +308,7 @@ class MixCurrencyCard extends ConsumerWidget {
   }
 }
 
-// ═══════════ EARTHQUAKE CARD ═══════════
+// ═══════════ APIs EXTERNES — Séismes ═══════════
 class MixEarthquakeCard extends ConsumerWidget {
   final VoidCallback? onDismiss;
   const MixEarthquakeCard({super.key, this.onDismiss});
@@ -351,6 +351,7 @@ class MixEarthquakeCard extends ConsumerWidget {
       },
     );
   }
+
   String _timeAgo(DateTime dt) {
     final d = DateTime.now().difference(dt);
     if (d.inMinutes < 60) return '${d.inMinutes} min';
@@ -359,7 +360,7 @@ class MixEarthquakeCard extends ConsumerWidget {
   }
 }
 
-// ═══════════ EPHEMERIS CARD ═══════════
+// ═══════════ APIs EXTERNES — Éphéméride ═══════════
 class MixEphemerisCard extends ConsumerWidget {
   final VoidCallback? onDismiss;
   const MixEphemerisCard({super.key, this.onDismiss});
@@ -412,7 +413,7 @@ class MixEphemerisCard extends ConsumerWidget {
   }
 }
 
-// ═══════════ NASA APOD CARD ═══════════
+// ═══════════ APIs EXTERNES — NASA APOD ═══════════
 class MixNasaApodCard extends ConsumerWidget {
   final VoidCallback? onDismiss;
   const MixNasaApodCard({super.key, this.onDismiss});
@@ -459,7 +460,7 @@ class MixNasaApodCard extends ConsumerWidget {
   }
 }
 
-// ═══════════ TRENDING MEDIA STRIP ═══════════
+// ═══════════ APIs EXTERNES — Médias tendances ═══════════
 class MixTrendingMediaStrip extends ConsumerWidget {
   final VoidCallback? onDismiss;
   const MixTrendingMediaStrip({super.key, this.onDismiss});
@@ -507,7 +508,7 @@ class MixTrendingMediaStrip extends ConsumerWidget {
   }
 }
 
-// ═══════════ RECIPE CARD ═══════════
+// ═══════════ APIs EXTERNES — Recette du jour ═══════════
 class MixRecipeCard extends ConsumerWidget {
   final VoidCallback? onDismiss;
   const MixRecipeCard({super.key, this.onDismiss});
