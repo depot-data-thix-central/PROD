@@ -1,3 +1,16 @@
+// lib/presentation/network/widgets/post_card.dart
+//
+// PostCard — v11 THIX HUB (charte NetworkProHome : encre/blanc, verre, pills)
+// ✅ Palette neutre home (fini le vert partout sauf succès sémantique)
+// ✅ « voir plus » INLINE + expansion fluide (AnimatedSize)
+// ✅ double-tap = like avec burst encre (PcBurst scale + fade)
+// ✅ compteurs animés, micro-press sur les actions, bookmark pop
+// ✅ ÉDITION COMPLÈTE : texte + PHOTOS (ajouter / retirer / remplacer)
+//    → upload bucket post_images, updatePost + updatePostMedia + sync media_urls
+// ✅ Cache texte recalculé après édition (fix « voir plus » obsolète)
+// Les parties communes sont dans post_card_parts.dart
+
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
