@@ -1,4 +1,9 @@
 // lib/presentation/network/widgets/mix/mix_service_cards.dart
+//
+// Cartes « services » du fil — THIX HUB
+// Charte NetworkProHome : encre/blanc, pills 28, rouge = urgence uniquement.
+// Chaque carte est masquable (✕ → FeedPrefs.hide('svc:xxx'), persisté).
+//
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,14 +11,14 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:thix_id/presentation/thix_money/models/wallet_model.dart';
-import 'package:thix_id/presentation/thix_money/services/wallet_service.dart';
-import 'package:thix_id/presentation/mon_pays/services/authorities_service.dart';
 import 'package:thix_id/presentation/mon_pays/africa/africa_core.dart';
 import 'package:thix_id/services/document_service.dart';
-import '../../ent_kit.dart';
 import '../post_card_parts.dart' show PcFullScreenVideoPlayer;
 import 'mix_bands.dart';
 
+// ════════════════════════════════════════════════════════════════════════════
+// PALETTE NEUTRE (miroir de NetworkProHome _Ui)
+// ════════════════════════════════════════════════════════════════════════════
 class _N {
   static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
   static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
@@ -25,12 +30,16 @@ class _N {
   static const Color live = Color(0xFFE5484D);
   static const Color ok = Color(0xFF16A34A);
   static const Color gold = Color(0xFFF59E0B);
+  static const double rPill = 28;
+
+  static List<BoxShadow> shadow(Color base, {double a = 0.05, double blur = 12, double y = 3}) =>
+      [BoxShadow(color: base.withValues(alpha: a), blurRadius: blur, offset: Offset(0, y))];
 }
 
 BoxDecoration _deco(BuildContext c) => BoxDecoration(
     color: _N.bg(c), borderRadius: BorderRadius.circular(16),
     border: Border.all(color: _N.line(c)),
-    boxShadow: Ent.shadow(const Color(0xFF0A0A0B), a: 0.05, blur: 10, y: 3));
+    boxShadow: _N.shadow(const Color(0xFF0A0A0B), a: 0.05, blur: 10, y: 3));
 
 Widget _pill(BuildContext c, String label, IconData icon,
     {required bool primary, required VoidCallback onTap, Color? color}) {
@@ -41,7 +50,7 @@ Widget _pill(BuildContext c, String label, IconData icon,
       height: 38, padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
         color: primary ? c0 : Colors.transparent,
-        borderRadius: BorderRadius.circular(Ent.rPill),
+        borderRadius: BorderRadius.circular(_N.rPill),
         border: Border.all(color: primary ? c0 : _N.line(c))),
       child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(icon, size: 14, color: primary ? _N.onInk(c) : c0),
@@ -71,7 +80,7 @@ Widget _shell(BuildContext c, {required Widget child, VoidCallback? onHide, Colo
     decoration: bg != null
         ? BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16),
             border: Border.all(color: border ?? _N.line(c)),
-            boxShadow: Ent.shadow(const Color(0xFF0A0A0B), a: 0.06, blur: 12, y: 4))
+            boxShadow: _N.shadow(const Color(0xFF0A0A0B), a: 0.06, blur: 12, y: 4))
         : _deco(c),
     child: Stack(children: [
       child,
@@ -79,7 +88,7 @@ Widget _shell(BuildContext c, {required Widget child, VoidCallback? onHide, Colo
     ]),
   );
 
-// ═══════════════════════ PROVIDERS ═══════════════════════
+// ═══════════════════════ PROVIDERS (données réelles du dépôt) ═══════════════════════
 
 class MixVaultStats {
   final int total, sealed, public;
@@ -106,7 +115,18 @@ final mixVaultStatsProvider = FutureProvider.autoDispose<MixVaultStats?>((ref) a
 });
 
 final mixWalletProvider = FutureProvider.autoDispose<WalletModel?>((ref) async {
-  try { return await WalletService().getWallet(); } catch (_) { return null; }
+  try {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return null;
+    final res = await Supabase.instance.client
+        .from('profiles').select('thix_id').eq('id', user.id).maybeSingle();
+    final thixId = res?['thix_id']?.toString() ?? '';
+    if (thixId.isEmpty || thixId == 'THIX-PENDING') return null;
+    final w = await Supabase.instance.client
+        .from('thix_wallets').select().eq('thix_id', thixId).maybeSingle();
+    if (w == null) return null;
+    return WalletModel.fromJson(Map<String, dynamic>.from(w as Map));
+  } catch (_) { return null; }
 });
 
 final mixAuthoritiesProvider =
@@ -135,6 +155,7 @@ final mixThidiaVideosProvider =
   } catch (_) { return const []; }
 });
 
+/// Pays du jour (rotation quotidienne sur la liste réelle du module Pays).
 Country mixCountryOfDay() {
   final list = orderedCountries();
   if (list.isEmpty) return kCountries.first;
@@ -170,7 +191,7 @@ class MixSosPromoCard extends StatelessWidget {
         const SizedBox(width: 8),
         Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(color: _N.ok.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(Ent.rPill)),
+            borderRadius: BorderRadius.circular(_N.rPill)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Container(width: 6, height: 6, decoration: const BoxDecoration(color: _N.ok, shape: BoxShape.circle)),
             const SizedBox(width: 5),
@@ -180,7 +201,7 @@ class MixSosPromoCard extends StatelessWidget {
     ]));
 }
 
-// ═══════════════════════ 2) SOS — ACTION ═══════════════════════
+// ═══════════════════════ 2) SOS — ACTION « LANCER UNE ALERTE » ═══════════════════════
 class MixSosAlertCard extends StatelessWidget {
   final VoidCallback? onHide;
   const MixSosAlertCard({super.key, this.onHide});
@@ -204,7 +225,7 @@ class MixSosAlertCard extends StatelessWidget {
     ]));
 }
 
-// ═══════════════════════ 3) PAYS ═══════════════════════
+// ═══════════════════════ 3) PAYS — « DÉCOUVRIR UN PAYS » ═══════════════════════
 class MixCountryCard extends StatelessWidget {
   final Country country;
   final VoidCallback? onHide;
@@ -231,7 +252,7 @@ class MixCountryCard extends StatelessWidget {
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final t in const ['Culture & traditions', 'Institutions', 'Économie', 'Tourisme'])
             Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(color: _N.soft(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+              decoration: BoxDecoration(color: _N.soft(context), borderRadius: BorderRadius.circular(_N.rPill)),
               child: Text(t, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _N.ink(context)))),
         ]),
         const SizedBox(height: 12),
@@ -246,7 +267,7 @@ class MixCountryCard extends StatelessWidget {
   }
 }
 
-// ═══════════════════════ 4) HAUTES AUTORITÉS ═══════════════════════
+// ═══════════════════════ 4) HAUTES AUTORITÉS (bande horizontale) ═══════════════════════
 class MixAuthoritiesBand extends StatelessWidget {
   final List<Map<String, dynamic>> authorities;
   final VoidCallback? onHide;
@@ -302,7 +323,7 @@ class MixAuthoritiesBand extends StatelessWidget {
   }
 }
 
-// ═══════════════════════ 5) THIX DOC ═══════════════════════
+// ═══════════════════════ 5) THIX DOC — ENVOYER / SÉCURISER ═══════════════════════
 class MixVaultCard extends StatelessWidget {
   final MixVaultStats? stats;
   final VoidCallback? onHide;
@@ -417,7 +438,7 @@ class MixAfconCard extends StatelessWidget {
           ])),
           Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             decoration: BoxDecoration(color: on.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(Ent.rPill)),
+              borderRadius: BorderRadius.circular(_N.rPill)),
             child: Text('Bientôt', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: on))),
           const SizedBox(width: 20),
         ]),
@@ -428,7 +449,7 @@ class MixAfconCard extends StatelessWidget {
         GestureDetector(
           onTap: () { HapticFeedback.selectionClick(); context.push('/thix-info'); },
           child: Container(height: 38, padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(color: on, borderRadius: BorderRadius.circular(Ent.rPill)),
+            decoration: BoxDecoration(color: on, borderRadius: BorderRadius.circular(_N.rPill)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.sports_soccer_rounded, size: 15, color: ink),
               const SizedBox(width: 6),
@@ -439,7 +460,7 @@ class MixAfconCard extends StatelessWidget {
   }
 }
 
-// ═══════════════════════ 8) THIDIA VIDEOS ═══════════════════════
+// ═══════════════════════ 8) VIDÉOS NORMALES THIDIA (16:9) ═══════════════════════
 class MixThidiaVideosBand extends StatelessWidget {
   final List<Map<String, dynamic>> videos;
   final VoidCallback? onHide;
@@ -518,19 +539,18 @@ class MixThidiaVideosBand extends StatelessWidget {
 }
 
 // ═══════════════════════ 9) OPPORTUNITÉS B2B ═══════════════════════
-class MixBusinessOpportunitiesCard extends ConsumerWidget {
+class MixBusinessOpportunitiesCard extends StatelessWidget {
   final VoidCallback? onHide;
   const MixBusinessOpportunitiesCard({super.key, this.onHide});
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return _shell(context, onHide: onHide,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Container(padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: const Color(0xFFD4AF37).withValues(alpha: 0.12),
+            decoration: BoxDecoration(color: _N.gold.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12)),
-            child: const Icon(Icons.trending_up_rounded, size: 18, color: Color(0xFFD4AF37))),
+            child: const Icon(Icons.trending_up_rounded, size: 18, color: _N.gold)),
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Opportunités urgentes',
