@@ -1,5 +1,13 @@
-// Sections réutilisables : titre, description, Voir tout, états
-// loading / empty / error+retry. Lazy : ne charge qu'à l'affichage.
+// lib/presentation/discovery/discovery_sections/discovery_section.dart
+// Sections réutilisables (page « Découvrir ») + carte inline dissoute dans le fil.
+//
+// - DiscoverySection   : bande horizontale avec titre, « Voir tout », états
+//                        loading / empty / error+retry → réservée à la PAGE.
+// - DiscoveryInlineCard: tuile pleine largeur injectée DANS le flux (home).
+//                        Jamais d'espace vide : slot hors queue = SizedBox.shrink.
+//
+// ⛔ DiscoveryHomeBands / DiscoveryFeedBand supprimés : le haut de la home ne
+//    doit plus porter de bandes découverte (cahier : cartes dissoutes au fil).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../discovery_models/discovery_item.dart';
@@ -8,6 +16,9 @@ import '../discovery_widgets/discovery_tokens.dart';
 import '../discovery_cards/discovery_cards.dart';
 import '../discovery_pages/discovery_page.dart';
 
+// ════════════════════════════════════════════════════════════════
+// SECTION HORIZONTALE (page « Découvrir » uniquement)
+// ════════════════════════════════════════════════════════════════
 class DiscoverySection extends ConsumerWidget {
   final DiscoveryKind kind;
   final String filter;
@@ -99,47 +110,25 @@ class _StateBox extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
-// HOME : 2 bands prioritaires max (pertinence, pas un catalogue)
+// ✅ CARTE INLINE DISSOUTE DANS LE FIL (home) — pleine largeur,
+//    même gabarit visuel que les cartes du mix. Aucun espace vide :
+//    slot au-delà de la queue → SizedBox.shrink (invisible).
 // ════════════════════════════════════════════════════════════════
-class DiscoveryHomeBands extends ConsumerWidget {
-  const DiscoveryHomeBands({super.key});
+class DiscoveryInlineCard extends ConsumerWidget {
+  final int slot;
+  const DiscoveryInlineCard({super.key, required this.slot});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final prefs = ref.watch(discoveryPrefsProvider).valueOrNull;
-    if (prefs == null || prefs.enabled.isEmpty) return const SizedBox.shrink();
-    final order = _priorityOrder(prefs);
-    return Column(children: [
-      for (final k in order.take(2)) Padding(padding: const EdgeInsets.only(bottom: 4), child: DiscoverySection(kind: k, respectSeen: true)),
-    ]);
-  }
-}
-
-List<DiscoveryKind> _priorityOrder(DiscoveryPrefs prefs) {
-  final enabled = kDiscoveryOrder.where((k) => prefs.enabled.contains(k.name)).toList();
-  // Intérêt explicite d'abord, puis ordre recommandé (cahier §5)
-  enabled.sort((a, b) {
-    final ia = prefs.interests.contains(a.name) ? 0 : 1;
-    final ib = prefs.interests.contains(b.name) ? 0 : 1;
-    return ia != ib ? ia - ib : a.index.compareTo(b.index);
-  });
-  return enabled;
-}
-
-// ════════════════════════════════════════════════════════════════
-// IN-FEED : 1 section découverte / 3 posts, jamais 2 promos de suite,
-// catégories alternées, dédup session. Smart Mix inchangé (hook null-safe).
-// ════════════════════════════════════════════════════════════════
-class DiscoveryFeedBand extends ConsumerWidget {
-  final int postIndex;
-  const DiscoveryFeedBand({super.key, required this.postIndex});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final prefs = ref.watch(discoveryPrefsProvider).valueOrNull;
-    if (prefs == null || prefs.enabled.isEmpty) return const SizedBox.shrink();
-    final order = _priorityOrder(prefs);
-    if (order.length <= 2) return const SizedBox.shrink();
-    final rest = order.skip(2).toList();
-    final kind = rest[(postIndex ~/ 3) % rest.length];
-    return Padding(padding: const EdgeInsets.only(top: 6, bottom: 6), child: DiscoverySection(kind: kind, respectSeen: true));
+    final queue = ref.watch(discoveryFeedQueueProvider).valueOrNull ?? const <DiscoveryItem>[];
+    if (slot >= queue.length) return const SizedBox.shrink(); // ✅ jamais de trou
+    final it = queue[slot];
+    // Signalement de vue (1× par carte affichée, pour le ranker §11)
+    ref.listen<Object?>(discoveryFeedQueueProvider, (_, __) {});
+    return switch (it.kind) {
+      DiscoveryKind.question => DscQuestionTile(item: it),
+      _ when it.isPerson => DscPersonTile(item: it),
+      _ => DscContentTile(item: it),
+    };
   }
 }
