@@ -1,7 +1,8 @@
 // lib/presentation/discovery/discovery_cards/discovery_cards.dart
-// Bibliothèque premium : 3 archétypes (Person / Content / Question) déclinés
-// sur les 16 kinds via accents dynamiques. Toutes actions = serveur réel.
-// + 3 tuiles pleine largeur pour intégration dans le fil (DiscoveryInlineCard).
+// Bibliothèque premium COMPACTE : cartes 168/196/208 px (bandes horizontales)
+// + tuiles pleine largeur (compat DiscoveryInlineCard) + sheets glass.
+// Toutes actions = serveur réel (busy + confirmation, jamais de faux succès).
+// Palette via Dsc (bleu saphir pro) — suit discovery_tokens.dart automatiquement.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,7 +28,7 @@ String dscAvailability(String code) => switch (code) {
 };
 
 // ════════════════════════════════════════════════════════════════
-// COQUILLE CARTE (light premium, coins 20, ombre discrète)
+// COQUILLES
 // ════════════════════════════════════════════════════════════════
 class _CardShell extends StatelessWidget {
   final double width; final Widget child; final VoidCallback? onTap;
@@ -45,9 +46,6 @@ class _CardShell extends StatelessWidget {
   );
 }
 
-// ════════════════════════════════════════════════════════════════
-// COQUILLE TUILE PLEINE LARGEUR (pour DiscoveryInlineCard)
-// ════════════════════════════════════════════════════════════════
 class _TileShell extends StatelessWidget {
   final Widget child; final VoidCallback? onTap;
   const _TileShell({required this.child, this.onTap});
@@ -127,9 +125,7 @@ void _toast(BuildContext c, String m, {bool error = false}) {
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)), content: Text(m)));
 }
 
-// ════════════════════════════════════════════════════════════════
-// Busy provider + helper
-// ════════════════════════════════════════════════════════════════
+// Busy par carte (micro-interaction, pas de setState global)
 final _dscBusyProvider = StateProvider.family<bool, String>((ref, key) => false);
 
 Future<void> _runBusy(WidgetRef ref, DiscoveryItem it, Future<void> Function() f) async {
@@ -139,10 +135,7 @@ Future<void> _runBusy(WidgetRef ref, DiscoveryItem it, Future<void> Function() f
   try { await f(); } finally { n.state = false; }
 }
 
-// ════════════════════════════════════════════════════════════════
 // Menu contextuel : Masquer (réduit les recos) / Signaler (modération)
-// size paramétrable : 38 (cartes) / 32 (tuiles)
-// ════════════════════════════════════════════════════════════════
 class _MoreBtn extends ConsumerWidget {
   final DiscoveryItem item;
   final double size;
@@ -176,8 +169,10 @@ class _MoreBtn extends ConsumerWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
-// CARTE PERSONNE (people / talent / mentor / newMember) — horizontale
+// CARTES COMPACTES (bandes horizontales : home + page Découvrir)
 // ════════════════════════════════════════════════════════════════
+
+// ─── PERSONNE compacte (168 px) ───
 class DscPersonCard extends ConsumerWidget {
   final DiscoveryItem item;
   const DscPersonCard({super.key, required this.item});
@@ -185,66 +180,51 @@ class DscPersonCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final busy = ref.watch(_dscBusyProvider(item.saveKey));
     final pending = item.connStatus == 'pendingSent';
-    final avail = item.availability == null ? '' : dscAvailability(item.availability!);
     return _CardShell(
-      width: 196,
+      width: 168,
       onTap: () => dscShowDetail(context, item),
       child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        padding: const EdgeInsets.all(10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Row(children: [
-            Container(
-              width: 54, height: 54, padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Dsc.sage, width: 2)),
+            Container(width: 40, height: 40, padding: const EdgeInsets.all(1.5),
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Dsc.sage, width: 1.6)),
               child: ClipOval(child: item.avatarUrl != null
-                  ? CachedNetworkImage(imageUrl: item.avatarUrl!, fit: BoxFit.cover, memCacheWidth: 140,
-                      errorWidget: (_, __, ___) => _avatarFb())
-                  : _avatarFb()),
-            ),
+                ? CachedNetworkImage(imageUrl: item.avatarUrl!, fit: BoxFit.cover, memCacheWidth: 110,
+                    errorWidget: (_, __, ___) => _avatarFb())
+                : _avatarFb())),
             const Spacer(),
-            DscCatBadge(kind: item.kind),
-          ]),
-          const SizedBox(height: 8),
-          Row(children: [
-            Flexible(child: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Dsc.textMain(context)))),
             if (item.verified) const DscVerified(),
           ]),
-          if (item.subtitle.isNotEmpty)
-            Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: Dsc.textSub(context))),
           const SizedBox(height: 6),
-          Wrap(spacing: 4, runSpacing: 4, children: [
-            if ((item.mutual ?? 0) > 0) DscChip(icon: Icons.people_outline_rounded, text: '${item.mutual} en commun', bg: Dsc.investBg, fg: Dsc.investFg),
-            if (avail.isNotEmpty) DscChip(icon: Icons.bolt_rounded, text: avail),
-            if (item.location != null) DscChip(icon: Icons.place_outlined, text: item.location!),
-            ...item.tags.take(2).map((t) => DscChip(icon: Icons.star_outline_rounded, text: t)),
-          ]),
+          Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Dsc.textMain(context))),
+          Text(item.subtitle.isEmpty ? Dsc.kindMeta(item.kind).label : item.subtitle,
+            maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: Dsc.textSub(context))),
+          const SizedBox(height: 4),
+          if ((item.mutual ?? 0) > 0)
+            DscChip(icon: Icons.people_outline_rounded, text: '${item.mutual} en commun', bg: Dsc.investBg, fg: Dsc.investFg),
           const Spacer(),
-          SizedBox(width: double.infinity, child: DscBtn(
-            label: pending ? 'En attente · Annuler' : item.ctaLabel,
-            primary: !pending, busy: busy,
+          SizedBox(width: double.infinity, child: DscBtn(height: 30,
+            label: pending ? 'Annuler' : 'Se connecter', primary: !pending, busy: busy,
             icon: pending ? Icons.hourglass_top_rounded : Icons.person_add_alt_1_rounded,
-            onTap: () => _runBusy(ref, item, () => dscPrimaryAction(context, ref, item)),
-          )),
-          const SizedBox(height: 6),
+            onTap: () => _runBusy(ref, item, () => dscPrimaryAction(context, ref, item)))),
+          const SizedBox(height: 5),
           Row(children: [
-            Expanded(child: DscBtn(label: 'Profil', primary: false, icon: Icons.arrow_forward_rounded,
+            Expanded(child: DscBtn(height: 28, label: 'Profil', primary: false,
               onTap: () { if (item.userId != null) context.push('/network/profile/${item.userId}'); })),
-            const SizedBox(width: 6),
-            _MoreBtn(item: item),
+            const SizedBox(width: 5),
+            _MoreBtn(item: item, size: 28),
           ]),
         ]),
       ),
     );
   }
-  Widget _avatarFb() => Container(color: Dsc.softGrey, child: const Icon(Icons.person_rounded, size: 24, color: Dsc.forest));
+  Widget _avatarFb() => Container(color: Dsc.softGrey, child: const Icon(Icons.person_rounded, size: 20, color: Dsc.forest));
 }
 
-// ════════════════════════════════════════════════════════════════
-// CARTE CONTENU (learning/project/program/competition/investor/
-// partnership/mission/challenge/local/collection/deal)
-// ════════════════════════════════════════════════════════════════
+// ─── CONTENU compact (196 px, image 84, 1 rangée de boutons) ───
 class DscContentCard extends ConsumerWidget {
   final DiscoveryItem item;
   const DscContentCard({super.key, required this.item});
@@ -255,67 +235,55 @@ class DscContentCard extends ConsumerWidget {
     final participated = (ref.watch(discoveryParticipatedProvider).valueOrNull ?? const {}).contains(item.saveKey);
     final saved = (ref.watch(discoverySavedProvider).valueOrNull ?? const {}).contains(item.saveKey);
     return _CardShell(
-      width: 238,
+      width: 196,
       onTap: () => dscShowDetail(context, item),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(height: 104, width: double.infinity, child: Stack(fit: StackFit.expand, children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(height: 84, width: double.infinity, child: Stack(fit: StackFit.expand, children: [
           if (item.imageUrl != null)
-            CachedNetworkImage(imageUrl: item.imageUrl!, fit: BoxFit.cover, memCacheWidth: 480,
+            CachedNetworkImage(imageUrl: item.imageUrl!, fit: BoxFit.cover, memCacheWidth: 400,
               placeholder: (_, __) => Container(color: Dsc.softGrey),
-              errorWidget: (_, __, ___) => Container(color: m.bg.withValues(alpha: 0.5), child: Icon(m.icon, size: 30, color: m.fg)))
+              errorWidget: (_, __, ___) => Container(color: m.bg.withValues(alpha: 0.5), child: Icon(m.icon, size: 26, color: m.fg)))
           else
-            Container(color: m.bg.withValues(alpha: Dsc.isDark(context) ? 0.18 : 0.6), child: Icon(m.icon, size: 32, color: m.fg)),
-          Positioned(left: 8, top: 8, child: DscCatBadge(kind: item.kind)),
-          Positioned(right: 8, top: 8, child: GestureDetector(
-            onTap: () { HapticFeedback.selectionClick(); ref.read(discoverySavedProvider.notifier).toggle(item); },
-            child: Container(width: 28, height: 28, decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle),
-              child: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 14, color: Dsc.forest)))),
-          if (item.deadline != null) Positioned(left: 8, bottom: 8, child: DscDeadline(deadline: item.deadline)),
+            Container(color: m.bg.withValues(alpha: Dsc.isDark(context) ? 0.18 : 0.6), child: Icon(m.icon, size: 28, color: m.fg)),
+          Positioned(left: 6, top: 6, child: DscCatBadge(kind: item.kind)),
+          if (item.deadline != null) Positioned(right: 6, bottom: 6, child: DscDeadline(deadline: item.deadline)),
         ])),
-        Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, height: 1.25, color: Dsc.textMain(context))),
-          if (item.subtitle.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Row(children: [
-              Flexible(child: Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: Dsc.textSub(context)))),
-              if (item.verified) const DscVerified(),
-            ]),
-          ],
-          const SizedBox(height: 7),
-          Wrap(
-            spacing: 4, runSpacing: 4,
-            children: <Widget>[
-              if (item.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: item.durationLabel!),
-              if (item.level != null) DscChip(icon: Icons.signal_cellular_alt_rounded, text: item.level!),
-              if (item.language != null) DscChip(icon: Icons.translate_rounded, text: item.language!.toUpperCase()),
-              if (item.category != null && item.kind != DiscoveryKind.learning) DscChip(icon: Icons.category_outlined, text: item.category!),
-              if (item.location != null) DscChip(icon: Icons.place_outlined, text: item.location!),
-              if (item.certifying) DscChip(icon: Icons.workspace_premium_rounded, text: 'Certifiante', bg: Dsc.goldBg, fg: Dsc.goldFg),
-              if (item.isFree == true) DscChip(icon: Icons.volunteer_activism_rounded, text: 'Gratuit', bg: Dsc.investBg, fg: Dsc.investFg)
-              else if (item.price != null && item.price! > 0) DscChip(icon: Icons.payments_outlined, text: dscMoney(item.price!, item.currency), bg: Dsc.goldBg, fg: Dsc.goldFg),
-              ...item.tags.take(2).map((t) => DscChip(icon: Icons.person_search_rounded, text: t)),
-            ].take(3).toList(),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(width: double.infinity, child: DscBtn(
-            label: participated ? 'Demande envoyée' : item.ctaLabel,
-            busy: busy, done: participated,
-            onTap: () => _runBusy(ref, item, () => dscPrimaryAction(context, ref, item)),
-          )),
-          const SizedBox(height: 6),
-          SizedBox(width: double.infinity, child: DscBtn(label: item.secondaryLabel, primary: false,
-            onTap: () => item.kind == DiscoveryKind.question ? dscShowAnswersSheet(context, item) : dscShowDetail(context, item))),
+        Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Flexible(child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.25, color: Dsc.textMain(context)))),
+            if (item.verified) const DscVerified(),
+          ]),
+          if (item.subtitle.isNotEmpty)
+            Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w500, color: Dsc.textSub(context))),
+          const SizedBox(height: 5),
+          Wrap(spacing: 4, runSpacing: 3, children: <Widget>[
+            if (item.isFree == true) DscChip(icon: Icons.volunteer_activism_rounded, text: 'Gratuit', bg: Dsc.investBg, fg: Dsc.investFg)
+            else if (item.price != null && item.price! > 0) DscChip(icon: Icons.payments_outlined, text: dscMoney(item.price!, item.currency), bg: Dsc.goldBg, fg: Dsc.goldFg),
+            if (item.durationLabel != null) DscChip(icon: Icons.schedule_rounded, text: item.durationLabel!),
+            if (item.location != null) DscChip(icon: Icons.place_outlined, text: item.location!),
+            if (item.certifying) DscChip(icon: Icons.workspace_premium_rounded, text: 'Certifiante', bg: Dsc.goldBg, fg: Dsc.goldFg),
+          ].take(2).toList()),
+          const Spacer(),
+          Row(children: [
+            Expanded(child: DscBtn(height: 30, label: participated ? 'Envoyée' : item.ctaLabel, busy: busy, done: participated,
+              onTap: () => _runBusy(ref, item, () => dscPrimaryAction(context, ref, item)))),
+            const SizedBox(width: 5),
+            GestureDetector(
+              onTap: () { HapticFeedback.selectionClick(); ref.read(discoverySavedProvider.notifier).toggle(item); },
+              child: Container(width: 30, height: 30, decoration: BoxDecoration(border: Border.all(color: Dsc.border(context)), borderRadius: BorderRadius.circular(10)),
+                child: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 13, color: saved ? Dsc.forest : Dsc.textSub(context)))),
+            const SizedBox(width: 5),
+            _MoreBtn(item: item, size: 30),
+          ]),
         ])),
       ]),
     );
   }
 }
 
-// ════════════════════════════════════════════════════════════════
-// CARTE QUESTION (spécialisée Q&R — pas un 2e système de posts)
-// ════════════════════════════════════════════════════════════════
+// ─── QUESTION compacte (208 px) ───
 class DscQuestionCard extends ConsumerWidget {
   final DiscoveryItem item;
   const DscQuestionCard({super.key, required this.item});
@@ -323,26 +291,26 @@ class DscQuestionCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final unanswered = (item.answerCount ?? 0) == 0;
     return _CardShell(
-      width: 250,
+      width: 208,
       onTap: () => dscShowAnswersSheet(context, item),
-      child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           DscCatBadge(kind: DiscoveryKind.question),
           const Spacer(),
-          if (item.category != null) DscChip(icon: Icons.category_outlined, text: item.category!),
+          DscChip(icon: unanswered ? Icons.help_outline_rounded : Icons.forum_rounded,
+            text: unanswered ? 'Sans réponse' : '${item.answerCount} rép.',
+            bg: unanswered ? Dsc.eventBg : Dsc.investBg, fg: unanswered ? Dsc.eventFg : Dsc.investFg),
         ]),
-        const SizedBox(height: 8),
-        Text(item.title, maxLines: 3, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, height: 1.3, color: Dsc.textMain(context))),
         const SizedBox(height: 6),
-        DscChip(icon: unanswered ? Icons.help_outline_rounded : Icons.forum_rounded,
-          text: unanswered ? 'Sans réponse' : '${item.answerCount} réponse(s)',
-          bg: unanswered ? Dsc.eventBg : Dsc.investBg, fg: unanswered ? Dsc.eventFg : Dsc.investFg),
+        Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.3, color: Dsc.textMain(context))),
         const Spacer(),
         Row(children: [
-          Expanded(child: DscBtn(label: 'Répondre', icon: Icons.edit_rounded, onTap: () => dscShowAnswersSheet(context, item, compose: true))),
-          const SizedBox(width: 6),
-          Expanded(child: DscBtn(label: 'Voir', primary: false, onTap: () => dscShowAnswersSheet(context, item))),
+          Expanded(child: DscBtn(height: 30, label: 'Répondre', icon: Icons.edit_rounded,
+            onTap: () => dscShowAnswersSheet(context, item, compose: true))),
+          const SizedBox(width: 5),
+          Expanded(child: DscBtn(height: 30, label: 'Voir', primary: false,
+            onTap: () => dscShowAnswersSheet(context, item))),
         ]),
       ])),
     );
@@ -350,10 +318,8 @@ class DscQuestionCard extends ConsumerWidget {
 }
 
 // ════════════════════════════════════════════════════════════════
-// ═══ TUILES PLEINE LARGEUR (pour DiscoveryInlineCard dans le fil) ═══
+// TUILES PLEINE LARGEUR (compat DiscoveryInlineCard — sinon inutilisées)
 // ════════════════════════════════════════════════════════════════
-
-// ─── Personne (people / talent / mentor / newMember) ───
 class DscPersonTile extends ConsumerWidget {
   final DiscoveryItem item;
   const DscPersonTile({super.key, required this.item});
@@ -406,7 +372,6 @@ class DscPersonTile extends ConsumerWidget {
   }
 }
 
-// ─── Contenu (formation / projet / programme / concours / deal…) ───
 class DscContentTile extends ConsumerWidget {
   final DiscoveryItem item;
   const DscContentTile({super.key, required this.item});
@@ -465,7 +430,6 @@ class DscContentTile extends ConsumerWidget {
   }
 }
 
-// ─── Question (Q&R) ───
 class DscQuestionTile extends ConsumerWidget {
   final DiscoveryItem item;
   const DscQuestionTile({super.key, required this.item});
@@ -504,7 +468,7 @@ class DscQuestionTile extends ConsumerWidget {
 Future<void> dscShowDetail(BuildContext context, DiscoveryItem it) {
   return showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
     builder: (_) {
-      var viewLogged = false;
+      var viewLogged = false; // ✅ signal 'view' enregistré UNE seule fois par ouverture
       return DraggableScrollableSheet(initialChildSize: 0.7, minChildSize: 0.4, maxChildSize: 0.94, expand: false,
         builder: (ctx, sc) => DscSheetShell(child: Consumer(builder: (c, ref, __) {
           final participated = (ref.watch(discoveryParticipatedProvider).valueOrNull ?? const {}).contains(it.saveKey);
@@ -608,7 +572,7 @@ Future<void> dscShowAnswersSheet(BuildContext context, DiscoveryItem q, {bool co
   final ctrl = TextEditingController();
   return showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
     builder: (ctx) {
-      Future<List<Map<String, dynamic>>>? answersFuture;
+      Future<List<Map<String, dynamic>>>? answersFuture; // ✅ mémoïsé : pas de re-fetch au rebuild
       return Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: SizedBox(height: MediaQuery.sizeOf(ctx).height * 0.75,
           child: DscSheetShell(child: Consumer(builder: (c, ref, __) {
