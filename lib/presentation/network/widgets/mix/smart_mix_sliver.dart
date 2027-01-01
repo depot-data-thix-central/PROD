@@ -3,9 +3,9 @@
 // Moteur du « Mix Intelligent » — v4 ULTIMATE
 // ✅ Bandes personnes : amis + talents (compactes, charte home)
 // ✅ Cartes services internes : SOS pub/alerte, Pays, Autorités, Vault, Money,
-//    AFCON, Thidia 16:9 — masquables, rotation quotidienne.
-// ✅ NOUVEAU — Bandes B2B : Opportunités urgentes (hero/strip/grid)
-// ✅ NOUVEAU — Bandes APIs externes : Currency, Sports, Éphéméride, Séismes,
+//    AFCON, Thidia 16:9, Opportunités urgentes — masquables, rotation quotidienne.
+// ✅ Bandes B2B : Opportunités (hero/strip/grid)
+// ✅ Bandes APIs externes : Currency, Sports, Éphéméride, Séismes,
 //    NASA APOD, Médias tendances, Recette du jour — masquables aussi.
 // ✅ Mix équilibré : alternance éditorial / social / services / externe.
 //
@@ -21,11 +21,9 @@ import 'mix_cards.dart';
 import 'mix_bands.dart';
 import 'mix_people_bands.dart';
 import 'mix_service_cards.dart';
-import 'mix_opportunity_bands.dart';   // ✅ B2B (hero/strip/grid)
-import 'mix_external_bands.dart';     // ✅ APIs externes
+import 'mix_extra_bands.dart';     // ✅ B2B (hero/strip/grid) + APIs externes (matches, currency, etc.)
 import 'mix_quick_sheet.dart';
-import '../../../providers/hub_opportunities_provider.dart';
-import '../../../providers/hub_external_providers.dart' as ext;
+import '../../../providers/hub_providers.dart' as hub;
 
 typedef MixEntry = Widget Function(BuildContext);
 
@@ -42,11 +40,20 @@ class SmartMixSliver extends ConsumerWidget {
   final void Function(String id)? onDismissPeople;
   final String peopleSeeAllRoute;
 
-  const SmartMixSliver({super.key, required this.posts, required this.suggestions,
-    required this.currentUserId, required this.postBuilder, required this.onConnect,
-    required this.emptyState, this.discoveryBuilder,
-    this.talents = const [], this.friends = const [],
-    this.onDismissPeople, this.peopleSeeAllRoute = '/network/discover'});
+  const SmartMixSliver({
+    super.key,
+    required this.posts,
+    required this.suggestions,
+    required this.currentUserId,
+    required this.postBuilder,
+    required this.onConnect,
+    required this.emptyState,
+    this.discoveryBuilder,
+    this.talents = const [],
+    this.friends = const [],
+    this.onDismissPeople,
+    this.peopleSeeAllRoute = '/network/discover',
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -112,12 +119,11 @@ class SmartMixSliver extends ConsumerWidget {
         .where((t) => !friendIds.contains(t.id))
         .toList();
 
-    // ── Données externes + B2B ──
+    // ── Données services internes ──
     final vault = ref.watch(mixVaultStatsProvider).valueOrNull;
     final wallet = ref.watch(mixWalletProvider).valueOrNull;
     final authorities = ref.watch(mixAuthoritiesProvider).valueOrNull ?? const [];
     final thidia = ref.watch(mixThidiaVideosProvider).valueOrNull ?? const [];
-    final businessOpps = ref.watch(hubUrgentOpportunitiesProvider);
 
     // ── Helpers carte/queue ──
     MixEntry card(HubMixItem it) => (c) => switch (it.kind) {
@@ -181,7 +187,6 @@ class SmartMixSliver extends ConsumerWidget {
       ('svc:thidia',      (c) => MixThidiaVideosBand(videos: thidia, onHide: () => hide('svc:thidia'))),
       ('svc:afcon',       (c) => MixAfconCard(onHide: () => hide('svc:afcon'))),
       ('svc:sos_alert',   (c) => MixSosAlertCard(onHide: () => hide('svc:sos_alert'))),
-      // ✅ NOUVEAU : Opportunités urgentes (B2B interne)
       ('svc:biz',         (c) => MixBusinessOpportunitiesCard(onHide: () => hide('svc:biz'))),
     ].where((s) => !prefs.isHidden(s.$1)).toList();
     if (services.length > 1) {
@@ -213,7 +218,6 @@ class SmartMixSliver extends ConsumerWidget {
       ('ext:recipe',    (c) => MixRecipeCard(onDismiss: () => hide('ext:recipe'))),
     ].where((e) => !prefs.isHidden(e.$1)).toList();
     if (externals.length > 1) {
-      // Rotation différente des services (décalage inverse) pour la variété.
       final d = (DateTime.now().day * 3) % externals.length;
       final rotated = [...externals.skip(d), ...externals.take(d)];
       externals
@@ -302,7 +306,6 @@ class SmartMixSliver extends ConsumerWidget {
     else if (filter == 'news') {
       for (final it in info) { addCard(it); }
       addCard(at(polls, 0));
-      // ✅ AFCON + éphéméride
       if (!prefs.isHidden('svc:afcon')) queue.add((c) => MixAfconCard(onHide: () => hide('svc:afcon')));
       addExt(); // Éphéméride du jour
     } else if (filter == 'market') {
@@ -311,14 +314,13 @@ class SmartMixSliver extends ConsumerWidget {
             Ent.green, market.take(8).toList(), '/market'));
       }
       for (final it in market) { addCard(it); }
-      // ✅ Devise + wallet + B2B
       addExt();
       if (!prefs.isHidden('svc:money')) queue.add((c) => MixMoneyCard(wallet: wallet, onHide: () => hide('svc:money')));
       queue.add((c) => const MixOpportunitiesHeroBand());
     } else if (filter == 'opps') {
       for (final it in opps) { addCard(it); }
       queue.add(sugg(0));
-      // ✅ B2B complet dans le filtre opps
+      // B2B complet dans le filtre opps
       queue.add((c) => const MixOpportunitiesHeroBand());
       queue.add((c) => const MixOpportunitiesStripBand(limit: 5));
       queue.add((c) => const MixOpportunitiesGridBand());
@@ -329,14 +331,12 @@ class SmartMixSliver extends ConsumerWidget {
             Ent.greenDeep, learn.take(8).toList(), '/thix-event'));
       }
       for (final it in learn) { addCard(it); }
-      // ✅ Recette du jour
       addExt();
     } else if (filter == 'videos') {
       queue.add(reels(0));
       if (!prefs.isHidden('svc:thidia')) {
         queue.add((c) => MixThidiaVideosBand(videos: thidia, onHide: () => hide('svc:thidia')));
       }
-      // ✅ Médias tendances + NASA
       addExt();
       if (videos.length + visPosts.length > 8) queue.add(reels(1));
     }
@@ -354,8 +354,6 @@ class SmartMixSliver extends ConsumerWidget {
         entries.add((c) => postBuilder(c, p, first));
         final injectedQueue = (i + 1) % 2 == 0 && q < queue.length;
         if (injectedQueue) entries.add(queue[q++]);
-        // Hook Discovery — uniquement filtre « Tout », jamais juste après
-        // une carte du mix (pas de 2 promos consécutives).
         if (discoveryBuilder != null && filter == 'all' && (i + 1) % 3 == 0 && !injectedQueue) {
           final idx = i;
           entries.add((c) => discoveryBuilder!(c, idx) ?? const SizedBox.shrink());
