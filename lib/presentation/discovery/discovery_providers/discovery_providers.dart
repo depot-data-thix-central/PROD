@@ -176,3 +176,35 @@ final discoveryParticipatedProvider = FutureProvider<Set<String>>((ref) => ref.r
 
 // ─── Dédup session : jamais le même profil/opportunité en boucle ───
 final discoverySeenProvider = StateProvider<Set<String>>((ref) => {});
+// ─── FILE D'ATTENTE DÉCOUVERTE POUR LE FIL (cartes dissoutes, alternées) ───
+final discoveryFeedQueueProvider = FutureProvider.autoDispose<List<DiscoveryItem>>((ref) async {
+  final keep = ref.keepAlive();
+  final t = Timer(const Duration(minutes: 5), keep.close);
+  ref.onDispose(t.cancel);
+  final prefs = await ref.watch(discoveryPrefsProvider.future);
+  final actions = await ref.watch(discoveryActionCountsProvider.future);
+  final feedPrefs = ref.watch(feedPrefsProvider).valueOrNull;
+  final svc = ref.read(discoveryServiceProvider);
+  final kinds = kDiscoveryOrder.where((k) => prefs.enabled.contains(k.name)).toList();
+  if (kinds.isEmpty) return const [];
+  // Chargement parallèle (perf) : 1 requête par module activé
+  final lists = await Future.wait(kinds.map((k) => svc.fetch(
+        k, page: 0, filter: '',
+        localCity: prefs.geoEnabled ? prefs.localCity : null)));
+  // Alternance des catégories (jamais deux cartes du même type à la suite)
+  final merged = <DiscoveryItem>[];
+  final seen = <String>{};
+  var maxLen = 0;
+  for (final l in lists) { if (l.length > maxLen) maxLen = l.length; }
+  for (var i = 0; i < 4 && i < maxLen; i++) {
+    for (final l in lists) {
+      if (i < l.length && seen.add(l[i].saveKey)) merged.add(l[i]);
+    }
+  }
+  // Contenus expirés / masqués exclus → aucun faux actif, aucun espace vide
+  return merged.where((it) {
+    if (it.isExpired) return false;
+    if (feedPrefs != null && feedPrefs.isHidden(it.saveKey)) return false;
+    return true;
+  }).take(14).toList();
+});
