@@ -35,8 +35,8 @@ import 'package:thix_id/presentation/discovery/discovery_pages/discovery_page.da
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'ent_kit.dart';
 import 'providers/people_suggestions_providers.dart';
-import 'providers/hub_external_providers.dart' as ext; // ✅ APIs externes
-import 'providers/hub_opportunities_provider.dart'; // ✅ B2B opportunités
+// ✅ Providers consolidés : APIs externes + B2B + services (wallet, authorities, thidia, vault)
+import 'providers/hub_providers.dart' as hub;
 import 'widgets/create_post_dialog.dart';
 import 'widgets/create_story_dialog.dart';
 import 'widgets/post_card.dart';
@@ -430,7 +430,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     _lastRefreshTime = DateTime.now();
     await Future.wait([_loadStories(), _loadSuggestions()]);
     if (!mounted) return;
-    
+
     // Providers existants
     ref.invalidate(activeLiveSessionsProvider);
     ref.invalidate(hubMixSourcesProvider);
@@ -440,23 +440,22 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.invalidate(talentSuggestionsProvider);
     ref.invalidate(friendSuggestionsProvider);
     ref.invalidate(unreadNotificationsProvider);
-    
-    // ✅ NOUVEAU : providers APIs externes
-    ref.invalidate(ext.hubExternalSnapshotProvider);
-    ref.invalidate(ext.hubMatchesProvider);
-    ref.invalidate(ext.hubEarthquakesProvider);
-    ref.invalidate(ext.hubEphemerisProvider);
-    ref.invalidate(ext.hubNasaApodProvider);
-    ref.invalidate(ext.hubTrendingMediaProvider);
-    ref.invalidate(ext.hubRecipeProvider);
-    ref.invalidate(ext.hubExchangeProvider('USD'));
-    ref.invalidate(ext.hubUserLocationProvider);
-    
-    // ✅ NOUVEAU : providers B2B
-    ref.invalidate(hubUrgentOpportunitiesProvider);
-    ref.invalidate(hubOpportunitiesProvider);
-  }
 
+    // ✅ NOUVEAU : providers APIs externes (via hub_providers)
+    ref.invalidate(hub.hubExternalSnapshotProvider);
+    ref.invalidate(hub.hubMatchesProvider);
+    ref.invalidate(hub.hubEarthquakesProvider);
+    ref.invalidate(hub.hubEphemerisProvider);
+    ref.invalidate(hub.hubNasaApodProvider);
+    ref.invalidate(hub.hubTrendingMediaProvider);
+    ref.invalidate(hub.hubRecipeProvider);
+    ref.invalidate(hub.hubExchangeProvider('USD'));
+    ref.invalidate(hub.hubUserLocationProvider);
+
+    // ✅ NOUVEAU : providers B2B (via hub_providers)
+    ref.invalidate(hub.hubUrgentOpportunitiesProvider);
+    ref.invalidate(hub.hubOpportunitiesProvider);
+  }
   void _selectFeed(String key) {
     if (ref.read(_feedTypeProvider) == key) {
       _scrollToTop();
