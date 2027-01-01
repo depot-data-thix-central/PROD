@@ -1,12 +1,13 @@
 // lib/presentation/network/network_pro_home.dart
 // ─────────────────────────────────────────────────────────────────────────────
 // THIX HUB — Home « Fusion Premium » VERTE (vert NYIKA + noir)
+// + MIX INTELLIGENT : cartes Market/Info/Events/Opps, carrousels, suggestions,
+//   sondages, météo, Reels en MILIEU de flux, filtres, favoris, recherche unifiée.
+// Tokens Ent déplacés dans ent_kit.dart (ré-exportés → imports existants intacts).
 // ─────────────────────────────────────────────────────────────────────────────
-
 import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -14,78 +15,37 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-
 import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/models/network_story.dart';
 import 'package:thix_id/models/network_post.dart';
+import 'package:thix_id/models/network_connection.dart';
 import 'package:thix_id/features/network/data/network_service_provider.dart';
 import 'package:thix_id/features/network/presentation/providers/feed_provider.dart';
 import 'package:thix_id/features/network/presentation/providers/user_profile_providers.dart';
+import 'package:thix_id/features/network/presentation/providers/hub_mix_providers.dart';
 import 'package:thix_id/features/auth/presentation/providers/auth_controller.dart';
 import 'package:thix_id/presentation/chat/providers/presence_provider.dart';
 import 'package:thix_id/presentation/chat/providers/chat_list_provider.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
-
+import 'ent_kit.dart';
 import 'widgets/create_post_dialog.dart';
 import 'widgets/create_story_dialog.dart';
 import 'widgets/post_card.dart';
-import 'widgets/post_card_parts.dart';
 import 'widgets/story_viewer.dart';
 import 'widgets/audio_spaces_strip.dart';
-
+import 'widgets/mix/smart_mix_sliver.dart';
+import 'widgets/mix/language_sheet.dart';
+import 'widgets/mix/unified_search_sheet.dart';
+import 'widgets/mix/mix_quick_sheet.dart' show showSavedItemsSheet, showAvailabilitySheet;
+import 'widgets/mix/mix_cards.dart' show mixAvailability;
 import 'package:thix_id/presentation/network/live/create_audio_space_sheet.dart';
 
-// ════════════════════════════════════════════════════════════════════════════
-// DESIGN TOKENS
-// ════════════════════════════════════════════════════════════════════════════
-class Ent {
-  Ent._();
-  static const Color green = Color(0xFF16A34A);
-  static const Color greenDeep = Color(0xFF15803D);
-  static const Color greenSoft = Color(0xFF4ADE80);
-  static const Color greenPale = Color(0xFFDCFCE7);
-  static const Color ink = Color(0xFF0A0A0B);
-  static const Color inkSoft = Color(0xFF1F2023);
-  static const Color zinc = Color(0xFF6B7280);
-  static const Color zincLight = Color(0xFF9CA3AF);
-  static const Color mist = Color(0xFFE5E7EB);
-  static const Color live = Color(0xFFE5484D);
-  static const Color success = green;
-  static const Color gold = green;
-  static const Color goldDeep = greenDeep;
-  static const Color blue = green;
-  static const Color blueDeep = greenDeep;
-  static const Color rose = Color(0xFFFBE9EC);
-  static const Color mint = Color(0xFFE5F6EB);
-  static const Color amber = Color(0xFFFDF3E0);
-  static const Color lilas = Color(0xFFF3E8FF);
-  static const LinearGradient brandGradient = LinearGradient(
-    colors: [Color(0xFF22C55E), greenDeep],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-  static const double rSm = 10, rMd = 14, rLg = 16, rXl = 20, rPill = 28;
-  static const double s1 = 4, s2 = 8, s3 = 12, s4 = 16, s5 = 24, s6 = 32;
-  static const double hitMin = 36;
-  static List<BoxShadow> shadow(Color base, {double a = 0.05, double blur = 12, double y = 3}) =>
-      [BoxShadow(color: base.withValues(alpha: a), blurRadius: blur, offset: Offset(0, y))];
-  static Color surface(BuildContext c) =>
-      Theme.of(c).brightness == Brightness.dark ? const Color(0xFF0E0F11) : const Color(0xFFF4F8F5);
-  static Color card(BuildContext c) =>
-      Theme.of(c).brightness == Brightness.dark ? const Color(0xFF17181C) : Colors.white;
-  static Color textMain(BuildContext c) =>
-      Theme.of(c).brightness == Brightness.dark ? const Color(0xFFF5F6F7) : ink;
-  static Color textSecondary(BuildContext c) =>
-      Theme.of(c).brightness == Brightness.dark ? zincLight : zinc;
-  static Color hairline(BuildContext c) =>
-      Theme.of(c).brightness == Brightness.dark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE7E9EE);
-  static const Gradient storyRing = LinearGradient(
-    colors: [Color(0xFF22C55E), greenSoft, greenDeep],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-}
+// Ré-export : tous les fichiers qui importent la home pour `Ent` continuent de fonctionner.
+export 'ent_kit.dart';
 
+// ════════════════════════════════════════════════════════════════════════════
+// DESIGN TOKENS → déplacés dans ent_kit.dart (classe Ent + helper tr)
+// ════════════════════════════════════════════════════════════════════════════
 String _t(AppLocalizations l10n, String key, String fb, {List<String>? args}) {
   final v = l10n.t(key, args: args);
   return (v.isEmpty || v == key) ? fb : v;
@@ -492,6 +452,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     _lastRefreshTime = DateTime.now();
     await Future.wait([_loadStories(), _loadSuggestions()]);
     ref.invalidate(activeLiveSessionsProvider);
+    ref.invalidate(hubMixSourcesProvider);
+    ref.invalidate(weatherProvider);
   }
 
   Future<void> _openCreateStory() async {
@@ -514,6 +476,11 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   }
 
   void _openChat() { HapticFeedback.selectionClick(); try { context.go('/chat'); } catch (e) { debugPrint('[Nav] Chat error: $e'); } }
+
+  // ─── MIX INTELLIGENT : langue, recherche unifiée, favoris ───
+  void _openLanguageSheet() { HapticFeedback.selectionClick(); showLanguageSheet(context); }
+  void _openUnifiedSearch() { HapticFeedback.selectionClick(); showUnifiedSearchSheet(context); }
+  void _openSavedSheet() { HapticFeedback.selectionClick(); showSavedItemsSheet(context); }
 
   void _scrollStoriesToEnd() {
     if (!_storyController.hasClients) return;
@@ -595,17 +562,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     final liveHostIds = liveSessions.map((s) => s['host_id']?.toString() ?? '').where((id) => id.isNotEmpty).toSet();
     final onlineIds = ref.watch(presenceProvider).onlineUserIds;
     final unreadChats = ref.watch(chatListProvider).totalUnread;
-    final feedPosts = feedAsync.valueOrNull ?? const <NetworkPost>[];
     final barsVisible = ref.watch(_navVisibleProvider);
-
     if (currentUser == null) {
       return Scaffold(backgroundColor: Ent.surface(context), body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const _ThixLogo(size: 52), const SizedBox(height: Ent.s3), const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Ent.green))])));
     }
-
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dividerColor = Ent.hairline(context);
     final topPad = MediaQuery.of(context).padding.top + 56;
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) { if (didPop) return; context.go('/'); },
@@ -637,7 +600,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                   SliverToBoxAdapter(child: SizedBox(height: topPad)),
                   SliverToBoxAdapter(child: _buildStories(l10n, currentUser.id, liveHostIds, currentUser.photoUrl, onlineIds)),
                   SliverToBoxAdapter(child: _buildComposer(l10n, currentUser.photoUrl, currentUser.id)),
-                  if (feedPosts.any((p) => p.hasVideos && p.videoUrls.isNotEmpty)) SliverToBoxAdapter(child: _buildReels(l10n, feedPosts)),
+                  // ⛔ Reels retirés du haut → intégrés au MILIEU du flux par SmartMixSliver.
                   SliverToBoxAdapter(child: _buildHeroStatut(l10n, currentUser.id, currentUser.photoUrl)),
                   SliverToBoxAdapter(child: _buildStatsChips(liveSessions.length, ref.watch(_suggestionsProvider).length, ref.watch(_storiesProvider).length)),
                   SliverToBoxAdapter(child: _buildAppsRail(l10n)),
@@ -647,21 +610,20 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                   feedAsync.when(
                     loading: () => SliverToBoxAdapter(child: _buildShimmerFeed(context, dividerColor)),
                     error: (e, _) => SliverToBoxAdapter(child: ColoredBox(color: Ent.card(context), child: Padding(padding: const EdgeInsets.all(Ent.s5), child: Center(child: Text(_t(l10n, 'network_error_generic', 'Erreur : $e', args: ['$e']), style: ThixPolicy.bodyStyle.copyWith(color: Ent.live, fontSize: 12.5)))))),
-                    data: (posts) {
-                      if (posts.isEmpty) return SliverToBoxAdapter(child: ColoredBox(color: Ent.card(context), child: _buildEmpty(l10n)));
-                      return SliverList.builder(
-                        itemCount: posts.length,
-                        itemBuilder: (c, i) {
-                          final post = posts[i];
-                          return Column(
-                            children: [
-                              if (i > 0) Container(height: 1, color: dividerColor),
-                              ColoredBox(color: Ent.card(context), child: _AuthorPostPager(key: ValueKey(post.id), post: post, currentProfileId: currentUser.id, isFirst: i == 0, onComment: _openComments, onShare: (p) => _showShareSheet(l10n, p), onDelete: (id) => ref.read(feedProvider.notifier).deletePost(id))),
-                            ],
-                          );
-                        },
-                      );
-                    },
+                    data: (posts) => SmartMixSliver(
+                      posts: posts,
+                      suggestions: ref.watch(_suggestionsProvider).whereType<NetworkConnection>().toList(),
+                      currentUserId: currentUser.id,
+                      onConnect: _connect,
+                      emptyState: ColoredBox(color: Ent.card(context), child: _buildEmpty(l10n)),
+                      postBuilder: (c, post, isFirst) => ColoredBox(
+                        color: Ent.card(c),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          if (!isFirst) Container(height: 1, color: dividerColor),
+                          _AuthorPostPager(key: ValueKey(post.id), post: post, currentProfileId: currentUser.id, isFirst: isFirst, onComment: _openComments, onShare: (p) => _showShareSheet(l10n, p), onDelete: (id) => ref.read(feedProvider.notifier).deletePost(id)),
+                        ]),
+                      ),
+                    ),
                   ),
                   const SliverToBoxAdapter(child: SizedBox(height: 110)),
                 ],
@@ -669,7 +631,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
             ),
             Positioned(
               top: 0, left: 0, right: 0,
-              child: AnimatedSlide(duration: const Duration(milliseconds: 240), curve: Curves.easeInOutCubic, offset: barsVisible ? Offset.zero : const Offset(0, -1.2), child: AnimatedOpacity(duration: const Duration(milliseconds: 180), opacity: barsVisible ? 1 : 0, child: IgnorePointer(ignoring: !barsVisible, child: _buildHeader(l10n, unreadChats)))),
+              child: AnimatedSlide(duration: const Duration(milliseconds: 240), curve: Curves.easeInOutCubic, offset: barsVisible ? Offset.zero : const Offset(0, -1.2), child: AnimatedOpacity(duration: const Duration(milliseconds: 180), opacity: barsVisible ? 1 : 0, child: IgnorePointer(ignoring: !barsVisible, child: _buildHeader(l10n)))),
             ),
             Positioned(
               left: 0, right: 0, bottom: 0,
@@ -681,7 +643,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  Widget _buildHeader(AppLocalizations l10n, int unreadChats) {
+  Widget _buildHeader(AppLocalizations l10n) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final top = MediaQuery.of(context).padding.top;
     return ClipRect(
@@ -704,7 +666,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                 const SizedBox(width: Ent.s3),
                 Expanded(
                   child: GestureDetector(
-                    onTap: () => _safePush('/network/search'),
+                    onTap: _openUnifiedSearch,
                     child: Container(
                       height: 36,
                       padding: const EdgeInsets.symmetric(horizontal: Ent.s3),
@@ -720,7 +682,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                 const SizedBox(width: Ent.s2),
                 _HeaderBtn(icon: Icons.notifications_none_rounded, badgeDot: true, onTap: () => _safePush('/network/notifications')),
                 const SizedBox(width: Ent.s2),
-                _HeaderBtn(icon: Icons.messenger_outline_rounded, badgeCount: unreadChats, onTap: _openChat),
+                // ✅ Messages retiré du haut → bouton Langue (sélecteur multilingue).
+                _HeaderBtn(icon: Icons.translate_rounded, onTap: _openLanguageSheet),
               ],
             ),
           ),
@@ -777,9 +740,16 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
       child: Column(
         children: [
           Row(children: [
+            // ✅ Avatar + badge de statut de disponibilité discret (Ouvert / Recrute / Services).
             GestureDetector(
               onTap: () => _safePush('/network/profile/$currentUserId'),
-              child: Container(width: 42, height: 42, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ent.green, width: 2)), child: ClipOval(child: (avatarUrl != null && avatarUrl.isNotEmpty) ? CachedNetworkImage(imageUrl: avatarUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: Ent.greenPale, child: const Icon(Icons.person_rounded, size: 21, color: Ent.greenDeep))) : Container(color: Ent.greenPale, child: const Icon(Icons.person_rounded, size: 21, color: Ent.greenDeep)))),
+              child: Stack(clipBehavior: Clip.none, children: [
+                Container(width: 42, height: 42, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Ent.green, width: 2)), child: ClipOval(child: (avatarUrl != null && avatarUrl.isNotEmpty) ? CachedNetworkImage(imageUrl: avatarUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: Ent.greenPale, child: const Icon(Icons.person_rounded, size: 21, color: Ent.greenDeep))) : Container(color: Ent.greenPale, child: const Icon(Icons.person_rounded, size: 21, color: Ent.greenDeep)))),
+                Positioned(right: -3, bottom: -3, child: GestureDetector(
+                  onTap: () => showAvailabilitySheet(context),
+                  child: Container(width: 17, height: 17, decoration: BoxDecoration(color: Ent.card(context), shape: BoxShape.circle, border: Border.all(color: Ent.green, width: 1.2)), child: Icon(mixAvailability(ref.watch(myAvailabilityProvider).valueOrNull).icon, size: 10, color: Ent.green)),
+                )),
+              ]),
             ),
             const SizedBox(width: Ent.s3),
             Expanded(
@@ -813,55 +783,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  Widget _buildReels(AppLocalizations l10n, List<NetworkPost> posts) {
-    final reels = posts.where((p) => p.hasVideos && p.videoUrls.isNotEmpty).take(10).toList();
-    if (reels.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: Row(children: [
-              Container(padding: const EdgeInsets.all(5), decoration: BoxDecoration(color: Ent.ink, borderRadius: BorderRadius.circular(9)), child: const Icon(Icons.movie_filter_rounded, size: 13, color: Colors.white)),
-              const SizedBox(width: 7),
-              Text(_t(l10n, 'nyika_reels', 'Reels'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Ent.textMain(context), letterSpacing: -0.2)),
-              const Spacer(),
-              GestureDetector(onTap: () => _safePush('/thix-media'), child: Text(_t(l10n, 'nyika_see_all', 'Tout voir'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Ent.green, decoration: TextDecoration.underline))),
-            ]),
-          ),
-          SizedBox(
-            height: 148,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              itemCount: reels.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (c, i) {
-                final post = reels[i];
-                final url = post.videoUrls.first;
-                final caption = pcPlainText(post.content).split('\n').first;
-                return GestureDetector(
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PcFullScreenVideoPlayer(videoUrl: url))),
-                  child: Container(
-                    width: 92,
-                    decoration: BoxDecoration(color: Ent.ink, borderRadius: BorderRadius.circular(14), boxShadow: Ent.shadow(Ent.ink, a: 0.18, blur: 10, y: 4)),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(fit: StackFit.expand, children: [
-                      PcVideoThumbTile(videoUrl: url, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PcFullScreenVideoPlayer(videoUrl: url)))),
-                      Positioned(top: 5, right: 5, child: Container(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(7)), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.bolt_rounded, size: 9, color: Colors.white), const SizedBox(width: 2), Text(pcCount(post.likesCount), style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800))]))),
-                      Positioned(left: 6, right: 6, bottom: 6, child: Text(caption.isEmpty ? 'Reel' : caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700, height: 1.2, shadows: [Shadow(color: Colors.black54, blurRadius: 4)]))),
-                    ]),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // ⛔ _buildReels supprimé : les Reels vivent désormais dans MixReelsBand,
+  //    injectés en MILIEU de flux par SmartMixSliver (avec les vidéos THIX Dia).
 
   Widget _buildHeroStatut(AppLocalizations l10n, String currentUserId, String? avatarUrl) {
     final stories = ref.watch(_storiesProvider);
@@ -1053,16 +976,69 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
+  // ✅ Fil d'actualité : filtres du MIX INTELLIGENT + accès Favoris + filtres source existants.
   Widget _buildFeedHeader(AppLocalizations l10n) {
     final feedType = ref.watch(_feedTypeProvider);
+    final mixFilter = ref.watch(mixFilterProvider);
+    final savedCount = ref.watch(savedItemsProvider).valueOrNull?.length ?? 0;
     final filters = {'foryou': _t(l10n, 'network_filter_foryou', 'Pour vous'), 'network': _t(l10n, 'network_filter_network', 'Réseau'), 'recent': _t(l10n, 'network_filter_recent', 'Récents'), 'popular': _t(l10n, 'network_filter_popular', 'Populaires')};
+    final mixTabs = {
+      'all': (Icons.auto_awesome_rounded, _t(l10n, 'mix_all', 'Tout')),
+      'news': (Icons.newspaper_rounded, _t(l10n, 'mix_news', 'Actualités')),
+      'market': (Icons.storefront_rounded, _t(l10n, 'mix_market', 'Market')),
+      'opps': (Icons.work_outline_rounded, _t(l10n, 'mix_opps', 'Opportunités')),
+      'learning': (Icons.school_rounded, _t(l10n, 'mix_learning', 'Formations')),
+      'videos': (Icons.play_circle_rounded, _t(l10n, 'mix_videos', 'Vidéos')),
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(_t(l10n, 'nyika_feed_title', "Fil d'actualité"), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: Ent.textMain(context), letterSpacing: -0.2)),
+        Row(children: [
+          Text(_t(l10n, 'nyika_feed_title', "Fil d'actualité"), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: Ent.textMain(context), letterSpacing: -0.2)),
+          const Spacer(),
+          GestureDetector(
+            onTap: _openSavedSheet,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(color: Ent.greenPale, borderRadius: BorderRadius.circular(Ent.rPill)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.bookmark_rounded, size: 11, color: Ent.greenDeep),
+                const SizedBox(width: 4),
+                Text('$savedCount', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Ent.greenDeep)),
+              ]),
+            ),
+          ),
+        ]),
         const SizedBox(height: 7),
         SizedBox(
-          height: 28,
+          height: 30,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: mixTabs.entries.map((e) {
+              final active = mixFilter == e.key;
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: GestureDetector(
+                  onTap: () { if (active) return; ref.read(mixFilterProvider.notifier).state = e.key; HapticFeedback.lightImpact(); },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(gradient: active ? Ent.brandGradient : null, color: active ? null : Ent.card(context), borderRadius: BorderRadius.circular(Ent.rPill), border: Border.all(color: active ? Ent.green : Ent.hairline(context))),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(e.value.$1, size: 11, color: active ? Colors.white : Ent.textSecondary(context)),
+                      const SizedBox(width: 4),
+                      Text(e.value.$2, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: active ? Colors.white : Ent.textSecondary(context))),
+                    ]),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 26,
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: filters.entries.map((e) {
@@ -1082,7 +1058,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                     padding: const EdgeInsets.symmetric(horizontal: 11),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(color: active ? Ent.green : Ent.card(context), borderRadius: BorderRadius.circular(Ent.rPill), border: Border.all(color: active ? Ent.green : Ent.hairline(context), width: 1)),
-                    child: Text(e.value, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: active ? Colors.white : Ent.textSecondary(context))),
+                    child: Text(e.value, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: active ? Colors.white : Ent.textSecondary(context))),
                   ),
                 ),
               );
@@ -1203,6 +1179,7 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
   double _dx = 0;
   int _moveDir = 0;
   String get _currentId => _shownId ?? widget.post.id;
+
   List<NetworkPost> _merged() {
     final authorPosts = ref.read(userPostsProvider(widget.post.userId)).valueOrNull ?? const <NetworkPost>[];
     final list = <NetworkPost>[widget.post];
@@ -1210,6 +1187,7 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return list;
   }
+
   void _go(int dir) {
     final posts = _merged();
     if (posts.length < 2) return;
@@ -1219,6 +1197,7 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
     HapticFeedback.selectionClick();
     setState(() { _moveDir = dir; _shownId = posts[next].id; _dx = 0; });
   }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(userPostsProvider(widget.post.userId));
