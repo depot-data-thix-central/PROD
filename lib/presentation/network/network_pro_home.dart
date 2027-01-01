@@ -1,9 +1,7 @@
 // lib/presentation/network/network_pro_home.dart
 // ─────────────────────────────────────────────────────────────────────────────
-// THIX HUB — Home « Fusion Premium v2 » (White Glass / Social Network)
-// Palette : Blanc verre dépoli, noir/gris, zéro surcharge bleue.
-// Top allégé : Stories + Composer compact + Hub Strip + Radar compact.
-// Bottom Nav : 5 onglets avec labels explicites.
+// THIX HUB — Home sociale : blanc, verre dépoli, texte noir / gris.
+// Haut de page allégé, Radar compact, navigation avec libellés.
 // ─────────────────────────────────────────────────────────────────────────────
 import 'dart:async';
 import 'dart:math';
@@ -50,16 +48,17 @@ String _t(AppLocalizations l10n, String key, String fb, {List<String>? args}) {
   return (v.isEmpty || v == key) ? fb : v;
 }
 
-// ─── TOKENS LOCAUX WHITE GLASS ───────────────────────────────────────────────
-class _SG {
-  static const ink = Color(0xFF111827);
-  static const grey = Color(0xFF6B7280);
-  static const greyLight = Color(0xFF9CA3AF);
-  static const surface = Color(0xFFF6F7F9);
-  static const white = Colors.white;
-  static const hairline = Color(0xFFE5E7EB);
-  static const accent = Color(0xFF111827); // noir élégant
-  static const live = Color(0xFFEF4444);
+// ════════════════════════════════════════════════════════════════════════════
+// PALETTE NEUTRE
+// ════════════════════════════════════════════════════════════════════════════
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -102,8 +101,7 @@ final _loadingStoriesProvider = StateProvider<bool>((ref) => true);
 final _feedTypeProvider = StateProvider<String>((ref) => 'foryou');
 final _suggestionsProvider = StateProvider<List<dynamic>>((ref) => []);
 final _navVisibleProvider = StateProvider<bool>((ref) => true);
-final _focusModeProvider = StateProvider<bool>((ref) => false); // Mode fil épuré
-final _userNoteProvider = StateProvider<String>((ref) => 'Dispo pour collaborer ✨');
+final _focusModeProvider = StateProvider<bool>((ref) => false);
 
 final activeLiveSessionsProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) async* {
   try {
@@ -117,7 +115,7 @@ final activeLiveSessionsProvider = StreamProvider.autoDispose<List<Map<String, d
 });
 
 // ════════════════════════════════════════════════════════════════════════════
-// VERRE DÉPOLI BLANC (Glass)
+// COMPOSANTS PUBLICS
 // ════════════════════════════════════════════════════════════════════════════
 class EntGlass extends StatelessWidget {
   final Widget child;
@@ -126,10 +124,10 @@ class EntGlass extends StatelessWidget {
   final double blur;
   final EdgeInsetsGeometry? padding;
   final Color? tint;
-  const EntGlass({super.key, required this.child, this.radius = Ent.rLg, this.alpha = 0.78, this.blur = 18, this.padding, this.tint});
+  const EntGlass({super.key, required this.child, this.radius = Ent.rLg, this.alpha = 0.78, this.blur = 20, this.padding, this.tint});
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
@@ -137,26 +135,17 @@ class EntGlass extends StatelessWidget {
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: (tint ?? (isDark ? const Color(0xFF17181C) : Colors.white)).withValues(alpha: isDark ? 0.82 : alpha),
+            color: (tint ?? _Ui.bg(context)).withValues(alpha: alpha),
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.95),
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.05), blurRadius: 18, offset: const Offset(0, 4)),
-            ],
+            border: Border.all(color: _Ui.line(context)),
           ),
-          child: child,
+          child: Material(type: MaterialType.transparency, child: child),
         ),
       ),
     );
   }
 }
 
-// ════════════════════════════════════════════════════════════════════════════
-// AVATAR (épuré, anneau neutre)
-// ════════════════════════════════════════════════════════════════════════════
 class EntAvatar extends StatelessWidget {
   final double size;
   final String? imageUrl;
@@ -164,45 +153,22 @@ class EntAvatar extends StatelessWidget {
   final bool showRing;
   final bool ringSeen;
   const EntAvatar({super.key, required this.size, this.imageUrl, this.isLive = false, this.showRing = false, this.ringSeen = false});
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    Widget avatar = Container(
+    final ring = isLive ? _Ui.live : (showRing && !ringSeen ? _Ui.text(context) : _Ui.line(context));
+    final fallback = Container(color: _Ui.soft(context), child: Icon(Icons.person_rounded, size: size * 0.5, color: _Ui.grey(context)));
+    return Container(
       width: size,
       height: size,
-      padding: showRing ? const EdgeInsets.all(2) : EdgeInsets.zero,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: (showRing && !ringSeen && !isLive)
-            ? const LinearGradient(colors: [Color(0xFF111827), Color(0xFF6B7280)])
-            : null,
-        color: (showRing && !ringSeen && !isLive) ? null : const Color(0xFFE5E7EB),
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: isLive ? _SG.live : (isDark ? const Color(0xFF17181C) : Colors.white), width: 1.6),
-        ),
-        child: ClipOval(
-          child: (imageUrl != null && imageUrl!.isNotEmpty)
-              ? CachedNetworkImage(
-                  imageUrl: imageUrl!,
-                  fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(color: const Color(0xFFF3F4F6)),
-                  errorWidget: (_, __, ___) => const Icon(Icons.person_rounded, color: _SG.greyLight),
-                )
-              : const Icon(Icons.person_rounded, color: _SG.greyLight),
-        ),
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ring, width: isLive || showRing ? 2 : 1)),
+      child: ClipOval(
+        child: (imageUrl != null && imageUrl!.isNotEmpty)
+            ? CachedNetworkImage(imageUrl: imageUrl!, fit: BoxFit.cover, placeholder: (_, __) => fallback, errorWidget: (_, __, ___) => fallback)
+            : fallback,
       ),
     );
-    if (isLive) {
-      return Container(
-        padding: const EdgeInsets.all(2),
-        decoration: const BoxDecoration(shape: BoxShape.circle, color: _SG.live),
-        child: avatar,
-      );
-    }
-    return avatar;
   }
 }
 
@@ -216,98 +182,35 @@ class EntStoryCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onAdd;
   const EntStoryCard({super.key, required this.isMe, required this.hasStory, this.isLive = false, required this.name, this.coverUrl, this.avatarUrl, required this.onTap, this.onAdd});
+
   @override
   Widget build(BuildContext context) {
-    final bg = (coverUrl != null && coverUrl!.isNotEmpty) ? coverUrl : (avatarUrl != null && avatarUrl!.isNotEmpty ? avatarUrl : null);
+    final bg = (coverUrl != null && coverUrl!.isNotEmpty) ? coverUrl! : (avatarUrl ?? '');
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 100,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 10, offset: const Offset(0, 3))],
-        ),
-        child: Stack(children: [
-          Positioned.fill(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: bg != null
-                  ? CachedNetworkImage(imageUrl: bg, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: const Color(0xFFE5E7EB)))
-                  : Container(color: const Color(0xFFE5E7EB)),
-            ),
-          ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withValues(alpha: 0.65)]),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(Ent.rMd),
+        child: SizedBox(
+          width: 104,
+          child: Stack(fit: StackFit.expand, children: [
+            if (bg.isNotEmpty) CachedNetworkImage(imageUrl: bg, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: _Ui.soft(context))) else Container(color: _Ui.soft(context)),
+            const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87]))),
+            Positioned(top: 8, left: 8, child: EntAvatar(size: 32, imageUrl: avatarUrl, isLive: isLive, showRing: !isMe)),
+            if (isMe)
+              Positioned(
+                top: 26,
+                left: 26,
+                child: GestureDetector(
+                  onTap: onAdd,
+                  child: Container(width: 20, height: 20, decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black, border: Border.all(color: Colors.white, width: 1.5)), child: const Icon(Icons.add_rounded, size: 12, color: Colors.white)),
+                ),
               ),
-            ),
-          ),
-          Positioned(top: 8, left: 8, child: EntAvatar(size: 28, imageUrl: avatarUrl, isLive: isLive, showRing: !isMe && !isLive)),
-          Positioned(
-            bottom: 8, left: 8, right: 8,
-            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11)),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// LOGO THIX (Noir/Blanc minimal)
-// ════════════════════════════════════════════════════════════════════════════
-class _ThixLogo extends StatelessWidget {
-  final double size;
-  const _ThixLogo({this.size = 34});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: _SG.ink,
-        borderRadius: BorderRadius.circular(size * 0.30),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
-      child: Stack(children: [
-        Center(child: Text('T', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: size * 0.52, height: 1))),
-        Positioned(
-          top: size * 0.16, right: size * 0.16,
-          child: Container(width: size * 0.13, height: size * 0.13, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+            Positioned(bottom: 8, left: 8, right: 8, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ThixPolicy.captionStyle.copyWith(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11.5))),
+          ]),
         ),
-      ]),
+      ),
     );
   }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// RADAR ART (Noir/Gris)
-// ════════════════════════════════════════════════════════════════════════════
-class _RadarArt extends StatelessWidget {
-  final double size;
-  final Color color;
-  const _RadarArt({this.size = 26, this.color = _SG.ink});
-  @override
-  Widget build(BuildContext context) => SizedBox(width: size, height: size, child: CustomPaint(painter: _RadarPainter(color)));
-}
-
-class _RadarPainter extends CustomPainter {
-  final Color color;
-  _RadarPainter(this.color);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.6;
-    final c = size.center(Offset.zero);
-    for (final f in [0.46, 0.30, 0.15]) {
-      canvas.drawCircle(c, size.width * f, stroke);
-    }
-    final needle = Paint()..color = color..strokeWidth = 1.8..strokeCap = StrokeCap.round;
-    canvas.drawLine(c, c + Offset(size.width * 0.32, -size.width * 0.32), needle);
-  }
-  @override
-  bool shouldRepaint(covariant _RadarPainter old) => old.color != color;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -321,14 +224,13 @@ class NetworkProHome extends ConsumerStatefulWidget {
 
 class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticKeepAliveClientMixin {
   final ScrollController _scrollController = ScrollController();
-  final ScrollController _storyController = ScrollController();
+  final ValueNotifier<bool> _showTop = ValueNotifier<bool>(false);
+  final Set<String> _dismissed = <String>{};
   DateTime? _lastRefreshTime;
   static const _refreshCooldown = Duration(seconds: 60);
   bool _isLoadingMore = false;
   bool _scanning = false;
-  int _activeNav = 0;
   Timer? _scrollDebounce;
-  Timer? _navStopTimer;
   Timer? _suggestionTimer;
   int _suggestionRefreshCount = 0;
   static const int _maxSuggestions = 100;
@@ -344,34 +246,60 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _showTop.dispose();
+    _scrollDebounce?.cancel();
+    _suggestionTimer?.cancel();
+    super.dispose();
+  }
+
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
+    final bars = ref.read(_navVisibleProvider.notifier);
+    if (pos.pixels <= 80 || pos.userScrollDirection == ScrollDirection.forward) {
+      bars.state = true;
+    } else if (pos.userScrollDirection == ScrollDirection.reverse) {
+      bars.state = false;
+    }
+    _showTop.value = pos.pixels > 900;
+
     _scrollDebounce?.cancel();
     _scrollDebounce = Timer(const Duration(milliseconds: 150), () {
+      if (!mounted || !_scrollController.hasClients) return;
       if (pos.pixels >= pos.maxScrollExtent - 700 && !_isLoadingMore) {
         final notifier = ref.read(feedProvider.notifier);
         if (!ref.read(feedProvider).isLoading && notifier.hasMore) {
           _isLoadingMore = true;
-          notifier.loadMore().whenComplete(() { if (mounted) _isLoadingMore = false; });
+          notifier.loadMore().whenComplete(() {
+            if (mounted) _isLoadingMore = false;
+          });
         }
       }
-      final dir = pos.userScrollDirection;
-      final bars = ref.read(_navVisibleProvider.notifier);
-      if (dir == ScrollDirection.reverse) { if (bars.state) bars.state = false; }
-      else if (dir == ScrollDirection.forward) { if (!bars.state) bars.state = true; }
-    });
-    _navStopTimer?.cancel();
-    _navStopTimer = Timer(const Duration(milliseconds: 250), () {
-      if (mounted) { final bars = ref.read(_navVisibleProvider.notifier); if (!bars.state) bars.state = true; }
     });
   }
 
+  void _scrollToTop() {
+    if (!_scrollController.hasClients) return;
+    _scrollController.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+  }
+
+  void _onHomeTap() {
+    if (_scrollController.hasClients && _scrollController.offset > 40) {
+      _scrollToTop();
+    } else {
+      _onRefresh();
+    }
+  }
+
+  // ─── Données ───
   Future<void> _init() async {
     final now = DateTime.now();
     final needsRefresh = _lastRefreshTime == null || now.difference(_lastRefreshTime!) > _refreshCooldown;
-    final feedType = ref.read(_feedTypeProvider);
-    await ref.read(feedProvider.notifier).loadFeed(feedType: feedType, force: needsRefresh);
+    await ref.read(feedProvider.notifier).loadFeed(feedType: ref.read(_feedTypeProvider), force: needsRefresh);
+    if (!mounted) return;
     if (needsRefresh) _lastRefreshTime = now;
     await Future.wait([_loadStories(), _loadSuggestions()]);
   }
@@ -379,35 +307,44 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   Future<void> _loadStories() async {
     try {
       final data = await ref.read(networkServiceProvider).getActiveStories();
+      if (!mounted) return;
       ref.read(_storiesProvider.notifier).state = data;
-      ref.read(_loadingStoriesProvider.notifier).state = false;
     } catch (e) {
       debugPrint('[Stories] Load error: $e');
-      ref.read(_loadingStoriesProvider.notifier).state = false;
     }
+    if (mounted) ref.read(_loadingStoriesProvider.notifier).state = false;
   }
 
   Future<void> _loadSuggestions() async {
     try {
       final data = await ref.read(networkServiceProvider).getSuggestedConnections(limit: 30);
-      final current = ref.read(_suggestionsProvider);
-      final merged = [...current, ...data].take(_maxSuggestions).toList();
-      ref.read(_suggestionsProvider.notifier).state = merged;
+      if (!mounted) return;
+      final byId = <String, dynamic>{};
+      for (final s in [...ref.read(_suggestionsProvider), ...data]) {
+        byId['${s.id}'] = s;
+      }
+      ref.read(_suggestionsProvider.notifier).state = byId.values.take(_maxSuggestions).toList();
       _shuffleSuggestions();
       _suggestionTimer?.cancel();
       if (_suggestionRefreshCount < _maxSuggestionRefreshes) {
         _suggestionTimer = Timer.periodic(const Duration(minutes: 1), (_) {
           _suggestionRefreshCount++;
-          if (_suggestionRefreshCount >= _maxSuggestionRefreshes) _suggestionTimer?.cancel();
-          else _shuffleSuggestions();
+          if (_suggestionRefreshCount >= _maxSuggestionRefreshes) {
+            _suggestionTimer?.cancel();
+          } else {
+            _shuffleSuggestions();
+          }
         });
       }
-    } catch (e) { debugPrint('[Suggestions] Load error: $e'); }
+    } catch (e) {
+      debugPrint('[Suggestions] Load error: $e');
+    }
   }
 
   void _shuffleSuggestions() {
+    if (!mounted) return;
     final suggestions = ref.read(_suggestionsProvider);
-    if (suggestions.isEmpty || !mounted) return;
+    if (suggestions.isEmpty) return;
     final list = List<dynamic>.from(suggestions)..shuffle(Random());
     ref.read(_suggestionsProvider.notifier).state = list.take(10).toList();
   }
@@ -418,7 +355,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     setState(() => _scanning = true);
     ref.read(_suggestionsProvider.notifier).state = [];
     await _loadSuggestions();
-    await Future.delayed(const Duration(milliseconds: 700));
+    await Future.delayed(const Duration(milliseconds: 500));
     if (mounted) setState(() => _scanning = false);
   }
 
@@ -429,32 +366,20 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.read(_suggestionsProvider.notifier).state = ref.read(_suggestionsProvider).where((s) => '${s.id}' != id).toList();
     try {
       await ref.read(networkServiceProvider).sendConnectionRequest(id);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: _SG.ink,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-        content: Text('Demande envoyée à $name'),
-      ));
+      if (mounted) _toast('Demande envoyée à $name');
     } catch (e) {
       debugPrint('[Radar] connect error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: _SG.live,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-          content: const Text('Connexion impossible. Réessayez.'),
-        ));
-      }
+      if (mounted) _toast('Connexion impossible. Réessayez.', error: true);
     }
   }
 
   Future<void> _onRefresh() async {
     HapticFeedback.mediumImpact();
-    final feedType = ref.read(_feedTypeProvider);
-    await ref.read(feedProvider.notifier).loadFeed(feedType: feedType, force: true);
+    await ref.read(feedProvider.notifier).loadFeed(feedType: ref.read(_feedTypeProvider), force: true);
+    if (!mounted) return;
     _lastRefreshTime = DateTime.now();
     await Future.wait([_loadStories(), _loadSuggestions()]);
+    if (!mounted) return;
     ref.invalidate(activeLiveSessionsProvider);
     ref.invalidate(hubMixSourcesProvider);
     ref.invalidate(weatherProvider);
@@ -462,1032 +387,409 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.invalidate(discoverySectionProvider);
   }
 
-  Future<void> _openCreateStory() async {
-    final ok = await CreateStoryDialog.show(context);
-    if (ok == true && mounted) { HapticFeedback.mediumImpact(); await _loadStories(); }
+  void _selectFeed(String key) {
+    if (ref.read(_feedTypeProvider) == key) {
+      _scrollToTop();
+      return;
+    }
+    HapticFeedback.selectionClick();
+    ref.read(_feedTypeProvider.notifier).state = key;
+    ref.read(feedProvider.notifier).loadFeed(feedType: key, force: true);
+    _lastRefreshTime = DateTime.now();
+    _scrollToTop();
   }
 
-  void _openCreatePost() { HapticFeedback.selectionClick(); CreatePostDialog.show(context); }
+  // ─── Actions ───
+  void _toast(String message, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: error ? _Ui.live : const Color(0xFF111111),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
+      content: Text(message, style: const TextStyle(color: Colors.white)),
+    ));
+  }
+
+  Future<void> _openCreateStory() async {
+    final ok = await CreateStoryDialog.show(context);
+    if (ok == true && mounted) await _loadStories();
+  }
+
+  void _openCreatePost() {
+    HapticFeedback.selectionClick();
+    CreatePostDialog.show(context);
+  }
 
   void _openCreateAudioSpace() {
     showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: Colors.transparent, builder: (_) => const CreateAudioSpaceSheet());
   }
 
-  void _safePush(String path) { if (!mounted) return; try { context.push(path); } catch (e) { debugPrint('[Nav] Push error: $e'); } }
+  void _openStories(List<NetworkStory> stories) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => StoryViewer(stories: stories, initialIndex: 0)));
+  }
+
+  void _openDiscover() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiscoveryPage()));
+  }
+
+  void _safePush(String path) {
+    if (!mounted) return;
+    try {
+      context.push(path);
+    } catch (e) {
+      debugPrint('[Nav] Push error: $e');
+    }
+  }
 
   void _openApp(_ThixApp app) {
     HapticFeedback.selectionClick();
     if (app.route == '/network') {
-      _scrollController.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
-      return;
+      _scrollToTop();
+    } else if (app.route == '/discover') {
+      _openDiscover();
+    } else if (app.route == '/chat') {
+      context.go('/chat');
+    } else {
+      _safePush(app.route);
     }
-    if (app.route == '/discover') {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiscoveryPage()));
-      return;
-    }
-    _safePush(app.route);
-  }
-
-  void _openChat() { HapticFeedback.selectionClick(); try { context.go('/chat'); } catch (e) { debugPrint('[Nav] Chat error: $e'); } }
-  void _openLanguageSheet() { HapticFeedback.selectionClick(); showLanguageSheet(context); }
-  void _openUnifiedSearch() { HapticFeedback.selectionClick(); showUnifiedSearchSheet(context); }
-  void _openSavedSheet() { HapticFeedback.selectionClick(); showSavedItemsSheet(context); }
-
-  void _scrollStoriesToEnd() {
-    if (!_storyController.hasClients) return;
-    final pos = _storyController.position;
-    final atEnd = pos.pixels >= pos.maxScrollExtent - 24;
-    _storyController.animateTo(atEnd ? 0 : pos.maxScrollExtent, duration: const Duration(milliseconds: 400), curve: Curves.easeInOut);
   }
 
   Future<void> _openComments(String postId) async => _safePush('/network/comments/$postId');
 
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    _storyController.dispose();
-    _scrollDebounce?.cancel();
-    _navStopTimer?.cancel();
-    _suggestionTimer?.cancel();
-    super.dispose();
+  Future<void> _invite(String userId) async {
+    await Clipboard.setData(ClipboardData(text: 'https://thix.id/network/profile/$userId'));
+    if (mounted) _toast('Lien de votre profil copié');
   }
 
-  // ─── FEATURE AVANCÉE : Notes éphémères ─────────────────────────────────────
-  void _editNoteSheet() {
-    final ctrl = TextEditingController(text: ref.read(_userNoteProvider));
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: EntGlass(
-          radius: 24,
-          alpha: 0.94,
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Note éphémère (24h)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _SG.ink)),
+  // ─── Feuilles ───
+  Widget _sheet(BuildContext ctx, String title, Widget body) {
+    return EntGlass(
+      radius: 24,
+      alpha: 0.94,
+      child: SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(color: _Ui.line(ctx), borderRadius: BorderRadius.circular(4)))),
+              const SizedBox(height: 12),
+              Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
               const SizedBox(height: 8),
-              TextField(
-                controller: ctrl,
-                maxLength: 60,
-                style: const TextStyle(fontSize: 14, color: _SG.ink),
-                decoration: InputDecoration(
-                  hintText: 'Ex: Dispo pour un projet...',
-                  filled: true,
-                  fillColor: const Color(0xFFF3F4F6),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: _SG.ink, foregroundColor: Colors.white),
-                  onPressed: () {
-                    ref.read(_userNoteProvider.notifier).state = ctrl.text.trim().isEmpty ? 'Dispo ✨' : ctrl.text.trim();
-                    Navigator.pop(ctx);
-                  },
-                  child: const Text('Publier la note'),
-                ),
-              ),
-            ],
+              body,
+            ]),
           ),
         ),
       ),
     );
   }
 
-  // ─── FEATURE AVANCÉE : Bottom Sheet Radar compact ──────────────────────────
-  void _openRadarSheet(Set<String> liveHostIds) {
-    HapticFeedback.selectionClick();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Consumer(
-        builder: (c, r, _) {
-          final suggestions = r.watch(_suggestionsProvider);
-          return EntGlass(
-            radius: 28,
-            alpha: 0.96,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(width: 36, height: 4, decoration: BoxDecoration(color: _SG.greyLight.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(4))),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      const _RadarArt(size: 28, color: _SG.ink),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('THIX Radar · Proximité', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: _SG.ink)),
-                            Text('Découvrez des profils autour de vous', style: TextStyle(fontSize: 11.5, color: _SG.grey)),
-                          ],
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () { _scanRadar(); },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(color: _SG.ink, borderRadius: BorderRadius.circular(100)),
-                          child: _scanning
-                              ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : const Text('Scanner', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  if (suggestions.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Text('Appuyez sur Scanner pour détecter des profils.', style: TextStyle(color: _SG.grey, fontSize: 12.5)),
-                    )
-                  else
-                    SizedBox(
-                      height: 140,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: suggestions.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 10),
-                        itemBuilder: (_, i) {
-                          final u = suggestions[i];
-                          final name = '${u.name}';
-                          final avatar = u.avatar as String?;
-                          final id = '${u.id}';
-                          return Container(
-                            width: 120,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: _SG.hairline),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                EntAvatar(size: 48, imageUrl: avatar, isLive: liveHostIds.contains(id)),
-                                const SizedBox(height: 8),
-                                Text(name.split(' ').first, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: _SG.ink)),
-                                const SizedBox(height: 8),
-                                GestureDetector(
-                                  onTap: () => _connect(u),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                    decoration: BoxDecoration(color: _SG.ink, borderRadius: BorderRadius.circular(100)),
-                                    child: const Text('Connecter', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+  Widget _tile(BuildContext ctx, IconData icon, String label, VoidCallback onTap, {bool selected = false}) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, color: _Ui.text(ctx), size: 21),
+      title: Text(label, style: TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.w800 : FontWeight.w500, color: _Ui.text(ctx))),
+      trailing: selected ? Icon(Icons.check_rounded, color: _Ui.text(ctx), size: 20) : null,
+      onTap: () {
+        Navigator.pop(ctx);
+        onTap();
+      },
     );
   }
 
-  // ─── FEATURE AVANCÉE : Services / Apps Sheet épuré ─────────────────────────
-  void _openAppsSheet(AppLocalizations l10n) {
-    HapticFeedback.selectionClick();
+  void _openAppsSheet(AppLocalizations l10n, String userId) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) => EntGlass(
-        radius: 26,
-        alpha: 0.97,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(color: _SG.greyLight.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(4)))),
-                const SizedBox(height: 12),
-                const Row(children: [
-                  _ThixLogo(size: 26),
-                  SizedBox(width: 8),
-                  Text('Tous les services THIX', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: _SG.ink)),
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _sheet(
+        ctx,
+        _t(l10n, 'thix_apps_title', 'Tous les services'),
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          GridView.builder(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.85),
+            itemCount: _kThixApps.length,
+            itemBuilder: (c, i) {
+              final app = _kThixApps[i];
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openApp(app);
+                },
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Container(width: 48, height: 48, decoration: BoxDecoration(color: _Ui.soft(ctx), shape: BoxShape.circle), child: Icon(app.icon, size: 21, color: app.route == '/thix-sos' ? _Ui.live : _Ui.text(ctx))),
+                  const SizedBox(height: 5),
+                  Text(app.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _Ui.text(ctx))),
                 ]),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 10, crossAxisSpacing: 8, childAspectRatio: 0.85),
-                    itemCount: _kThixApps.length,
-                    itemBuilder: (c, i) {
-                      final app = _kThixApps[i];
-                      return GestureDetector(
-                        onTap: () { Navigator.pop(ctx); _openApp(app); },
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 44, height: 44,
-                              decoration: BoxDecoration(color: const Color(0xFFF3F4F6), shape: BoxShape.circle, border: Border.all(color: _SG.hairline)),
-                              child: Icon(app.icon, size: 20, color: _SG.ink),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(app.label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: _SG.ink)),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
-        ),
+          _tile(ctx, Icons.person_add_alt_rounded, 'Inviter : copier mon lien', () => _invite(userId)),
+        ]),
       ),
     );
   }
 
+  void _openQuickCreate() {
+    HapticFeedback.mediumImpact();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _sheet(
+        ctx,
+        'Créer',
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          _tile(ctx, Icons.edit_square, 'Publication', _openCreatePost),
+          _tile(ctx, Icons.auto_stories_rounded, 'Story', _openCreateStory),
+          _tile(ctx, Icons.mic_rounded, 'Space audio', _openCreateAudioSpace),
+          _tile(ctx, Icons.group_add_rounded, 'Groupe', () => _safePush('/chat/group/create')),
+        ]),
+      ),
+    );
+  }
+
+  void _openFilters(AppLocalizations l10n) {
+    final current = ref.read(mixFilterProvider);
+    final focus = ref.read(_focusModeProvider);
+    final savedCount = ref.read(savedItemsProvider).valueOrNull?.length ?? 0;
+    final tabs = <String, (IconData, String)>{
+      'all': (Icons.auto_awesome_rounded, _t(l10n, 'mix_all', 'Tout')),
+      'news': (Icons.newspaper_rounded, _t(l10n, 'mix_news', 'Actualités')),
+      'market': (Icons.storefront_rounded, _t(l10n, 'mix_market', 'Market')),
+      'opps': (Icons.work_outline_rounded, _t(l10n, 'mix_opps', 'Opportunités')),
+      'learning': (Icons.school_rounded, _t(l10n, 'mix_learning', 'Formations')),
+      'videos': (Icons.play_circle_rounded, _t(l10n, 'mix_videos', 'Vidéos')),
+    };
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _sheet(
+        ctx,
+        'Personnaliser le fil',
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final e in tabs.entries) _tile(ctx, e.value.$1, e.value.$2, () => ref.read(mixFilterProvider.notifier).state = e.key, selected: current == e.key),
+          Divider(color: _Ui.line(ctx)),
+          _tile(ctx, Icons.chrome_reader_mode_outlined, 'Mode lecture', () => ref.read(_focusModeProvider.notifier).state = !focus, selected: focus),
+          _tile(ctx, Icons.bookmark_border_rounded, 'Enregistrés ($savedCount)', () => showSavedItemsSheet(context)),
+          _tile(ctx, Icons.explore_outlined, _t(l10n, 'thix_discover', 'Découvrir'), _openDiscover),
+        ]),
+      ),
+    );
+  }
+
+  void _showShareSheet(AppLocalizations l10n, dynamic post) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _sheet(
+        ctx,
+        'Partager',
+        _tile(ctx, Icons.link_rounded, _t(l10n, 'network_copy_link', 'Copier le lien'), () async {
+          await Clipboard.setData(ClipboardData(text: 'https://thix.id/network/post/${post.id}'));
+          if (!mounted) return;
+          _toast(_t(l10n, 'network_link_copied', 'Lien copié'));
+          try {
+            await ref.read(networkServiceProvider).sharePost('${post.id}');
+          } catch (e) {
+            debugPrint('[Share] Error: $e');
+          }
+        }),
+      ),
+    );
+  }
+
+  // ─── Build ───
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final l10n = AppLocalizations.of(context);
-    final authAsync = ref.watch(authControllerProvider);
+    final currentUser = ref.watch(authControllerProvider).valueOrNull;
+    if (currentUser == null) {
+      return Scaffold(backgroundColor: _Ui.bg(context), body: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(context))));
+    }
     final feedAsync = ref.watch(feedProvider);
-    final currentUser = authAsync.valueOrNull;
     final liveSessions = ref.watch(activeLiveSessionsProvider).valueOrNull ?? const <Map<String, dynamic>>[];
     final liveHostIds = liveSessions.map((s) => s['host_id']?.toString() ?? '').where((id) => id.isNotEmpty).toSet();
     final onlineIds = ref.watch(presenceProvider).onlineUserIds;
     final unreadChats = ref.watch(chatListProvider).totalUnread;
     final barsVisible = ref.watch(_navVisibleProvider);
-    final focusMode = ref.watch(_focusModeProvider);
-
-    if (currentUser == null) {
-      return const Scaffold(
-        backgroundColor: _SG.surface,
-        body: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _SG.ink)),
-      );
-    }
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dividerColor = isDark ? Colors.white.withValues(alpha: 0.08) : _SG.hairline;
-    final topPad = MediaQuery.of(context).padding.top + 56;
+    final focus = ref.watch(_focusModeProvider);
+    ref.watch(savedItemsProvider);
+    final suggestions = ref.watch(_suggestionsProvider).where((s) => !_dismissed.contains('${s.id}')).toList();
+    final safeTop = MediaQuery.of(context).padding.top;
+    final safeBottom = MediaQuery.of(context).padding.bottom;
+    final topPad = safeTop + 98;
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) { if (didPop) return; context.go('/'); },
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go('/');
+      },
       child: Scaffold(
-        backgroundColor: isDark ? const Color(0xFF0E0F11) : _SG.surface,
-        body: Stack(
-          children: [
-            // Fond épuré (plus de gros dégradé bleu/vert)
-            Positioned(
-              top: 0, left: 0, right: 0, height: 180,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: isDark
-                        ? [const Color(0xFF17181C), const Color(0xFF0E0F11)]
-                        : [Colors.white, _SG.surface],
-                  ),
-                ),
-              ),
-            ),
-            RefreshIndicator(
-              color: _SG.ink,
-              backgroundColor: Colors.white,
-              onRefresh: _onRefresh,
-              child: CustomScrollView(
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                slivers: [
-                  SliverToBoxAdapter(child: SizedBox(height: topPad)),
-
-                  // 1. STORIES compactes (hauteur 88)
-                  SliverToBoxAdapter(child: _buildStories(l10n, currentUser.id, liveHostIds, currentUser.photoUrl, onlineIds)),
-
-                  // 2. COMPOSER compact (1 seule barre + micro chips)
+        backgroundColor: _Ui.bg(context),
+        body: Stack(children: [
+          RefreshIndicator(
+            color: _Ui.text(context),
+            backgroundColor: _Ui.bg(context),
+            edgeOffset: topPad,
+            onRefresh: _onRefresh,
+            child: CustomScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+              slivers: [
+                SliverToBoxAdapter(child: SizedBox(height: topPad)),
+                if (!focus) ...[
+                  SliverToBoxAdapter(child: _buildStories(l10n, currentUser.id, currentUser.photoUrl, liveHostIds, onlineIds)),
                   SliverToBoxAdapter(child: _buildComposer(l10n, currentUser.photoUrl, currentUser.id)),
-
-                  // 3. HUB STRIP compact : Météo + Heure + Live + Mode Focus
-                  SliverToBoxAdapter(child: _buildHubStrip(l10n, liveSessions.length, focusMode)),
-
-                  // 4. RADAR COMPACT (48px au lieu du gros bloc bleu)
-                  if (!focusMode) ...[
-                    SliverToBoxAdapter(child: _buildCompactRadarBar(l10n, liveHostIds)),
-                    SliverToBoxAdapter(child: _buildCompactAppsRail(l10n)),
-                    const SliverToBoxAdapter(child: AudioSpacesStrip()),
-                  ],
-
-                  // 5. FEED HEADER unifié (1 seule rangée de filtres)
-                  SliverToBoxAdapter(child: _buildFeedHeader(l10n)),
-
-                  // 6. FLUX
-                  feedAsync.when(
-                    loading: () => SliverToBoxAdapter(child: _buildShimmerFeed(context, dividerColor)),
-                    error: (e, _) => SliverToBoxAdapter(
-                      child: ColoredBox(
-                        color: isDark ? const Color(0xFF17181C) : Colors.white,
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Center(
-                            child: Text(_t(l10n, 'network_error_generic', 'Erreur : $e', args: ['$e']), style: const TextStyle(color: _SG.live, fontSize: 12.5)),
-                          ),
-                        ),
-                      ),
-                    ),
-                    data: (posts) => SmartMixSliver(
-                      posts: posts,
-                      suggestions: ref.watch(_suggestionsProvider).whereType<NetworkConnection>().toList(),
-                      currentUserId: currentUser.id,
-                      onConnect: _connect,
-                      discoveryBuilder: (c, i) => DiscoveryFeedSlot(index: i ~/ 3),
-                      emptyState: ColoredBox(color: isDark ? const Color(0xFF17181C) : Colors.white, child: _buildEmpty(l10n)),
-                      postBuilder: (c, post, isFirst) => ColoredBox(
-                        color: isDark ? const Color(0xFF17181C) : Colors.white,
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          if (!isFirst) Container(height: 1, color: dividerColor),
-                          _AuthorPostPager(
-                            key: ValueKey(post.id),
-                            post: post,
-                            currentProfileId: currentUser.id,
-                            isFirst: isFirst,
-                            onComment: _openComments,
-                            onShare: (p) => _showShareSheet(l10n, p),
-                            onDelete: (id) => ref.read(feedProvider.notifier).deletePost(id),
-                          ),
-                        ]),
-                      ),
-                    ),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 104)),
+                  const SliverToBoxAdapter(child: AudioSpacesStrip()),
+                  SliverToBoxAdapter(child: _buildRadar(l10n, suggestions, liveHostIds)),
                 ],
-              ),
-            ),
-
-            // HEADER FLOATING GLASS
-            Positioned(
-              top: 0, left: 0, right: 0,
-              child: AnimatedSlide(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeInOutCubic,
-                offset: barsVisible ? Offset.zero : const Offset(0, -1.2),
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 180),
-                  opacity: barsVisible ? 1 : 0,
-                  child: IgnorePointer(ignoring: !barsVisible, child: _buildHeader(l10n)),
-                ),
-              ),
-            ),
-
-            // BOTTOM NAV AVEC LABELS EXPLICITES
-            Positioned(
-              left: 0, right: 0, bottom: 0,
-              child: AnimatedSlide(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeInOutCubic,
-                offset: barsVisible ? Offset.zero : const Offset(0, 1.4),
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 180),
-                  opacity: barsVisible ? 1 : 0,
-                  child: IgnorePointer(ignoring: !barsVisible, child: _buildBottomNav(l10n, currentUser.id, unreadChats)),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ─── HEADER WHITE GLASS ────────────────────────────────────────────────────
-  Widget _buildHeader(AppLocalizations l10n) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final top = MediaQuery.of(context).padding.top;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          decoration: BoxDecoration(
-            color: (isDark ? const Color(0xFF17181C) : Colors.white).withValues(alpha: isDark ? 0.85 : 0.88),
-            border: Border(bottom: BorderSide(color: isDark ? Colors.white.withValues(alpha: 0.06) : _SG.hairline, width: 1)),
-          ),
-          padding: EdgeInsets.fromLTRB(14, top + 8, 12, 8),
-          child: SizedBox(
-            height: 40,
-            child: Row(
-              children: [
-                const _ThixLogo(size: 32),
-                const SizedBox(width: 8),
-                Text('THIX', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1.0, color: isDark ? Colors.white : _SG.ink)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: _openUnifiedSearch,
-                    child: Container(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF22242A) : const Color(0xFFF3F4F6),
-                        borderRadius: BorderRadius.circular(100),
-                        border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.06) : _SG.hairline),
-                      ),
-                      child: Row(children: [
-                        Icon(Icons.search_rounded, size: 16, color: isDark ? Colors.white60 : _SG.grey),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _t(l10n, 'network_search_hint', 'Rechercher...'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12.5, color: isDark ? Colors.white60 : _SG.grey),
-                          ),
+                SliverToBoxAdapter(child: Container(height: 6, color: _Ui.soft(context))),
+                feedAsync.when(
+                  loading: () => SliverToBoxAdapter(child: _buildSkeleton()),
+                  error: (e, _) {
+                    debugPrint('[Feed] $e');
+                    return SliverToBoxAdapter(child: _buildMessage('Impossible de charger le fil.'));
+                  },
+                  data: (posts) => SmartMixSliver(
+                    posts: posts,
+                    suggestions: focus ? <NetworkConnection>[] : suggestions.whereType<NetworkConnection>().toList(),
+                    currentUserId: currentUser.id,
+                    onConnect: _connect,
+                    discoveryBuilder: (c, i) => focus ? const SizedBox.shrink() : DiscoveryFeedSlot(index: i ~/ 3),
+                    emptyState: _buildMessage(_t(l10n, 'network_empty_feed', 'Rien à afficher pour le moment')),
+                    postBuilder: (c, post, isFirst) => ColoredBox(
+                      color: _Ui.bg(c),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        if (!isFirst) Container(height: 6, color: _Ui.soft(c)),
+                        _AuthorPostPager(
+                          key: ValueKey(post.id),
+                          post: post,
+                          currentProfileId: currentUser.id,
+                          isFirst: isFirst,
+                          onComment: _openComments,
+                          onShare: (p) => _showShareSheet(l10n, p),
+                          onDelete: (id) => ref.read(feedProvider.notifier).deletePost(id),
                         ),
                       ]),
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                _HeaderBtn(icon: Icons.notifications_none_rounded, badgeDot: true, onTap: () => _safePush('/network/notifications')),
-                const SizedBox(width: 6),
-                _HeaderBtn(icon: Icons.translate_rounded, onTap: _openLanguageSheet),
+                const SliverToBoxAdapter(child: SizedBox(height: 120)),
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  // ─── STORIES COMPACTES + NOTE ÉPHÉMÈRE ─────────────────────────────────────
-  Widget _buildStories(AppLocalizations l10n, String currentUserId, Set<String> liveHostIds, String? avatarUrl, Set<String> onlineIds) {
-    final loading = ref.watch(_loadingStoriesProvider);
-    final stories = ref.watch(_storiesProvider);
-    final note = ref.watch(_userNoteProvider);
-
-    if (loading) {
-      return SizedBox(
-        height: 90,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
-          itemCount: 5,
-          separatorBuilder: (_, __) => const SizedBox(width: 12),
-          itemBuilder: (_, __) => Column(
-            children: [
-              Container(width: 56, height: 56, decoration: const BoxDecoration(color: Color(0xFFE5E7EB), shape: BoxShape.circle)),
-              const SizedBox(height: 6),
-              Container(width: 38, height: 7, decoration: BoxDecoration(color: const Color(0xFFE5E7EB), borderRadius: BorderRadius.circular(4))),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final myStories = stories.where((s) => s.userId == currentUserId).toList();
-    final Map<String, List<NetworkStory>> grouped = {};
-    for (final s in stories) {
-      if (s.userId != currentUserId) grouped.putIfAbsent(s.userId, () => []).add(s);
-    }
-    final others = grouped.keys.toList();
-
-    return SizedBox(
-      height: 92,
-      child: Stack(
-        children: [
-          ListView.separated(
-            controller: _storyController,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(14, 2, 46, 2),
-            itemCount: others.length + 1,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
-            itemBuilder: (c, i) {
-              if (i == 0) {
-                final hasMine = myStories.isNotEmpty;
-                return GestureDetector(
-                  onTap: hasMine
-                      ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StoryViewer(stories: myStories, initialIndex: 0)))
-                      : _openCreateStory,
-                  onLongPress: _editNoteSheet,
-                  child: SizedBox(
-                    width: 66,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Stack(clipBehavior: Clip.none, children: [
-                          EntAvatar(
-                            size: 58,
-                            imageUrl: hasMine ? (myStories.first.userAvatar ?? avatarUrl) : avatarUrl,
-                            showRing: true,
-                            isLive: liveHostIds.contains(currentUserId),
-                          ),
-                          // Bulle de Note éphémère
-                          Positioned(
-                            top: -6, left: -4, right: -4,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: _SG.hairline),
-                                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 4, offset: const Offset(0, 1))],
-                              ),
-                              child: Text(
-                                note,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w700, color: _SG.ink),
-                              ),
-                            ),
-                          ),
-                          if (hasMine)
-                            Positioned(
-                              bottom: -2, right: -2,
-                              child: GestureDetector(
-                                onTap: _openCreateStory,
-                                child: Container(
-                                  width: 20, height: 20,
-                                  decoration: BoxDecoration(color: _SG.ink, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.8)),
-                                  child: const Icon(Icons.add_rounded, size: 12, color: Colors.white),
-                                ),
-                              ),
-                            ),
+          Positioned(top: 0, left: 0, right: 0, child: _buildHeader(l10n, barsVisible)),
+          Positioned(
+            right: 14,
+            bottom: safeBottom + 76,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _showTop,
+              builder: (c, show, _) => show
+                  ? GestureDetector(
+                      onTap: _scrollToTop,
+                      child: EntGlass(
+                        radius: 30,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.arrow_upward_rounded, size: 15, color: _Ui.text(c)),
+                          const SizedBox(width: 5),
+                          Text('Haut de page', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.text(c))),
                         ]),
-                        const SizedBox(height: 6),
-                        const Text('Vous', maxLines: 1, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _SG.ink)),
-                      ],
-                    ),
-                  ),
-                );
-              }
-              final userId = others[i - 1];
-              final userStories = grouped[userId]!;
-              final first = userStories.first;
-              return GestureDetector(
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StoryViewer(stories: userStories, initialIndex: 0))),
-                child: SizedBox(
-                  width: 66,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      EntAvatar(
-                        size: 58,
-                        imageUrl: first.userAvatar,
-                        showRing: true,
-                        isLive: liveHostIds.contains(userId),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        first.userName.split(' ').first,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: _SG.grey),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
+                    )
+                  : const SizedBox.shrink(),
+            ),
           ),
           Positioned(
-            right: 8, top: 14,
-            child: GestureDetector(
-              onTap: _scrollStoriesToEnd,
-              child: Container(
-                width: 28, height: 28,
-                decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: _SG.hairline), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6, offset: const Offset(0, 2))]),
-                child: const Icon(Icons.chevron_right_rounded, size: 17, color: _SG.ink),
-              ),
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: AnimatedSlide(
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeInOutCubic,
+              offset: barsVisible ? Offset.zero : const Offset(0, 1.4),
+              child: _buildBottomNav(l10n, currentUser.id, unreadChats),
             ),
           ),
-        ],
+        ]),
       ),
     );
   }
 
-  // ─── COMPOSER COMPACT (1 barre + micro-chips) ──────────────────────────────
-  Widget _buildComposer(AppLocalizations l10n, String? avatarUrl, String currentUserId) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 2, 12, 8),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _SG.hairline),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 10, offset: const Offset(0, 3))],
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              GestureDetector(
-                onTap: () => _safePush('/network/profile/$currentUserId'),
-                child: Stack(clipBehavior: Clip.none, children: [
-                  EntAvatar(size: 38, imageUrl: avatarUrl),
-                  Positioned(
-                    right: -2, bottom: -2,
-                    child: GestureDetector(
-                      onTap: () => showAvailabilitySheet(context),
-                      child: Container(
-                        width: 16, height: 16,
-                        decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: _SG.hairline)),
-                        child: Icon(mixAvailability(ref.watch(myAvailabilityProvider).valueOrNull).icon, size: 9, color: _SG.ink),
-                      ),
-                    ),
-                  ),
-                ]),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GestureDetector(
-                  onTap: _openCreatePost,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                    decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(100)),
-                    child: Text(
-                      _t(l10n, 'network_quick_post_hint', 'Quoi de neuf ?'),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _SG.grey),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: _openCreatePost,
-                child: Container(
-                  width: 36, height: 36,
-                  decoration: BoxDecoration(color: _SG.ink, borderRadius: BorderRadius.circular(12)),
-                  child: const Icon(Icons.edit_rounded, size: 17, color: Colors.white),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _MiniActionChip(icon: Icons.image_outlined, label: 'Photo', onTap: _openCreatePost),
-              const SizedBox(width: 6),
-              _MiniActionChip(icon: Icons.videocam_outlined, label: 'Vidéo', onTap: _openCreatePost),
-              const SizedBox(width: 6),
-              _MiniActionChip(icon: Icons.sensors_rounded, label: 'Live', onTap: _openCreateAudioSpace),
-              const SizedBox(width: 6),
-              _MiniActionChip(icon: Icons.group_outlined, label: 'Groupe', onTap: () => _safePush('/chat/group/create')),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─── HUB STRIP : Météo + Heure + Live + Mode Focus ─────────────────────────
-  Widget _buildHubStrip(AppLocalizations l10n, int lives, bool focusMode) {
-    final now = DateTime.now();
-    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: _SG.hairline),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.wb_cloudy_outlined, size: 15, color: _SG.grey),
-                  const SizedBox(width: 6),
-                  const Text('30° Dar es Salaam', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _SG.ink)),
-                  const Spacer(),
-                  const Icon(Icons.schedule_rounded, size: 13, color: _SG.greyLight),
-                  const SizedBox(width: 4),
-                  Text(timeStr, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _SG.grey)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Badge Lives compact
-          GestureDetector(
-            onTap: _openCreateAudioSpace,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: lives > 0 ? _SG.live.withValues(alpha: 0.10) : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: lives > 0 ? _SG.live.withValues(alpha: 0.3) : _SG.hairline),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(width: 6, height: 6, decoration: BoxDecoration(color: lives > 0 ? _SG.live : _SG.greyLight, shape: BoxShape.circle)),
-                  const SizedBox(width: 5),
-                  Text('$lives Live', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: lives > 0 ? _SG.live : _SG.grey)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Mode Focus
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              ref.read(_focusModeProvider.notifier).state = !focusMode;
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: focusMode ? _SG.ink : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: focusMode ? _SG.ink : _SG.hairline),
-              ),
-              child: Icon(
-                focusMode ? Icons.visibility_rounded : Icons.visibility_outlined,
-                size: 15,
-                color: focusMode ? Colors.white : _SG.ink,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─── RADAR COMPACT (remplace le gros bandeau bleu) ─────────────────────────
-  Widget _buildCompactRadarBar(AppLocalizations l10n, Set<String> liveHostIds) {
-    final count = ref.watch(_suggestionsProvider).length;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: GestureDetector(
-        onTap: () => _openRadarSheet(liveHostIds),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: _SG.hairline),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2))],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 34, height: 34,
-                decoration: BoxDecoration(color: const Color(0xFFF3F4F6), shape: BoxShape.circle, border: Border.all(color: _SG.hairline)),
-                child: const Center(child: _RadarArt(size: 20, color: _SG.ink)),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('THIX Radar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _SG.ink)),
-                    Text('Trouvez les profils autour de vous', style: TextStyle(fontSize: 10.5, color: _SG.grey)),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(color: _SG.ink, borderRadius: BorderRadius.circular(100)),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_scanning)
-                      const SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.8, color: Colors.white))
-                    else
-                      const Icon(Icons.radar_rounded, size: 12, color: Colors.white),
-                    const SizedBox(width: 4),
-                    Text(count > 0 ? '$count profils' : 'Scanner', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ─── APPS RAIL COMPACT ─────────────────────────────────────────────────────
-  Widget _buildCompactAppsRail(AppLocalizations l10n) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: SizedBox(
-        height: 68,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          itemCount: _kThixApps.length + 1,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (c, i) {
-            if (i == 0) {
-              return GestureDetector(
-                onTap: () => _openAppsSheet(l10n),
-                child: Container(
-                  width: 58,
-                  decoration: BoxDecoration(color: _SG.ink, borderRadius: BorderRadius.circular(16)),
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.grid_view_rounded, size: 18, color: Colors.white),
-                      SizedBox(height: 4),
-                      Text('Tout', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white)),
-                    ],
-                  ),
-                ),
-              );
-            }
-            final app = _kThixApps[i - 1];
-            return GestureDetector(
-              onTap: () => _openApp(app),
-              child: Container(
-                width: 58,
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: _SG.hairline)),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(app.icon, size: 18, color: _SG.ink),
-                    const SizedBox(height: 4),
-                    Text(app.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: _SG.grey)),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  // ─── FEED HEADER UNIFIÉ (1 seule rangée de filtres) ────────────────────────
-  Widget _buildFeedHeader(AppLocalizations l10n) {
+  Widget _buildHeader(AppLocalizations l10n, bool expanded) {
     final feedType = ref.watch(_feedTypeProvider);
-    final mixFilter = ref.watch(mixFilterProvider);
-    final savedCount = ref.watch(savedItemsProvider).valueOrNull?.length ?? 0;
-
-    final filters = {
+    final filtered = ref.watch(mixFilterProvider) != 'all' || ref.watch(_focusModeProvider);
+    final feeds = {
       'foryou': _t(l10n, 'network_filter_foryou', 'Pour vous'),
       'network': _t(l10n, 'network_filter_network', 'Réseau'),
       'recent': _t(l10n, 'network_filter_recent', 'Récents'),
       'popular': _t(l10n, 'network_filter_popular', 'Populaires'),
     };
-
-    final mixTabs = {
-      'all': 'Tout',
-      'news': 'Actus',
-      'market': 'Market',
-      'opps': 'Opps',
-      'learning': 'Learning',
-      'videos': 'Vidéos',
-    };
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Text(_t(l10n, 'nyika_feed_title', "Fil d'actualité"), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: _SG.ink)),
-              const Spacer(),
-              GestureDetector(
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiscoveryPage())),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  margin: const EdgeInsets.only(right: 6),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(100), border: Border.all(color: _SG.hairline)),
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.explore_outlined, size: 12, color: _SG.ink),
-                    SizedBox(width: 4),
-                    Text('Découvrir', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: _SG.ink)),
-                  ]),
-                ),
-              ),
-              GestureDetector(
-                onTap: _openSavedSheet,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(100), border: Border.all(color: _SG.hairline)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.bookmark_outline_rounded, size: 12, color: _SG.ink),
-                    const SizedBox(width: 4),
-                    Text('$savedCount', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: _SG.ink)),
-                  ]),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 30,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                // Filtres source
-                ...filters.entries.map((e) {
-                  final active = feedType == e.key;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: GestureDetector(
-                      onTap: () {
-                        if (active) return;
-                        ref.read(_feedTypeProvider.notifier).state = e.key;
-                        ref.read(feedProvider.notifier).loadFeed(feedType: e.key, force: true);
-                        _lastRefreshTime = DateTime.now();
-                        HapticFeedback.lightImpact();
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: active ? _SG.ink : Colors.white,
-                          borderRadius: BorderRadius.circular(100),
-                          border: Border.all(color: active ? _SG.ink : _SG.hairline),
-                        ),
-                        child: Text(e.value, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: active ? Colors.white : _SG.grey)),
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
+          decoration: BoxDecoration(color: _Ui.bg(context).withValues(alpha: 0.82), border: Border(bottom: BorderSide(color: _Ui.line(context)))),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOut,
+              child: !expanded
+                  ? const SizedBox(width: double.infinity)
+                  : SizedBox(
+                      height: 56,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Row(children: [
+                          Text('THIX', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: -0.5, color: _Ui.text(context))),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => showUnifiedSearchSheet(context),
+                              child: Container(
+                                height: 38,
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+                                child: Row(children: [
+                                  Icon(Icons.search_rounded, size: 17, color: _Ui.grey(context)),
+                                  const SizedBox(width: 6),
+                                  Expanded(child: Text(_t(l10n, 'network_search_hint', 'Rechercher...'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _Ui.grey(context)))),
+                                ]),
+                              ),
+                            ),
+                          ),
+                          IconButton(tooltip: 'Langue', onPressed: () => showLanguageSheet(context), icon: Icon(Icons.translate_rounded, size: 21, color: _Ui.text(context))),
+                        ]),
                       ),
                     ),
-                  );
-                }),
-                Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6), color: _SG.hairline),
-                // Filtres Mix
-                ...mixTabs.entries.map((e) {
-                  final active = mixFilter == e.key;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: GestureDetector(
-                      onTap: () {
-                        ref.read(mixFilterProvider.notifier).state = e.key;
-                        HapticFeedback.lightImpact();
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: active ? const Color(0xFFE5E7EB) : Colors.transparent,
-                          borderRadius: BorderRadius.circular(100),
-                          border: Border.all(color: active ? _SG.ink.withValues(alpha: 0.25) : _SG.hairline),
-                        ),
-                        child: Text(e.value, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: active ? _SG.ink : _SG.grey)),
-                      ),
-                    ),
-                  );
-                }),
-              ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildShimmerFeed(BuildContext context, Color dividerColor) {
-    return _Shimmer(
-      child: Column(
-        children: List.generate(
-          2,
-          (i) => Column(children: [
-            if (i > 0) Container(height: 1, color: dividerColor),
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(width: 38, height: 38, decoration: const BoxDecoration(color: Color(0xFFE5E7EB), shape: BoxShape.circle)),
-                  const SizedBox(width: 10),
+            SizedBox(
+              height: 42,
+              child: Row(children: [
+                for (final e in feeds.entries)
                   Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Container(height: 11, width: 120, decoration: BoxDecoration(color: const Color(0xFFE5E7EB), borderRadius: BorderRadius.circular(5))),
-                      const SizedBox(height: 5),
-                      Container(height: 8, width: 70, decoration: BoxDecoration(color: const Color(0xFFE5E7EB), borderRadius: BorderRadius.circular(4))),
-                    ]),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _selectFeed(e.key),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                        Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: feedType == e.key ? FontWeight.w800 : FontWeight.w500, color: feedType == e.key ? _Ui.text(context) : _Ui.grey(context))),
+                        const SizedBox(height: 9),
+                        Container(height: 2.5, width: 34, color: feedType == e.key ? _Ui.text(context) : Colors.transparent),
+                      ]),
+                    ),
                   ),
-                ]),
-                const SizedBox(height: 14),
-                Container(height: 9, decoration: BoxDecoration(color: const Color(0xFFE5E7EB), borderRadius: BorderRadius.circular(4))),
-                const SizedBox(height: 5),
-                Container(height: 9, width: 200, decoration: BoxDecoration(color: const Color(0xFFE5E7EB), borderRadius: BorderRadius.circular(4))),
-                const SizedBox(height: 14),
-                Container(height: 140, decoration: BoxDecoration(color: const Color(0xFFE5E7EB), borderRadius: BorderRadius.circular(14))),
+                IconButton(
+                  tooltip: 'Filtres',
+                  onPressed: () => _openFilters(l10n),
+                  icon: Badge(isLabelVisible: filtered, smallSize: 7, backgroundColor: _Ui.live, child: Icon(Icons.tune_rounded, size: 20, color: _Ui.text(context))),
+                ),
               ]),
             ),
           ]),
@@ -1496,139 +798,226 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  Widget _buildEmpty(AppLocalizations l10n) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(children: [
-        Container(padding: const EdgeInsets.all(16), decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFF3F4F6)), child: const Icon(Icons.feed_outlined, size: 26, color: _SG.ink)),
-        const SizedBox(height: 10),
-        Text(_t(l10n, 'network_empty_feed', 'Rien à afficher pour le moment'), style: const TextStyle(color: _SG.grey, fontWeight: FontWeight.w600, fontSize: 12.5)),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: _onRefresh,
-          icon: const Icon(Icons.refresh_rounded, size: 15),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: _SG.ink,
-            side: const BorderSide(color: _SG.hairline),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+  Widget _buildStories(AppLocalizations l10n, String userId, String? avatarUrl, Set<String> liveHostIds, Set<String> onlineIds) {
+    if (ref.watch(_loadingStoriesProvider)) {
+      return SizedBox(
+        height: 96,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.all(14),
+          itemCount: 6,
+          separatorBuilder: (_, __) => const SizedBox(width: 12),
+          itemBuilder: (c, _) => Container(width: 60, decoration: BoxDecoration(color: _Ui.soft(c), shape: BoxShape.circle)),
+        ),
+      );
+    }
+    final mine = <NetworkStory>[];
+    final grouped = <String, List<NetworkStory>>{};
+    for (final s in ref.watch(_storiesProvider)) {
+      if (s.userId == userId) {
+        mine.add(s);
+      } else {
+        grouped.putIfAbsent(s.userId, () => []).add(s);
+      }
+    }
+    final others = grouped.keys.toList();
+    return SizedBox(
+      height: 96,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+        itemCount: others.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (c, i) {
+          if (i == 0) {
+            return _StoryCircle(
+              label: mine.isEmpty ? 'Votre story' : _t(l10n, 'nyika_you', 'Vous'),
+              imageUrl: avatarUrl,
+              hasStory: mine.isNotEmpty,
+              isLive: liveHostIds.contains(userId),
+              onTap: mine.isEmpty ? _openCreateStory : () => _openStories(mine),
+              onAdd: _openCreateStory,
+            );
+          }
+          final id = others[i - 1];
+          final stories = grouped[id]!;
+          return _StoryCircle(
+            label: stories.first.userName.split(' ').first,
+            imageUrl: stories.first.userAvatar,
+            online: onlineIds.contains(id),
+            isLive: liveHostIds.contains(id),
+            onTap: () => _openStories(stories),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildComposer(AppLocalizations l10n, String? avatarUrl, String userId) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: _Ui.line(context)))),
+      child: Row(children: [
+        GestureDetector(
+          onTap: () => _safePush('/network/profile/$userId'),
+          child: Stack(clipBehavior: Clip.none, children: [
+            EntAvatar(size: 40, imageUrl: avatarUrl),
+            Positioned(
+              right: -3,
+              bottom: -3,
+              child: GestureDetector(
+                onTap: () => showAvailabilitySheet(context),
+                child: Container(
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(color: _Ui.bg(context), shape: BoxShape.circle, border: Border.all(color: _Ui.line(context))),
+                  child: Icon(mixAvailability(ref.watch(myAvailabilityProvider).valueOrNull).icon, size: 11, color: _Ui.text(context)),
+                ),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: GestureDetector(
+            onTap: _openCreatePost,
+            child: Container(
+              height: 40,
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+              child: Text(_t(l10n, 'network_quick_post_hint', 'Quoi de neuf ?'), style: TextStyle(fontSize: 13, color: _Ui.grey(context))),
+            ),
           ),
-          label: Text(_t(l10n, 'common_refresh', 'Actualiser')),
+        ),
+        const SizedBox(width: 8),
+        GestureDetector(
+          onTap: _openCreateAudioSpace,
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(border: Border.all(color: _Ui.line(context)), borderRadius: BorderRadius.circular(Ent.rPill)),
+            child: Row(children: [
+              Icon(Icons.mic_rounded, size: 16, color: _Ui.text(context)),
+              const SizedBox(width: 4),
+              Text('Space', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+            ]),
+          ),
         ),
       ]),
     );
   }
 
-  void _showShareSheet(AppLocalizations l10n, dynamic post) {
-    final link = 'https://thix.id/network/post/${post.id}';
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => EntGlass(
-        radius: 22,
-        alpha: 0.97,
-        child: SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const SizedBox(height: 12),
-            Container(width: 34, height: 4, decoration: BoxDecoration(color: _SG.greyLight.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(4))),
-            const SizedBox(height: 8),
-            ListTile(
-              dense: true,
-              leading: Container(padding: const EdgeInsets.all(7), decoration: const BoxDecoration(color: Color(0xFFF3F4F6), shape: BoxShape.circle), child: const Icon(Icons.link_rounded, color: _SG.ink, size: 18)),
-              title: Text(_t(l10n, 'network_copy_link', 'Copier le lien'), style: const TextStyle(color: _SG.ink, fontWeight: FontWeight.w700, fontSize: 13.5)),
-              onTap: () async {
-                await Clipboard.setData(ClipboardData(text: link));
-                try { await ref.read(networkServiceProvider).sharePost('${post.id}'); } catch (e) { debugPrint('[Share] Error: $e'); }
-                if (mounted) Navigator.pop(context);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: _SG.ink,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
-                    content: Text(_t(l10n, 'network_link_copied', 'Lien copié')),
-                  ));
-                }
-              },
+  Widget _buildRadar(AppLocalizations l10n, List<dynamic> suggestions, Set<String> liveHostIds) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: _Ui.line(context)))),
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(children: [
+            Icon(Icons.radar_rounded, size: 20, color: _Ui.text(context)),
+            const SizedBox(width: 8),
+            Expanded(child: Text('THIX Radar', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _Ui.text(context)))),
+            GestureDetector(
+              onTap: _scanRadar,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(color: _Ui.text(context), borderRadius: BorderRadius.circular(Ent.rPill)),
+                child: _scanning
+                    ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.bg(context)))
+                    : Text(_t(l10n, 'nyika_radar_activate', 'Activer'), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _Ui.bg(context))),
+              ),
             ),
-            ListTile(
-              dense: true,
-              leading: Container(padding: const EdgeInsets.all(7), decoration: const BoxDecoration(color: Color(0xFFF3F4F6), shape: BoxShape.circle), child: const Icon(Icons.close_rounded, color: _SG.grey, size: 18)),
-              title: Text(_t(l10n, 'common_close', 'Fermer'), style: const TextStyle(color: _SG.grey, fontSize: 13.5)),
-              onTap: () => Navigator.pop(context),
-            ),
-            const SizedBox(height: 8),
           ]),
         ),
+        if (suggestions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SizedBox(
+              height: 44,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                itemCount: suggestions.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (c, i) {
+                  final u = suggestions[i];
+                  final id = '${u.id}';
+                  return GestureDetector(
+                    onTap: () => _safePush('/network/profile/$id'),
+                    child: Container(
+                      padding: const EdgeInsets.only(left: 5, right: 4),
+                      decoration: BoxDecoration(border: Border.all(color: _Ui.line(c)), borderRadius: BorderRadius.circular(Ent.rPill)),
+                      child: Row(children: [
+                        EntAvatar(size: 32, imageUrl: u.avatar as String?, isLive: liveHostIds.contains(id)),
+                        const SizedBox(width: 6),
+                        Text('${u.name}'.split(' ').first, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.text(c))),
+                        const SizedBox(width: 6),
+                        GestureDetector(onTap: () => _connect(u), child: Padding(padding: const EdgeInsets.all(5), child: Icon(Icons.person_add_alt_1_rounded, size: 17, color: _Ui.text(c)))),
+                        GestureDetector(onTap: () => setState(() => _dismissed.add(id)), child: Padding(padding: const EdgeInsets.all(5), child: Icon(Icons.close_rounded, size: 15, color: _Ui.grey(c)))),
+                      ]),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  Widget _buildSkeleton() {
+    Widget bar(double width, double height) => Container(width: width, height: height, decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(6)));
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        bar(150, 14),
+        const SizedBox(height: 10),
+        bar(double.infinity, 10),
+        const SizedBox(height: 6),
+        bar(220, 10),
+        const SizedBox(height: 12),
+        bar(double.infinity, 220),
+      ]),
+    );
+  }
+
+  Widget _buildMessage(String message) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(message, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: _Ui.grey(context))),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: _onRefresh,
+            style: OutlinedButton.styleFrom(foregroundColor: _Ui.text(context), side: BorderSide(color: _Ui.line(context))),
+            child: const Text('Actualiser'),
+          ),
+        ]),
       ),
     );
   }
 
-  // ─── BOTTOM NAV BAR AVEC NOMS SUR CHAQUE FONCTIONNALITÉ ────────────────────
-  Widget _buildBottomNav(AppLocalizations l10n, String currentUserId, int unread) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  Widget _buildBottomNav(AppLocalizations l10n, String userId, int unread) {
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
         child: Container(
-          decoration: BoxDecoration(
-            color: (isDark ? const Color(0xFF17181C) : Colors.white).withValues(alpha: isDark ? 0.90 : 0.94),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-            border: Border(top: BorderSide(color: isDark ? Colors.white.withValues(alpha: 0.08) : _SG.hairline, width: 1)),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.08), blurRadius: 20, offset: const Offset(0, -4))],
-          ),
+          decoration: BoxDecoration(color: _Ui.bg(context).withValues(alpha: 0.82), border: Border(top: BorderSide(color: _Ui.line(context)))),
           child: SafeArea(
             top: false,
             child: SizedBox(
-              height: 64,
-              child: Row(
-                children: [
-                  _NavTab(
-                    icon: _activeNav == 0 ? Icons.home_rounded : Icons.home_outlined,
-                    label: 'Accueil',
-                    active: _activeNav == 0,
-                    onTap: () {
-                      setState(() => _activeNav = 0);
-                      _scrollController.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
-                    },
-                  ),
-                  _NavTab(
-                    icon: Icons.explore_outlined,
-                    label: 'Découvrir',
-                    active: _activeNav == 1,
-                    onTap: () {
-                      setState(() => _activeNav = 1);
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiscoveryPage()));
-                    },
-                  ),
-                  _NavTab(
-                    icon: Icons.add_rounded,
-                    label: 'Créer',
-                    active: false,
-                    isPrimary: true,
-                    onTap: _openCreatePost,
-                  ),
-                  _NavTab(
-                    icon: Icons.messenger_outline_rounded,
-                    label: 'Messages',
-                    active: _activeNav == 3,
-                    badge: unread,
-                    onTap: () {
-                      setState(() => _activeNav = 3);
-                      _openChat();
-                    },
-                  ),
-                  _NavTab(
-                    icon: Icons.person_outline_rounded,
-                    label: 'Profil',
-                    active: _activeNav == 4,
-                    onTap: () {
-                      setState(() => _activeNav = 4);
-                      _safePush('/network/profile/$currentUserId');
-                    },
-                  ),
-                ],
-              ),
+              height: 60,
+              child: Row(children: [
+                _NavTab(icon: Icons.home_rounded, label: _t(l10n, 'network_nav_home', 'Accueil'), active: true, onTap: _onHomeTap),
+                _NavTab(icon: Icons.apps_rounded, label: 'Services', onTap: () => _openAppsSheet(l10n, userId)),
+                _NavTab(icon: Icons.add_box_outlined, label: 'Publier', onTap: _openCreatePost, onLongPress: _openQuickCreate),
+                _NavTab(icon: Icons.chat_bubble_outline_rounded, label: _t(l10n, 'network_nav_messages', 'Messages'), badge: unread, onTap: () => context.go('/chat')),
+                _NavTab(icon: Icons.notifications_none_rounded, label: 'Alertes', onTap: () => _safePush('/network/notifications')),
+                _NavTab(icon: Icons.person_outline_rounded, label: _t(l10n, 'nyika_nav_profile', 'Profil'), onTap: () => _safePush('/network/profile/$userId')),
+              ]),
             ),
           ),
         ),
@@ -1662,7 +1051,7 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
     final authorPosts = ref.read(userPostsProvider(widget.post.userId)).valueOrNull ?? const <NetworkPost>[];
     final list = <NetworkPost>[widget.post];
     for (final p in authorPosts) {
-      if (p.id != widget.post.id && !list.any((x) => x.id == p.id)) list.add(p);
+      if (!list.any((x) => x.id == p.id)) list.add(p);
     }
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return list;
@@ -1670,12 +1059,18 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
 
   void _go(int dir) {
     final posts = _merged();
-    if (posts.length < 2) return;
     final idx = posts.indexWhere((p) => p.id == _currentId);
     final next = (idx + dir).clamp(0, posts.length - 1);
-    if (next == idx) return;
+    if (posts.length < 2 || next == idx) {
+      setState(() => _dx = 0);
+      return;
+    }
     HapticFeedback.selectionClick();
-    setState(() { _moveDir = dir; _shownId = posts[next].id; _dx = 0; });
+    setState(() {
+      _moveDir = dir;
+      _shownId = posts[next].id;
+      _dx = 0;
+    });
   }
 
   @override
@@ -1685,145 +1080,101 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
     final idx = posts.indexWhere((p) => p.id == _currentId);
     final safeIdx = idx < 0 ? 0 : idx;
     final shown = posts[safeIdx];
-
-    return Stack(
-      children: [
-        GestureDetector(
-          onHorizontalDragUpdate: (d) => setState(() => _dx = (_dx + d.delta.dx).clamp(-110.0, 110.0)),
-          onHorizontalDragEnd: (d) {
-            final v = d.velocity.pixelsPerSecond.dx;
-            if (v < -320 || _dx < -46) _go(1);
-            else if (v > 320 || _dx > 46) _go(-1);
-            else setState(() => _dx = 0);
-          },
-          onHorizontalDragCancel: () => setState(() => _dx = 0),
-          child: Transform.translate(
-            offset: Offset(_dx * 0.25, 0),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 240),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (child, anim) {
-                final dx = _moveDir >= 0 ? 1.0 : -1.0;
-                return SlideTransition(
-                  position: Tween<Offset>(begin: Offset(dx * 0.12, 0), end: Offset.zero).animate(anim),
-                  child: FadeTransition(opacity: anim, child: child),
-                );
-              },
-              child: PostCard(
-                key: ValueKey('pager_${shown.id}'),
-                post: shown,
-                currentProfileId: widget.currentProfileId,
-                isFirst: widget.isFirst && shown.id == widget.post.id,
-                onLike: null,
-                onComment: () => widget.onComment(shown.id),
-                onShare: () => widget.onShare(shown),
-                onDelete: () => widget.onDelete(shown.id),
-                onRefresh: null,
+    return Stack(children: [
+      GestureDetector(
+        onHorizontalDragUpdate: (d) => setState(() => _dx = (_dx + d.delta.dx).clamp(-110.0, 110.0)),
+        onHorizontalDragEnd: (d) {
+          final v = d.velocity.pixelsPerSecond.dx;
+          if (v < -320 || _dx < -46) {
+            _go(1);
+          } else if (v > 320 || _dx > 46) {
+            _go(-1);
+          } else {
+            setState(() => _dx = 0);
+          }
+        },
+        onHorizontalDragCancel: () => setState(() => _dx = 0),
+        child: Transform.translate(
+          offset: Offset(_dx * 0.25, 0),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, anim) {
+              final dx = _moveDir >= 0 ? 0.12 : -0.12;
+              return SlideTransition(position: Tween<Offset>(begin: Offset(dx, 0), end: Offset.zero).animate(anim), child: FadeTransition(opacity: anim, child: child));
+            },
+            child: PostCard(
+              key: ValueKey('pager_${shown.id}'),
+              post: shown,
+              currentProfileId: widget.currentProfileId,
+              isFirst: widget.isFirst && shown.id == widget.post.id,
+              onLike: null,
+              onComment: () => widget.onComment(shown.id),
+              onShare: () => widget.onShare(shown),
+              onDelete: () => widget.onDelete(shown.id),
+              onRefresh: null,
+            ),
+          ),
+        ),
+      ),
+      if (posts.length > 1)
+        Positioned(
+          right: 6,
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(10)),
+                child: Text('${safeIdx + 1}/${posts.length}', style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
               ),
             ),
           ),
         ),
-        if (posts.length > 1)
-          Positioned(
-            right: 6, top: 0, bottom: 0,
-            child: Center(
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 200),
-                  opacity: _dx != 0 || safeIdx != posts.indexWhere((p) => p.id == widget.post.id) ? 1 : 0.55,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                    decoration: BoxDecoration(color: _SG.ink.withValues(alpha: 0.78), borderRadius: BorderRadius.circular(10)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.chevron_left_rounded, size: 12, color: safeIdx > 0 ? Colors.white : Colors.white38),
-                      Text('${safeIdx + 1}/${posts.length}', style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
-                      Icon(Icons.chevron_right_rounded, size: 12, color: safeIdx < posts.length - 1 ? Colors.white : Colors.white38),
-                    ]),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
+    ]);
   }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
 // COMPOSANTS PRIVÉS
 // ════════════════════════════════════════════════════════════════════════════
-class _HeaderBtn extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-  final bool badgeDot;
-  final int badgeCount;
-  const _HeaderBtn({required this.icon, required this.onTap, this.badgeDot = false, this.badgeCount = 0});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return GestureDetector(
-      onTap: () { HapticFeedback.selectionClick(); onTap(); },
-      child: Container(
-        width: 36, height: 36,
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF22242A) : const Color(0xFFF3F4F6),
-          shape: BoxShape.circle,
-          border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.06) : _SG.hairline),
-        ),
-        child: Stack(alignment: Alignment.center, children: [
-          Icon(icon, size: 18, color: isDark ? Colors.white : _SG.ink),
-          if (badgeCount > 0)
-            Positioned(
-              top: 5, right: 4,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(color: _SG.live, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.white, width: 1.2)),
-                child: Text(badgeCount > 9 ? '9+' : '$badgeCount', style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900)),
-              ),
-            )
-          else if (badgeDot)
-            Positioned(
-              top: 8, right: 9,
-              child: Container(width: 7, height: 7, decoration: BoxDecoration(color: _SG.live, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.2))),
-            ),
-        ]),
-      ),
-    );
-  }
-}
-
-class _MiniActionChip extends StatelessWidget {
-  final IconData icon;
+class _StoryCircle extends StatelessWidget {
   final String label;
+  final String? imageUrl;
+  final bool hasStory;
+  final bool online;
+  final bool isLive;
   final VoidCallback onTap;
-  const _MiniActionChip({required this.icon, required this.label, required this.onTap});
+  final VoidCallback? onAdd;
+  const _StoryCircle({required this.label, required this.imageUrl, required this.onTap, this.onAdd, this.hasStory = true, this.online = false, this.isLive = false});
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          height: 30,
-          decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(10)),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 14, color: _SG.grey),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _SG.grey),
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 66,
+        child: Column(children: [
+          Stack(clipBehavior: Clip.none, children: [
+            EntAvatar(size: 62, imageUrl: imageUrl, isLive: isLive, showRing: hasStory),
+            if (onAdd != null)
+              Positioned(
+                bottom: 0,
+                right: 0,
+                child: GestureDetector(
+                  onTap: onAdd,
+                  child: Container(width: 20, height: 20, decoration: BoxDecoration(color: _Ui.text(context), shape: BoxShape.circle, border: Border.all(color: _Ui.bg(context), width: 2)), child: Icon(Icons.add_rounded, size: 12, color: _Ui.bg(context))),
                 ),
               ),
-            ],
-          ),
-        ),
+            if (online && !isLive)
+              Positioned(bottom: 3, right: 3, child: Container(width: 12, height: 12, decoration: BoxDecoration(color: const Color(0xFF22C55E), shape: BoxShape.circle, border: Border.all(color: _Ui.bg(context), width: 2)))),
+          ]),
+          const SizedBox(height: 4),
+          Text(isLive ? 'En direct' : label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: isLive ? _Ui.live : _Ui.text(context))),
+        ]),
       ),
     );
   }
@@ -1833,114 +1184,28 @@ class _NavTab extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool active;
-  final bool isPrimary;
   final int badge;
   final VoidCallback onTap;
-  const _NavTab({required this.icon, required this.label, required this.active, required this.onTap, this.badge = 0, this.isPrimary = false});
+  final VoidCallback? onLongPress;
+  const _NavTab({required this.icon, required this.label, required this.onTap, this.onLongPress, this.active = false, this.badge = 0});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    if (isPrimary) {
-      return Expanded(
-        child: GestureDetector(
-          onTap: () { HapticFeedback.selectionClick(); onTap(); },
-          behavior: HitTestBehavior.opaque,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 38, height: 34,
-                decoration: BoxDecoration(color: _SG.ink, borderRadius: BorderRadius.circular(12)),
-                child: Icon(icon, size: 21, color: Colors.white),
-              ),
-              const SizedBox(height: 3),
-              const Text('Créer', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _SG.ink)),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final color = active ? _SG.ink : (isDark ? Colors.white60 : _SG.grey);
+    final color = active ? _Ui.text(context) : _Ui.grey(context);
     return Expanded(
       child: GestureDetector(
-        onTap: () { HapticFeedback.selectionClick(); onTap(); },
         behavior: HitTestBehavior.opaque,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Stack(clipBehavior: Clip.none, children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: active ? const Color(0xFFF3F4F6) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(100),
-                ),
-                child: Icon(icon, size: 20, color: color),
-              ),
-              if (badge > 0)
-                Positioned(
-                  top: -2, right: 2,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                    decoration: BoxDecoration(color: _SG.live, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.white, width: 1.2)),
-                    child: Text(badge > 9 ? '9+' : '$badge', style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900)),
-                  ),
-                ),
-            ]),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: active ? FontWeight.w900 : FontWeight.w600,
-                color: color,
-              ),
-            ),
-          ],
-        ),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        onLongPress: onLongPress,
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Badge(isLabelVisible: badge > 0, backgroundColor: _Ui.live, label: Text(badge > 9 ? '9+' : '$badge'), child: Icon(icon, size: 23, color: color)),
+          const SizedBox(height: 3),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: color)),
+        ]),
       ),
-    );
-  }
-}
-
-class _Shimmer extends StatefulWidget {
-  final Widget child;
-  const _Shimmer({required this.child});
-  @override
-  State<_Shimmer> createState() => _ShimmerState();
-}
-
-class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat();
-  @override
-  void dispose() { _c.dispose(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) {
-        return ShaderMask(
-          blendMode: BlendMode.srcATop,
-          shaderCallback: (bounds) {
-            final slide = Tween<double>(begin: -1.2, end: 2.2).transform(_c.value);
-            return LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: isDark
-                  ? const [Color(0xFF17181C), Color(0xFF232428), Color(0xFF17181C)]
-                  : const [Color(0xFFF3F4F6), Colors.white, Color(0xFFF3F4F6)],
-              stops: [slide - 0.25, slide, slide + 0.25],
-            ).createShader(bounds);
-          },
-          child: child,
-        );
-      },
-      child: widget.child,
     );
   }
 }
