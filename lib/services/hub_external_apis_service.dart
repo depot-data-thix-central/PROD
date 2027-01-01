@@ -14,15 +14,21 @@ class HubExternalApisService {
   static const _userAgent = 'THIX-ID/2.15 (+https://thix.id)';
   static const _cachePrefix = 'hub_ext_';
 
+  // ---------------------------------------------------------------------------
+  // SPORT
+  // ---------------------------------------------------------------------------
   Future<List<HubMatch>> fetchTodayMatches() async {
     return _cached('matches_today', const Duration(hours: 1), () async {
       final now = DateTime.now();
-      final today = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final url = Uri.parse('https://www.thesportsdb.com/api/v1/json/1/eventsday.php?d=$today&s=Soccer');
+      final today =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final url = Uri.parse(
+          'https://www.thesportsdb.com/api/v1/json/1/eventsday.php?d=$today&s=Soccer');
       final body = await _getJson(url, timeout: const Duration(seconds: 6));
       final events = (body['events'] as List?) ?? [];
       return events.take(8).map<HubMatch>((e) {
-        final dt = DateTime.tryParse('${e['dateEvent']}T${e['strTime'] ?? '00:00:00'}');
+        final dt = DateTime.tryParse(
+            '${e['dateEvent']}T${e['strTime'] ?? '00:00:00'}');
         return HubMatch(
           id: '${e['idEvent']}',
           league: '${e['strLeague'] ?? 'League'}',
@@ -39,6 +45,9 @@ class HubExternalApisService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // FINANCE
+  // ---------------------------------------------------------------------------
   Future<HubExchangeRate?> fetchExchange({String base = 'USD'}) async {
     return _cached('fx_$base', const Duration(hours: 6), () async {
       try {
@@ -58,13 +67,16 @@ class HubExternalApisService {
       }
 
       try {
-        final uri = Uri.parse('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${base.toLowerCase()}.json');
+        final uri = Uri.parse(
+            'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${base.toLowerCase()}.json');
         final body = await _getJson(uri, timeout: const Duration(seconds: 5));
-        final rates = (body[base.toLowerCase()] as Map?)?.cast<String, dynamic>();
+        final rates =
+            (body[base.toLowerCase()] as Map?)?.cast<String, dynamic>();
         if (rates != null) {
           return HubExchangeRate(
             base: base,
-            rates: rates.map((k, v) => MapEntry(k.toUpperCase(), (v as num).toDouble())),
+            rates: rates
+                .map((k, v) => MapEntry(k.toUpperCase(), (v as num).toDouble())),
             date: DateTime.tryParse('${body['date']}') ?? DateTime.now(),
             source: 'fawazahmed0',
           );
@@ -76,9 +88,13 @@ class HubExternalApisService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // SEISMES
+  // ---------------------------------------------------------------------------
   Future<List<HubEarthquake>> fetchEarthquakes() async {
     return _cached('quakes', const Duration(minutes: 15), () async {
-      final uri = Uri.parse('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson');
+      final uri = Uri.parse(
+          'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson');
       final body = await _getJson(uri, timeout: const Duration(seconds: 6));
       final features = (body['features'] as List?) ?? [];
       return features.take(15).map<HubEarthquake>((f) {
@@ -99,6 +115,9 @@ class HubExternalApisService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // ECONOMIE
+  // ---------------------------------------------------------------------------
   Future<List<HubEconomyIndicator>> fetchEconomy(String countryCode) async {
     return _cached('econ_$countryCode', const Duration(days: 1), () async {
       const indicators = <String, String>{
@@ -109,7 +128,8 @@ class HubExternalApisService {
       final results = <HubEconomyIndicator>[];
       for (final entry in indicators.entries) {
         try {
-          final uri = Uri.parse('https://api.worldbank.org/v2/country/$countryCode/indicator/${entry.key}?format=json&per_page=2');
+          final uri = Uri.parse(
+              'https://api.worldbank.org/v2/country/$countryCode/indicator/${entry.key}?format=json&per_page=2');
           final resp = await _http.get(uri).timeout(const Duration(seconds: 6));
           if (resp.statusCode != 200) continue;
           final data = jsonDecode(resp.body) as List;
@@ -124,8 +144,8 @@ class HubExternalApisService {
             countryCode: countryCode,
             countryName: '${latest['country']['value']}',
             indicator: entry.value,
-            value: (latest['value'] as num).toDouble(),
-            year: int.parse('${latest['date']}'),
+            value: (latest['value'] as num?)?.toDouble() ?? 0,
+            year: int.tryParse('${latest['date']}') ?? DateTime.now().year,
           ));
         } catch (_) {
           // Silent fail for individual indicators
@@ -135,17 +155,24 @@ class HubExternalApisService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // EPHEMERIDE
+  // ---------------------------------------------------------------------------
   Future<HubEphemeris?> fetchEphemeris({int? month, int? day}) async {
     final now = DateTime.now();
     final m = (month ?? now.month).toString().padLeft(2, '0');
     final d = (day ?? now.day).toString().padLeft(2, '0');
     return _cached('ephem_$m$d', const Duration(hours: 12), () async {
-      final uri = Uri.parse('https://api.wikimedia.org/feed/v1/wikipedia/fr/onthisday/all/$m/$d');
-      final body = await _getJson(uri, timeout: const Duration(seconds: 6), headers: {'Accept': 'application/json'});
-      
+      final uri = Uri.parse(
+          'https://api.wikimedia.org/feed/v1/wikipedia/fr/onthisday/all/$m/$d');
+      final body = await _getJson(uri,
+          timeout: const Duration(seconds: 6),
+          headers: {'Accept': 'application/json'});
+
       HubEphemerisEvent from(Map e) {
         final pages = (e['pages'] as List? ?? [])
-            .map<String>((p) => 'https://fr.wikipedia.org/wiki/${p['normalizedtitle'] ?? p['title']}')
+            .map<String>((p) =>
+                'https://fr.wikipedia.org/wiki/${p['normalizedtitle'] ?? p['title']}')
             .toList();
         final thumb = (e['pages'] as List?)?.isNotEmpty == true
             ? e['pages'].first['thumbnail']?['source']?.toString()
@@ -158,7 +185,7 @@ class HubExternalApisService {
           pages: pages,
         );
       }
-      
+
       return HubEphemeris(
         day: now.day,
         month: now.month,
@@ -168,6 +195,9 @@ class HubExternalApisService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // NASA APOD
+  // ---------------------------------------------------------------------------
   Future<HubNasaApod?> fetchNasaApod() async {
     return _cached('apod', const Duration(hours: 18), () async {
       final uri = Uri.parse('https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY');
@@ -183,24 +213,35 @@ class HubExternalApisService {
     });
   }
 
-  Future<HubSunriseSunset?> fetchSunrise({required double lat, required double lng}) async {
+  // ---------------------------------------------------------------------------
+  // SUNRISE / SUNSET
+  // ---------------------------------------------------------------------------
+  Future<HubSunriseSunset?> fetchSunrise(
+      {required double lat, required double lng}) async {
     final key = 'sun_${lat.toStringAsFixed(2)}_${lng.toStringAsFixed(2)}';
     return _cached(key, const Duration(hours: 6), () async {
-      final uri = Uri.parse('https://api.sunrise-sunset.org/json?lat=$lat&lng=$lng&formatted=0');
+      final uri = Uri.parse(
+          'https://api.sunrise-sunset.org/json?lat=$lat&lng=$lng&formatted=0');
       final body = await _getJson(uri, timeout: const Duration(seconds: 5));
       final r = body['results'] as Map?;
       if (r == null) return null;
       final sr = DateTime.tryParse('${r['sunrise']}');
       final ss = DateTime.tryParse('${r['sunset']}');
       if (sr == null || ss == null) return null;
-      return HubSunriseSunset(sunrise: sr.toLocal(), sunset: ss.toLocal(), dayLength: ss.difference(sr));
+      return HubSunriseSunset(
+          sunrise: sr.toLocal(),
+          sunset: ss.toLocal(),
+          dayLength: ss.difference(sr));
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // MEDIA TRENDING
+  // ---------------------------------------------------------------------------
   Future<List<HubMediaItem>> fetchTrendingMedia() async {
     return _cached('media_trend', const Duration(hours: 3), () async {
       final results = <HubMediaItem>[];
-      
+
       // Anime
       try {
         final uri = Uri.parse('https://api.jikan.moe/v4/top/anime?limit=5');
@@ -217,13 +258,14 @@ class HubExternalApisService {
           ));
         }
       } catch (_) {}
-      
+
       // Livres
       try {
-        final uri = Uri.parse('https://openlibrary.org/search.json?subject:fiction&sort=rating&limit=4');
+        final uri = Uri.parse(
+            'https://openlibrary.org/search.json?subject:fiction&sort=rating&limit=4');
         final body = await _getJson(uri, timeout: const Duration(seconds: 7));
         for (final e in (body['docs'] as List?) ?? []) {
-          final key = e['key'];
+          final key = '${e['key'] ?? ''}'.replaceAll('/works/', '');
           results.add(HubMediaItem(
             id: 'book_$key',
             kind: HubMediaKind.book,
@@ -234,26 +276,34 @@ class HubExternalApisService {
           ));
         }
       } catch (_) {}
-      
+
       return results.take(10).toList();
     });
   }
 
-  Future<HubPrayerTimes?> fetchPrayers({required double lat, required double lng}) async {
+  // ---------------------------------------------------------------------------
+  // PRAYER TIMES
+  // ---------------------------------------------------------------------------
+  Future<HubPrayerTimes?> fetchPrayers(
+      {required double lat, required double lng}) async {
     final key = 'pray_${lat.toStringAsFixed(2)}_${lng.toStringAsFixed(2)}';
     return _cached(key, const Duration(hours: 6), () async {
       final now = DateTime.now();
-      final dateStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final uri = Uri.parse('https://api.aladhan.com/v1/timings/$dateStr?latitude=$lat&longitude=$lng&method=2');
+      final dateStr =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final uri = Uri.parse(
+          'https://api.aladhan.com/v1/timings/$dateStr?latitude=$lat&longitude=$lng&method=2');
       final body = await _getJson(uri, timeout: const Duration(seconds: 6));
       final t = body['data']?['timings'] as Map?;
       if (t == null) return null;
-      
+
       DateTime parse(String s) {
         final parts = s.split(' ').first.split(':');
-        return DateTime(now.year, now.month, now.day, int.parse(parts[0]), int.parse(parts[1]));
+        final h = int.tryParse(parts[0]) ?? 0;
+        final m = int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0;
+        return DateTime(now.year, now.month, now.day, h, m);
       }
-      
+
       return HubPrayerTimes(
         date: now,
         fajr: parse('${t['Fajr']}'),
@@ -266,6 +316,9 @@ class HubExternalApisService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // RECETTE DU JOUR (CORRIGÉ)
+  // ---------------------------------------------------------------------------
   Future<HubExternalCard?> fetchRecipeOfTheDay() async {
     return _cached('meal_today', const Duration(hours: 18), () async {
       final uri = Uri.parse('https://www.themealdb.com/api/json/v1/1/random.php');
@@ -278,7 +331,7 @@ class HubExternalApisService {
         kind: HubExternalKind.food,
         title: '${m['strMeal']}',
         subtitle: '${m['strArea'] ?? ''} · ${m['strCategory'] ?? ''}',
-        description: (m['strInstructions'] ?? '').toString().substring(0, (m['strInstructions']?.toString().length ?? 0).clamp(0, 200)),
+        description: _safeDescription(m['strInstructions']?.toString()),
         imageUrl: m['strMealThumb']?.toString(),
         iconEmoji: '🍲',
         accentColor: const Color(0xFFE65100),
@@ -290,10 +343,22 @@ class HubExternalApisService {
     });
   }
 
+  String _safeDescription(String? raw) {
+    final s = (raw ?? '').trim();
+    if (s.length <= 200) return s;
+    return '${s.substring(0, 200)}…';
+  }
+
+  // ---------------------------------------------------------------------------
+  // OPENFOODFACTS
+  // ---------------------------------------------------------------------------
   Future<HubFoodProduct?> lookupBarcode(String code) async {
     try {
-      final uri = Uri.parse('https://world.openfoodfacts.org/api/v2/product/$code.json');
-      final body = await _getJson(uri, timeout: const Duration(seconds: 8), headers: {'User-Agent': _userAgent});
+      final uri = Uri.parse(
+          'https://world.openfoodfacts.org/api/v2/product/$code.json');
+      final body = await _getJson(uri,
+          timeout: const Duration(seconds: 8),
+          headers: {'User-Agent': _userAgent});
       if (body['status'] != 1) return null;
       final p = body['product'] as Map;
       return HubFoodProduct(
@@ -310,7 +375,11 @@ class HubExternalApisService {
     }
   }
 
-  Future<({double lat, double lng, String country, String city})?> fetchIpLocation() async {
+  // ---------------------------------------------------------------------------
+  // IP LOCATION
+  // ---------------------------------------------------------------------------
+  Future<({double lat, double lng, String country, String city})?>
+      fetchIpLocation() async {
     return _cached('iploc', const Duration(hours: 6), () async {
       final uri = Uri.parse('https://ipwho.is/');
       final body = await _getJson(uri, timeout: const Duration(seconds: 5));
@@ -324,6 +393,9 @@ class HubExternalApisService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // OPPORTUNITIES (stub)
+  // ---------------------------------------------------------------------------
   Future<List<HubOpportunity>> fetchOpportunities({String? country}) async {
     return _cached('opps_${country ?? 'all'}', const Duration(hours: 2), () async {
       // TODO: Implémenter les vrais appels API quand les clés seront disponibles
@@ -331,6 +403,9 @@ class HubExternalApisService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // SNAPSHOT GLOBAL
+  // ---------------------------------------------------------------------------
   Future<HubExternalSnapshot> fetchSnapshot({
     String currency = 'USD',
     String economyCountry = 'CD',
@@ -349,7 +424,7 @@ class HubExternalApisService {
       fetchPrayers(lat: userLat, lng: userLng).catchError((_) => null),
       fetchOpportunities().catchError((_) => <HubOpportunity>[]),
     ]);
-    
+
     return HubExternalSnapshot(
       matches: results[0] as List<HubMatch>,
       exchange: results[1] as HubExchangeRate?,
@@ -365,7 +440,11 @@ class HubExternalApisService {
     );
   }
 
-  Future<T?> _cached<T>(String key, Duration ttl, Future<T?> Function() fetch) async {
+  // ---------------------------------------------------------------------------
+  // CACHE HELPERS
+  // ---------------------------------------------------------------------------
+  Future<T?> _cached<T>(
+      String key, Duration ttl, Future<T?> Function() fetch) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final cacheKey = '$_cachePrefix$key';
@@ -379,10 +458,12 @@ class HubExternalApisService {
       }
       final value = await fetch();
       if (value != null) {
-        await prefs.setString(cacheKey, jsonEncode({
-          'ts': DateTime.now().toIso8601String(),
-          'data': _toCacheJson(value),
-        }));
+        await prefs.setString(
+            cacheKey,
+            jsonEncode({
+              'ts': DateTime.now().toIso8601String(),
+              'data': _toCacheJson(value),
+            }));
       }
       return value;
     } catch (e) {
@@ -404,12 +485,20 @@ class HubExternalApisService {
     return raw as T?;
   }
 
-  Future<Map<String, dynamic>> _getJson(Uri uri, {Duration timeout = const Duration(seconds: 6), Map<String, String>? headers}) async {
-    final resp = await _http.get(uri, headers: {'User-Agent': _userAgent, ...?headers}).timeout(timeout);
+  Future<Map<String, dynamic>> _getJson(
+    Uri uri, {
+    Duration timeout = const Duration(seconds: 6),
+    Map<String, String>? headers,
+  }) async {
+    final resp = await _http
+        .get(uri, headers: {'User-Agent': _userAgent, ...?headers})
+        .timeout(timeout);
     if (resp.statusCode != 200) {
       throw Exception('HTTP ${resp.statusCode} ${uri.host}');
     }
-    return jsonDecode(resp.body) as Map<String, dynamic>;
+    final decoded = jsonDecode(resp.body);
+    if (decoded is Map<String, dynamic>) return decoded;
+    return {'data': decoded};
   }
 
   Future<void> clearCache() async {
