@@ -1,10 +1,11 @@
 // lib/presentation/network/network_pro_home.dart
 // ─────────────────────────────────────────────────────────────────────────────
 // THIX HUB — Home sociale : blanc, verre dépoli, texte noir / gris.
-// ✅ Badges rouges : Alertes (non-lus temps réel), Messages, Services (nouveaux).
-// ✅ Strip météo/heure/date/ville DYNAMIQUE (GPS/IP/ville saved, Open-Meteo),
-//    mêmes sources que la carte bleue (weatherProvider + weatherLocationProvider).
-// ✅ Bandes personnes : amis (RPC + fallback) + talents.
+// ✅ Badges rouges temps réel : Alertes (notifications), Messages (chat), Services (nouveaux)
+// ✅ Strip météo/heure/date/ville DYNAMIQUE (GPS/IP/ville saved, Open-Meteo)
+// ✅ Bandes personnes : amis (RPC + fallback) + talents
+// ✅ Bandes APIs externes : matchs, devises, séismes, éphéméride, NASA, médias, recettes
+// ✅ Bandes opportunités B2B : appels d'offres, subventions, marchés publics
 // ─────────────────────────────────────────────────────────────────────────────
 import 'dart:async';
 import 'dart:math';
@@ -14,7 +15,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart'; // ✅ badges services
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:thix_id/core/theme/thix_design_policy.dart';
@@ -34,6 +35,8 @@ import 'package:thix_id/presentation/discovery/discovery_pages/discovery_page.da
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'ent_kit.dart';
 import 'providers/people_suggestions_providers.dart';
+import 'providers/hub_external_providers.dart' as ext; // ✅ APIs externes
+import 'providers/hub_opportunities_provider.dart'; // ✅ B2B opportunités
 import 'widgets/create_post_dialog.dart';
 import 'widgets/create_story_dialog.dart';
 import 'widgets/post_card.dart';
@@ -42,8 +45,8 @@ import 'widgets/audio_spaces_strip.dart';
 import 'widgets/mix/smart_mix_sliver.dart';
 import 'widgets/mix/language_sheet.dart';
 import 'widgets/mix/unified_search_sheet.dart';
-import 'widgets/mix/weather_location_sheet.dart'; // ✅ showWeatherLocationSheet
-import 'widgets/mix/mix_bands.dart' show mixWeatherInfo; // ✅ WMO → icône/libellé
+import 'widgets/mix/weather_location_sheet.dart';
+import 'widgets/mix/mix_bands.dart' show mixWeatherInfo;
 import 'widgets/mix/mix_quick_sheet.dart' show showSavedItemsSheet, showAvailabilitySheet;
 import 'widgets/mix/mix_cards.dart' show mixAvailability;
 import 'package:thix_id/presentation/network/live/create_audio_space_sheet.dart';
@@ -122,8 +125,6 @@ final activeLiveSessionsProvider = StreamProvider.autoDispose<List<Map<String, d
 });
 
 // ✅ NOUVEAU — Compteur de notifications non lues (badge rouge « Alertes »).
-// Count initial via le service, puis TEMPS RÉEL sur la table `notifications`.
-// Si le realtime n'est pas activé, le count initial reste + refresh au retour.
 final unreadNotificationsProvider = StreamProvider.autoDispose<int>((ref) async* {
   final supa = Supabase.instance.client;
   final uid = supa.auth.currentUser?.id ?? '';
@@ -147,7 +148,6 @@ final unreadNotificationsProvider = StreamProvider.autoDispose<int>((ref) async*
 });
 
 // ✅ NOUVEAU — Badge « Services » : nombre de services jamais ouverts.
-// Effacé dès l'ouverture de la grille (persisté SharedPreferences).
 final servicesBadgeProvider = FutureProvider.autoDispose<int>((ref) async {
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -274,14 +274,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   static const _refreshCooldown = Duration(seconds: 60);
   bool _isLoadingMore = false;
   bool _scanning = false;
-  bool _gpsBusy = false; // ✅ NOUVEAU : détection GPS en cours
+  bool _gpsBusy = false;
   Timer? _scrollDebounce;
   Timer? _suggestionTimer;
   int _suggestionRefreshCount = 0;
   static const int _maxSuggestions = 100;
   static const int _maxSuggestionRefreshes = 10;
 
-  // ✅ NOUVEAU : horloge qui tick (heure/date du strip, refresh 30 s).
   late final Stream<DateTime> _clock =
       Stream<DateTime>.periodic(const Duration(seconds: 30), (_) => DateTime.now());
 
@@ -404,7 +403,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     setState(() => _scanning = true);
     ref.read(_suggestionsProvider.notifier).state = [];
     ref.invalidate(talentSuggestionsProvider);
-    ref.invalidate(friendSuggestionsProvider); // ✅ amis fallback rafraîchi aussi
+    ref.invalidate(friendSuggestionsProvider);
     await _loadSuggestions();
     await Future.delayed(const Duration(milliseconds: 500));
     if (mounted) setState(() => _scanning = false);
@@ -431,14 +430,31 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     _lastRefreshTime = DateTime.now();
     await Future.wait([_loadStories(), _loadSuggestions()]);
     if (!mounted) return;
+    
+    // Providers existants
     ref.invalidate(activeLiveSessionsProvider);
     ref.invalidate(hubMixSourcesProvider);
     ref.invalidate(weatherProvider);
     ref.invalidate(discoveryFeedQueueProvider);
     ref.invalidate(discoverySectionProvider);
     ref.invalidate(talentSuggestionsProvider);
-    ref.invalidate(friendSuggestionsProvider);      // ✅ amis
-    ref.invalidate(unreadNotificationsProvider);    // ✅ badge Alertes
+    ref.invalidate(friendSuggestionsProvider);
+    ref.invalidate(unreadNotificationsProvider);
+    
+    // ✅ NOUVEAU : providers APIs externes
+    ref.invalidate(ext.hubExternalSnapshotProvider);
+    ref.invalidate(ext.hubMatchesProvider);
+    ref.invalidate(ext.hubEarthquakesProvider);
+    ref.invalidate(ext.hubEphemerisProvider);
+    ref.invalidate(ext.hubNasaApodProvider);
+    ref.invalidate(ext.hubTrendingMediaProvider);
+    ref.invalidate(ext.hubRecipeProvider);
+    ref.invalidate(ext.hubExchangeProvider('USD'));
+    ref.invalidate(ext.hubUserLocationProvider);
+    
+    // ✅ NOUVEAU : providers B2B
+    ref.invalidate(hubUrgentOpportunitiesProvider);
+    ref.invalidate(hubOpportunitiesProvider);
   }
 
   void _selectFeed(String key) {
@@ -463,7 +479,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ));
   }
 
-  // ✅ NOUVEAU : efface le badge Services à l'ouverture de la grille.
   Future<void> _markServicesSeen() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -472,7 +487,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     if (mounted) ref.invalidate(servicesBadgeProvider);
   }
 
-  // ✅ NOUVEAU : GPS à la demande depuis le strip (même logique que la carte bleue).
   Future<void> _useGps() async {
     if (_gpsBusy) return;
     HapticFeedback.selectionClick();
@@ -518,7 +532,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     }
   }
 
-  // ✅ NOUVEAU : ouvre les alertes puis rafraîchit le badge au retour.
   Future<void> _openNotifications() async {
     try {
       await context.push('/network/notifications');
@@ -585,7 +598,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   }
 
   void _openAppsSheet(AppLocalizations l10n, String userId) {
-    _markServicesSeen(); // ✅ badge Services effacé dès l'ouverture
+    _markServicesSeen();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -706,14 +719,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     final liveHostIds = liveSessions.map((s) => s['host_id']?.toString() ?? '').where((id) => id.isNotEmpty).toSet();
     final onlineIds = ref.watch(presenceProvider).onlineUserIds;
     final unreadChats = ref.watch(chatListProvider).totalUnread;
-    final unreadNotifs = ref.watch(unreadNotificationsProvider).valueOrNull ?? 0; // ✅ badge Alertes
-    final servicesNew = ref.watch(servicesBadgeProvider).valueOrNull ?? 0;        // ✅ badge Services
+    final unreadNotifs = ref.watch(unreadNotificationsProvider).valueOrNull ?? 0;
+    final servicesNew = ref.watch(servicesBadgeProvider).valueOrNull ?? 0;
     final barsVisible = ref.watch(_navVisibleProvider);
     final focus = ref.watch(_focusModeProvider);
     ref.watch(savedItemsProvider);
     final suggestions = ref.watch(_suggestionsProvider).where((s) => !_dismissed.contains('${s.id}')).toList();
 
-    // ✅ Amis = RPC + fallback provider (bande jamais vide), dédupliqués.
     final friends = <NetworkConnection>[
       ...suggestions.whereType<NetworkConnection>(),
       ...(ref.watch(friendSuggestionsProvider).valueOrNull ?? const <NetworkConnection>[]),
@@ -1017,22 +1029,14 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  // ════════════════════════════════════════════════════════════════════════
-  // ✅ STRIP DYNAMIQUE : Météo réelle · Ville détectée · Heure/Date live
-  //    Mêmes sources que la carte bleue : weatherProvider (Open-Meteo) +
-  //    weatherLocationProvider (ville saved → IP → GPS à la demande).
-  //    · tap sur la pill → sélecteur de ville (showWeatherLocationSheet)
-  //    · bouton 📍 → useGps() (géocodage inverse, persistance)
-  //    · tap si erreur météo → retry
-  // ════════════════════════════════════════════════════════════════════════
   Color _wxColor(int code) {
-    if (code == 0) return const Color(0xFFF59E0B);          // soleil
-    if (code <= 3) return const Color(0xFF64748B);          // nuages
-    if (code <= 48) return const Color(0xFF94A3B8);         // brouillard
-    if (code <= 67) return const Color(0xFF3B82F6);         // pluie
-    if (code <= 77) return const Color(0xFF60A5FA);         // neige
-    if (code <= 82) return const Color(0xFF3B82F6);         // averses
-    return _Ui.live;                                        // orage
+    if (code == 0) return const Color(0xFFF59E0B);
+    if (code <= 3) return const Color(0xFF64748B);
+    if (code <= 48) return const Color(0xFF94A3B8);
+    if (code <= 67) return const Color(0xFF3B82F6);
+    if (code <= 77) return const Color(0xFF60A5FA);
+    if (code <= 82) return const Color(0xFF3B82F6);
+    return _Ui.live;
   }
 
   Widget _clockBlock() {
@@ -1085,14 +1089,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       child: Row(
         children: [
-          // ─── Pill météo + ville + heure/date (dynamique) ───
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () {
                 HapticFeedback.selectionClick();
                 if (hasError) {
-                  ref.invalidate(weatherProvider); // retry
+                  ref.invalidate(weatherProvider);
                 } else {
                   showWeatherLocationSheet(context);
                 }
@@ -1133,7 +1136,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                   const SizedBox(width: 7),
                   _clockBlock(),
                   const SizedBox(width: 7),
-                  // ─── Bouton GPS (comme la carte bleue) ───
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _useGps,
@@ -1155,7 +1157,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
             ),
           ),
           const SizedBox(width: 8),
-          // ─── Pill Live (point rouge si lives > 0, gris sinon) ───
           GestureDetector(
             onTap: _openCreateAudioSpace,
             child: Container(
@@ -1187,7 +1188,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
             ),
           ),
           const SizedBox(width: 8),
-          // ─── Bouton mode lecture (œil) ───
           GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
@@ -1303,7 +1303,6 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  // ✅ Badges rouges : Messages (unread), Alertes (non-lus realtime), Services (nouveaux).
   Widget _buildBottomNav(AppLocalizations l10n, String userId, int unread, int unreadNotifs, int servicesNew) {
     return ClipRect(
       child: BackdropFilter(
@@ -1507,7 +1506,7 @@ class _NavTab extends StatelessWidget {
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Badge(
             isLabelVisible: badge > 0,
-            backgroundColor: _Ui.live, // ✅ rouge
+            backgroundColor: _Ui.live,
             textColor: Colors.white,
             label: Text(badge > 9 ? '9+' : '$badge',
                 style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
