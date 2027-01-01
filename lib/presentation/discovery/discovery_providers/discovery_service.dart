@@ -22,6 +22,13 @@ class DiscoveryService {
   SupabaseClient get _db => Supabase.instance.client;
   String get _uid => _db.auth.currentUser?.id ?? '';
 
+  /// ✅ Colonnes profil standard utilisées par toutes les requêtes Discovery.
+  /// ⚠️ Doit correspondre aux colonnes réellement présentes dans ta table `profiles`.
+  /// ⚠️ `created_at` n'est PAS inclus ici car ajouté explicitement dans `_newMembers`
+  ///    (sinon PostgREST renverrait une erreur de colonne dupliquée).
+  static const String _profileCols =
+      'id, display_name, avatar_url, bio, city, country, is_verified, profession';
+
   Future<T> _try<T>(Future<T> Function() f, T fb) async {
     try { return await f(); } catch (e) { debugPrint('[Discovery] $e'); return fb; }
   }
