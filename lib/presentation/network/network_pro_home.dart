@@ -3,7 +3,10 @@
 // THIX HUB — Home « Fusion Premium » VERTE (vert NYIKA + noir)
 // + MIX INTELLIGENT : cartes Market/Info/Events/Opps, carrousels, suggestions,
 //   sondages, météo, Reels en MILIEU de flux, filtres, favoris, recherche unifiée.
-// Tokens Ent déplacés dans ent_kit.dart (ré-exportés → imports existants intacts).
+// + DISCOVERY PREMIUM (additif) : bands Formations/People/Talents/Projets…,
+//   injection in-feed via hook null-safe, page « Découvrir » (16 modules).
+//   RADAR, Stories, Reels, Smart Mix, nav, composer : comportement inchangé.
+// Tokens Ent dans ent_kit.dart (ré-exportés → imports existants intacts).
 // ─────────────────────────────────────────────────────────────────────────────
 import 'dart:async';
 import 'dart:math';
@@ -27,6 +30,9 @@ import 'package:thix_id/features/auth/presentation/providers/auth_controller.dar
 import 'package:thix_id/presentation/chat/providers/presence_provider.dart';
 import 'package:thix_id/presentation/chat/providers/chat_list_provider.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
+import 'package:thix_id/presentation/discovery/discovery_sections/discovery_section.dart';
+import 'package:thix_id/presentation/discovery/discovery_providers/discovery_providers.dart';
+import 'package:thix_id/presentation/discovery/discovery_pages/discovery_page.dart';
 import 'ent_kit.dart';
 import 'widgets/create_post_dialog.dart';
 import 'widgets/create_story_dialog.dart';
@@ -44,7 +50,7 @@ import 'package:thix_id/presentation/network/live/create_audio_space_sheet.dart'
 export 'ent_kit.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
-// DESIGN TOKENS → déplacés dans ent_kit.dart (classe Ent + helper tr)
+// DESIGN TOKENS → ent_kit.dart (classe Ent + helper tr)
 // ════════════════════════════════════════════════════════════════════════════
 String _t(AppLocalizations l10n, String key, String fb, {List<String>? args}) {
   final v = l10n.t(key, args: args);
@@ -52,7 +58,7 @@ String _t(AppLocalizations l10n, String key, String fb, {List<String>? args}) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// CATALOGUE APPS
+// CATALOGUE APPS (+ entrée Découvrir — additive, aucune entrée retirée)
 // ════════════════════════════════════════════════════════════════════════════
 class _ThixApp {
   final IconData icon;
@@ -65,6 +71,7 @@ class _ThixApp {
 
 const List<_ThixApp> _kThixApps = [
   _ThixApp(Icons.people_alt_rounded, 'THIX Pro', '/network', Ent.greenPale, Color(0xFF15803D)),
+  _ThixApp(Icons.explore_rounded, 'Découvrir', '/discover', Ent.greenPale, Color(0xFF153F32)),
   _ThixApp(Icons.chat_bubble_rounded, 'THIX Chat', '/chat', Ent.mint, Color(0xFF15803D)),
   _ThixApp(Icons.play_circle_rounded, 'Thidia', '/thix-media', Ent.rose, Color(0xFFB42318)),
   _ThixApp(Icons.emergency_rounded, 'THIX SOS', '/thix-sos', Ent.rose, Color(0xFFDC2626)),
@@ -85,7 +92,7 @@ const List<_ThixApp> _kThixApps = [
 ];
 
 // ════════════════════════════════════════════════════════════════════════════
-// PROVIDERS
+// PROVIDERS (inchangés)
 // ════════════════════════════════════════════════════════════════════════════
 final _storiesProvider = StateProvider<List<NetworkStory>>((ref) => []);
 final _loadingStoriesProvider = StateProvider<bool>((ref) => true);
@@ -289,7 +296,7 @@ class _ThixLogo extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// RADAR ART
+// RADAR ART (THIX RADAR — protégé, inchangé)
 // ════════════════════════════════════════════════════════════════════════════
 class _RadarArt extends StatelessWidget {
   final double size;
@@ -454,6 +461,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.invalidate(activeLiveSessionsProvider);
     ref.invalidate(hubMixSourcesProvider);
     ref.invalidate(weatherProvider);
+    // Discovery : refresh des sections, signaux et participations (additif).
+    ref.invalidate(discoverySectionProvider);
+    ref.invalidate(discoveryActionCountsProvider);
+    ref.invalidate(discoveryParticipatedProvider);
   }
 
   Future<void> _openCreateStory() async {
@@ -472,6 +483,10 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   void _openApp(_ThixApp app) {
     HapticFeedback.selectionClick();
     if (app.route == '/network') { _scrollController.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut); return; }
+    if (app.route == '/discover') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiscoveryPage()));
+      return;
+    }
     _safePush(app.route);
   }
 
@@ -606,6 +621,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                   SliverToBoxAdapter(child: _buildAppsRail(l10n)),
                   SliverToBoxAdapter(child: _buildRadarBand(l10n, liveHostIds)),
                   const SliverToBoxAdapter(child: AudioSpacesStrip()),
+                  // ✅ DISCOVERY PREMIUM : 2 sections prioritaires max, lazy, repliables.
+                  const SliverToBoxAdapter(child: DiscoveryHomeBands()),
                   SliverToBoxAdapter(child: _buildFeedHeader(l10n)),
                   feedAsync.when(
                     loading: () => SliverToBoxAdapter(child: _buildShimmerFeed(context, dividerColor)),
@@ -615,6 +632,8 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
                       suggestions: ref.watch(_suggestionsProvider).whereType<NetworkConnection>().toList(),
                       currentUserId: currentUser.id,
                       onConnect: _connect,
+                      // ✅ Extension découverte in-feed (hook null-safe, filtre « Tout » uniquement).
+                      discoveryBuilder: (c, i) => DiscoveryFeedBand(postIndex: i),
                       emptyState: ColoredBox(color: Ent.card(context), child: _buildEmpty(l10n)),
                       postBuilder: (c, post, isFirst) => ColoredBox(
                         color: Ent.card(c),
@@ -783,7 +802,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  // ⛔ _buildReels supprimé : les Reels vivent désormais dans MixReelsBand,
+  // ⛔ _buildReels supprimé : les Reels vivent dans MixReelsBand,
   //    injectés en MILIEU de flux par SmartMixSliver (avec les vidéos THIX Dia).
 
   Widget _buildHeroStatut(AppLocalizations l10n, String currentUserId, String? avatarUrl) {
@@ -976,7 +995,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
-  // ✅ Fil d'actualité : filtres du MIX INTELLIGENT + accès Favoris + filtres source existants.
+  // ✅ Fil d'actualité : filtres MIX + Découvrir + Favoris + filtres source existants.
   Widget _buildFeedHeader(AppLocalizations l10n) {
     final feedType = ref.watch(_feedTypeProvider);
     final mixFilter = ref.watch(mixFilterProvider);
@@ -996,6 +1015,19 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
         Row(children: [
           Text(_t(l10n, 'nyika_feed_title', "Fil d'actualité"), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: Ent.textMain(context), letterSpacing: -0.2)),
           const Spacer(),
+          GestureDetector(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiscoveryPage())),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(color: Ent.card(context), borderRadius: BorderRadius.circular(Ent.rPill), border: Border.all(color: Ent.hairline(context))),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.explore_rounded, size: 11, color: Color(0xFF153F32)),
+                const SizedBox(width: 4),
+                Text(_t(l10n, 'thix_discover', 'Découvrir'), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Ent.textMain(context))),
+              ]),
+            ),
+          ),
           GestureDetector(
             onTap: _openSavedSheet,
             child: Container(
@@ -1160,7 +1192,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// PAGER AUTEUR
+// PAGER AUTEUR (inchangé)
 // ════════════════════════════════════════════════════════════════════════════
 class _AuthorPostPager extends ConsumerStatefulWidget {
   final NetworkPost post;
@@ -1257,7 +1289,7 @@ class _AuthorPostPagerState extends ConsumerState<_AuthorPostPager> {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// COMPOSANTS PRIVÉS
+// COMPOSANTS PRIVÉS (inchangés)
 // ════════════════════════════════════════════════════════════════════════════
 class _HeaderBtn extends StatelessWidget {
   final IconData icon;
