@@ -51,6 +51,37 @@ class ThixPolicy {
   static const Color premiumAccent = Color(0xFFD4A017);
 
   // ══════════════════════════════════════════════════════════════════════════
+  // 01bis. EMERALD — Charte sociale (Home, PostCard, Discovery, Network)
+  // ══════════════════════════════════════════════════════════════════════════
+  //
+  // Tokens officiels de la charte « Emerald Glass » utilisée par :
+  // - Home Network (NetworkProHome)
+  // - PostCard (like, follow, badges, sondages, double-tap burst)
+  // - Discovery (chips, radar)
+  //
+  // Aligné Tailwind Emerald 600 / 700 / 500 / 50.
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Émeraude principal — boutons, actifs, focus, like.
+  static const Color emerald = Color(0xFF059669);
+
+  /// Émeraude foncé — textes sur fond pâle, badges, bordures.
+  static const Color emeraldDeep = Color(0xFF047857);
+
+  /// Émeraude clair — fonds pâles, barres de progression, halos.
+  static const Color emeraldSoft = Color(0xFF10B981);
+
+  /// Émeraude très pâle — chips, badges, tints.
+  static const Color emeraldPale = Color(0xFFECFDF5);
+
+  /// Dégradé émeraude standard.
+  static const LinearGradient emeraldGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF10B981), Color(0xFF047857)],
+  );
+
+  // ══════════════════════════════════════════════════════════════════════════
   // 02. SURFACES
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -83,8 +114,9 @@ class ThixPolicy {
   static const Color textDisabled = Color(0xFFCBD5E1);
 
   static const Color onBrand = Colors.white;
-  
+
   static const Color textOnDark = Colors.white;
+
   // ══════════════════════════════════════════════════════════════════════════
   // 04. SYSTEM STATES
   // ══════════════════════════════════════════════════════════════════════════
@@ -99,12 +131,6 @@ class ThixPolicy {
 
   // ══════════════════════════════════════════════════════════════════════════
   // 05. DOMAIN COLORS
-  // ══════════════════════════════════════════════════════════════════════════
-  //
-  // Ces couleurs ne remplacent PAS THIX primary.
-  //
-  // Elles représentent l'identité d'un domaine précis.
-  //
   // ══════════════════════════════════════════════════════════════════════════
 
   static const Color domainMedia = Color(0xFF7C3AED);
@@ -134,16 +160,11 @@ class ThixPolicy {
   // ══════════════════════════════════════════════════════════════════════════
   // 23. SOS · BLANC DÉPOLI — Extension additive
   // ══════════════════════════════════════════════════════════════════════════
-  //
-  // Tokens introduits par la charte "Blanc Dépoli" du module SOS.
-  // Les noms existants (surface, card, border, textSecondary, textMuted…)
-  // restent la source de vérité. On ajoute des aliases + des utilitaires.
-  // ══════════════════════════════════════════════════════════════════════════
 
   // ─── Surfaces claires (aliases sémantiques) ───
-  static const Color canvas = surface;      // fond de page
-  static const Color paper = card;          // surfaces pleines
-  static const Color hairline = border;     // filets
+  static const Color canvas = surface;
+  static const Color paper = card;
+  static const Color hairline = border;
 
   // ─── Encre (aliases) ───
   static const Color ink = textMain;
@@ -151,17 +172,16 @@ class ThixPolicy {
   static const Color inkMuted = textMuted;
 
   // ─── Accents SOS ───
-  static const Color dangerDeep = Color(0xFFB91C1C);   // rouge sombre pour texte sur rose
-  static const Color warningAccent = Color(0xFFB45309); // or profond
-  static const Color successAccent = Color(0xFF047857); // vert profond
+  static const Color dangerDeep = Color(0xFFB91C1C);
+  static const Color warningAccent = Color(0xFFB45309);
+  static const Color successAccent = Color(0xFF047857);
 
   // ─── Glass (Blanc Dépoli) ───
   static final Color glassColor = Colors.white.withOpacity(0.68);
   static final Color glassBorder = Colors.white.withOpacity(0.92);
   static const double glassBlur = 18.0;
 
-  // ─── Ombres — valeurs constantes (pour les `const` contexts) ───
-  //    (distinctes des fonctions shadowSoft()/shadowCard() ci-dessus)
+  // ─── Ombres — valeurs constantes ───
   static const List<BoxShadow> shadowSoftValue = [
     BoxShadow(color: Color(0x1210192E), blurRadius: 24, offset: Offset(0, 10)),
     BoxShadow(color: Color(0x0A10192E), blurRadius: 2, offset: Offset(0, 1)),
@@ -170,8 +190,7 @@ class ThixPolicy {
     BoxShadow(color: Color(0x1F10192E), blurRadius: 32, offset: Offset(0, 14)),
   ];
 
-  // ─── Helper : fond teinté d'un accent pour icônes / badges ───
-  //    Nommé `tintAccent` pour éviter le conflit avec la couleur `tint` existante.
+  // ─── Helper : fond teinté d'un accent ───
   static Color tintAccent(Color c, [double opacity = 0.12]) =>
       c.withOpacity(opacity);
 
@@ -194,6 +213,7 @@ class ThixPolicy {
   static const double s48 = 48;
   static const double s56 = 56;
   static const double s64 = 64;
+
   // ══════════════════════════════════════════════════════════════════════════
   // 07. RADIUS
   // ══════════════════════════════════════════════════════════════════════════
@@ -252,12 +272,6 @@ class ThixPolicy {
 
   // ══════════════════════════════════════════════════════════════════════════
   // 09. TYPOGRAPHY — SEMANTIC ROLES
-  // ══════════════════════════════════════════════════════════════════════════
-  //
-  // NOTE : ces styles utilisent désormais GoogleFonts.inter() pour charger
-  // réellement la police Inter (au lieu de fontFamily: 'Inter' qui pointait
-  // vers une police jamais enregistrée dans l'app → fallback système en gras
-  // sur mobile). Ce sont donc des getters, pas des const.
   // ══════════════════════════════════════════════════════════════════════════
 
   static TextStyle get displayStyle => GoogleFonts.inter(
@@ -341,25 +355,18 @@ class ThixPolicy {
   // 10. TYPOGRAPHY — COMPONENT ROLES
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Page hero / main screen title.
   static TextStyle get heroTitle => h1Style;
 
-  /// Section title.
   static TextStyle get sectionTitle => h3Style;
 
-  /// Card title.
   static TextStyle get cardTitle => titleStyle;
 
-  /// Main body text.
   static TextStyle get bodyText => bodyStyle;
 
-  /// Secondary body text.
   static TextStyle get secondaryText => bodySmallStyle;
 
-  /// Navigation / constellation label.
   static TextStyle get navLabel => labelStyle;
 
-  /// Button text.
   static TextStyle get buttonText => GoogleFonts.inter(
         fontSize: 14,
         fontWeight: bold,
@@ -367,7 +374,6 @@ class ThixPolicy {
         color: onBrand,
       );
 
-  /// Chip / badge text.
   static TextStyle get chipText => GoogleFonts.inter(
         fontSize: 12,
         fontWeight: semiBold,
@@ -526,9 +532,6 @@ class ThixPolicy {
 
   // ══════════════════════════════════════════════════════════════════════════
   // 17. TEXT THEME
-  // ══════════════════════════════════════════════════════════════════════════
-  //
-  // Devient un getter car il référence des styles GoogleFonts non-const.
   // ══════════════════════════════════════════════════════════════════════════
 
   static TextTheme get textTheme => TextTheme(
