@@ -7,7 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../network_pro_home.dart' show Ent;
-import 'post_card_parts.dart';
+import 'post_card_parts.dart' show PcFullScreenVideoPlayer;
 
 typedef HubItem = Map<String, dynamic>;
 
