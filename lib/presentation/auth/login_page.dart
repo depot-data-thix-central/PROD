@@ -1,21 +1,19 @@
 // lib/presentation/auth/login_page.dart
 //
 // ============================================================================
-// 🔐 LOGIN PAGE — THIX HUB (Enterprise · Design épuré · UX-friendly) — v3
+// 🔐 LOGIN PAGE — THIX (charte HUB : neutre _Ui, pilules noires, logo peint) — v4
 // ============================================================================
+// ✅ v4 : design aligné network_pro_home — fond blanc/noir, inputs soft,
+//    CTA pilule noire, dialogs radius 20, toasts pill, logo THIX CustomPaint
 // ✅ v3 : plus jamais d'écran "mort" après une déconnexion
 //    • chargement LOCAL (_signingIn) dès le clic, au lieu du provider global
-//    • timeout sur CHAQUE appel réseau + message "erreur réseau" (non compté
-//      comme mauvais mot de passe)
-//    • reset d'un provider d'auth resté bloqué + resynchro du routeur à l'ouverture
+//    • timeout sur CHAQUE appel réseau + message "erreur réseau"
+//    • reset d'un provider d'auth resté bloqué + resynchro du routeur
 //    • logs [Login] ⏳/✓/✗ avec durée de chaque étape
 // ✅ FIX Google : redirectTo = thix://login-callback (deep link) sur mobile
-//    → plus de page web / 404 : authentification puis retour dans l'application
 // ✅ FIX Google : écoute de la session AVANT l'ouverture du navigateur
-// ✅ FIX Google : annulation détectée au retour dans l'app (écran débloqué)
-// ✅ FIX : le contrôleur du routeur est rafraîchi avant navigation (plus de rebond)
-// ✅ FIX : 2FA activée mais non supportée → déconnexion (plus de contournement)
-// ✅ Contrôles post-connexion factorisés (mot de passe + Google identiques)
+// ✅ FIX Google : annulation détectée au retour dans l'app
+// ✅ FIX : 2FA activée mais non supportée → déconnexion
 // ✅ Anti-bot : honeypot hors écran + timing tolérant + rate limit silencieux
 // ✅ Rate limiting serveur (check_login_allowed) = source de vérité
 // ✅ Sécurité : liste noire, statuts de compte, journalisation
@@ -38,12 +36,27 @@ import 'package:thix_id/auth/auth_controller.dart' as legacy_auth show AuthContr
 import 'package:thix_id/auth/supabase_auth_manager.dart'
     show AuthException, AuthErrorCode;
 import 'package:thix_id/core/security/security_reporter.dart';
-import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/features/auth/presentation/providers/auth_controller.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/models/account_type.dart';
 import 'package:thix_id/models/app_user.dart';
 import 'package:thix_id/nav.dart';
+
+// ════════════════════════════════════════════════════════════════════════════
+// 🎨 PALETTE NEUTRE — copie exacte de network_pro_home (_Ui) + accents HUB
+// ════════════════════════════════════════════════════════════════════════════
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
+}
+
+const Color _kGreen = Color(0xFF22C55E);
+const Color _kGold = Color(0xFFF59E0B);
 
 // ════════════════════════════════════════════════════════════════════════════
 // CONSTANTS — UX-first (les protections serveur restent strictes)
@@ -55,35 +68,29 @@ const int _kMaxPasswordLength = 128;
 const int _kMaxOtpLength = 8;
 const int _kMaxIdentifierLength = 100;
 
-// Anti-bot — tolérant, silencieux
 const int _kMinFormFillSeconds = 1;
 const int _kMaxSubmissionsPerMinute = 15;
 
-// Garde-fou UI local
 const int _kUiBurstMaxAttempts = 5;
 const int _kUiBurstWindowSeconds = 60;
 const int _kUiBurstPauseSeconds = 10;
 
-// Reset — allégé
 const int _kResetMaxAttempts = 5;
 const int _kResetLockSeconds = 300;
 
-// Google OAuth
 const int _kGoogleAuthTimeoutSeconds = 60;
 const int _kGoogleMaxAttempts = 8;
 const int _kGoogleLockSeconds = 600;
 
-// Réseau — aucune requête ne doit pouvoir bloquer l'écran indéfiniment
 const Duration _kNetTimeout = Duration(seconds: 10);
 const Duration _kSignInTimeout = Duration(seconds: 30);
 const Duration _kFireAndForgetTimeout = Duration(seconds: 6);
 
 /// Deep link de retour OAuth (scheme "thix" déclaré dans le Manifest Android).
-/// À ajouter dans Supabase → Authentication → URL Configuration → Redirect URLs.
 const String _kOAuthRedirect = 'thix://login-callback';
 
 // ════════════════════════════════════════════════════════════════════════════
-// i18n FALLBACK (défauts [EN, FR])
+// i18n FALLBACK (défauts [EN, FR]) — inchangé
 // ════════════════════════════════════════════════════════════════════════════
 const Map<String, List<String>> _kLoginFb = {
   'login_title_short': ['Log In', 'Connexion'],
@@ -168,7 +175,7 @@ String _fmtWait(BuildContext ctx, int seconds) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// RÉSEAU — timeout + log de durée (identifie l'étape qui bloque)
+// RÉSEAU — timeout + log de durée
 // ════════════════════════════════════════════════════════════════════════════
 Future<T> _timed<T>(
   String label,
@@ -188,7 +195,7 @@ Future<T> _timed<T>(
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// THROTTLE LOCAL — garde-fou UI uniquement (le serveur décide du vrai lockout)
+// THROTTLE LOCAL — garde-fou UI uniquement
 // ════════════════════════════════════════════════════════════════════════════
 class _Throttle {
   _Throttle._();
@@ -234,18 +241,15 @@ class _Throttle {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// VALIDATORS
+// VALIDATORS — inchangés
 // ════════════════════════════════════════════════════════════════════════════
 class _LoginValidators {
   _LoginValidators._();
 
   static final RegExp _ctrlKeepTab = RegExp(r'[\x00-\x08\x0B-\x1F\x7F]');
-
-  // Échappements Unicode : aucun caractère invisible littéral dans le source.
   static final RegExp _bidi = RegExp(
     r'[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]',
   );
-
   static final RegExp _tags = RegExp(r'<[a-zA-Z/!?][^>]*>');
   static final RegExp _jsScheme =
       RegExp(r'(javascript|vbscript)\s*:', caseSensitive: false);
@@ -275,7 +279,6 @@ class _LoginValidators {
     return s;
   }
 
-  /// Ne jamais modifier le mot de passe (sinon ≠ celui enregistré).
   static bool isSafePassword(String p) =>
       p.length <= _kMaxPasswordLength &&
       !_ctrlKeepTab.hasMatch(p) &&
@@ -294,7 +297,7 @@ class _LoginValidators {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// ANTI-BOT ENGINE — silencieux (jamais de snackbar, jamais de double lock)
+// ANTI-BOT ENGINE — silencieux
 // ════════════════════════════════════════════════════════════════════════════
 class _AntiBotEngine {
   _AntiBotEngine() : _formOpenedAt = DateTime.now();
@@ -305,13 +308,11 @@ class _AntiBotEngine {
 
   void setHoneypot(String v) => _honeypot = v;
 
-  /// true = humain probable. Pas de message, pas de lockout local.
   bool isLikelyHuman() {
     if (_honeypot.trim().isNotEmpty) {
       debugPrint('[AntiBot] 🤖 honeypot filled');
       return false;
     }
-
     if (kIsWeb) {
       final elapsed = DateTime.now().difference(_formOpenedAt).inSeconds;
       if (elapsed < _kMinFormFillSeconds) {
@@ -319,7 +320,6 @@ class _AntiBotEngine {
         return false;
       }
     }
-
     _submissionAttempts.add(DateTime.now());
     _submissionAttempts.removeWhere(
       (t) => DateTime.now().difference(t).inSeconds > 60,
@@ -337,10 +337,9 @@ class _AntiBotEngine {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// AUTH ERROR TRANSLATOR
+// AUTH ERROR TRANSLATOR — inchangé
 // ════════════════════════════════════════════════════════════════════════════
 String _translateAuthError(Object e, AppLocalizations l10n) {
-  // Délai dépassé = problème réseau, pas un mauvais mot de passe.
   if (e is TimeoutException) {
     return l10n.t('auth_error_network');
   }
@@ -406,7 +405,132 @@ String _translateAuthError(Object e, AppLocalizations l10n) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// DESIGN — PREMIUM FIELD
+// 🖌️ LOGO THIX — peint (carré noir arrondi + glyphe τ + point), sans asset
+// ════════════════════════════════════════════════════════════════════════════
+class _ThixLogoPainter extends CustomPainter {
+  const _ThixLogoPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final fill = Paint()..color = const Color(0xFF0A0A0A);
+    final whiteFill = Paint()..color = Colors.white;
+    final whiteStroke = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.085
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Fond noir arrondi (squircle)
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * 0.24)),
+      fill,
+    );
+
+    // Barre supérieure (parallélogramme incliné à gauche)
+    final bar = Path()
+      ..moveTo(w * 0.18, h * 0.345)
+      ..lineTo(w * 0.27, h * 0.255)
+      ..lineTo(w * 0.72, h * 0.255)
+      ..lineTo(w * 0.655, h * 0.345)
+      ..close();
+    canvas.drawPath(bar, whiteFill);
+
+    // Hampe + crochet (trait épais arrondi)
+    final stem = Path()
+      ..moveTo(w * 0.505, h * 0.30)
+      ..lineTo(w * 0.415, h * 0.50)
+      ..quadraticBezierTo(w * 0.375, h * 0.60, w * 0.42, h * 0.665)
+      ..quadraticBezierTo(w * 0.47, h * 0.725, w * 0.575, h * 0.70)
+      ..quadraticBezierTo(w * 0.66, h * 0.68, w * 0.715, h * 0.60);
+    canvas.drawPath(stem, whiteStroke);
+
+    // Pointe / queue (triangle blanc)
+    final tail = Path()
+      ..moveTo(w * 0.70, h * 0.575)
+      ..lineTo(w * 0.775, h * 0.82)
+      ..lineTo(w * 0.585, h * 0.685)
+      ..close();
+    canvas.drawPath(tail, whiteFill);
+
+    // Point en haut à droite
+    canvas.drawCircle(Offset(w * 0.795, h * 0.20), w * 0.052, whiteFill);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ThixLogo extends StatelessWidget {
+  final double size;
+  const _ThixLogo({this.size = 84});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        size: Size.square(size),
+        painter: const _ThixLogoPainter(),
+      );
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// 🖌️ LOGO GOOGLE (peint, sans asset) — inchangé
+// ════════════════════════════════════════════════════════════════════════════
+class _GoogleLogoPainter extends CustomPainter {
+  const _GoogleLogoPainter();
+
+  static double _rad(double deg) => deg * math.pi / 180.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final stroke = size.shortestSide * 0.20;
+    final radius = (size.shortestSide - stroke) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    void segment(Color color, double startDeg, double sweepDeg) {
+      canvas.drawArc(
+        rect,
+        _rad(startDeg),
+        _rad(sweepDeg),
+        false,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke,
+      );
+    }
+
+    segment(const Color(0xFFEA4335), 195, 120);
+    segment(const Color(0xFF4285F4), 315, 85);
+    segment(const Color(0xFF34A853), 40, 90);
+    segment(const Color(0xFFFBBC05), 130, 65);
+
+    canvas.drawRect(
+      Rect.fromLTWH(center.dx, center.dy - stroke / 2, radius + stroke / 2, stroke),
+      Paint()..color = const Color(0xFF4285F4),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _GoogleLogo extends StatelessWidget {
+  final double size;
+  const _GoogleLogo({this.size = 20});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        size: Size.square(size),
+        painter: const _GoogleLogoPainter(),
+      );
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// DESIGN — CHAMP NEUTRE HUB (soft fill, border line, focus noir)
 // ════════════════════════════════════════════════════════════════════════════
 class _PremiumField extends StatefulWidget {
   final String label;
@@ -460,7 +584,7 @@ class _PremiumFieldState extends State<_PremiumField> {
   late bool _obscured = widget.isPassword;
 
   OutlineInputBorder _border(Color c, [double w = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(ThixPolicy.inputRadius),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: c, width: w),
       );
 
@@ -471,8 +595,9 @@ class _PremiumFieldState extends State<_PremiumField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.label, style: ThixPolicy.labelStyle),
-        const SizedBox(height: ThixPolicy.s8),
+        Text(widget.label,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.grey(context))),
+        const SizedBox(height: 6),
         Semantics(
           label: widget.semanticsLabel ?? widget.label,
           textField: true,
@@ -490,19 +615,18 @@ class _PremiumFieldState extends State<_PremiumField> {
             textInputAction: widget.textInputAction,
             enableSuggestions: !widget.isPassword,
             autocorrect: !widget.isPassword,
-            style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.medium),
+            cursorColor: _Ui.text(context),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: _Ui.text(context)),
             decoration: InputDecoration(
               counterText: '',
               hintText: widget.hint,
               errorText: widget.errorText,
               errorMaxLines: 3,
+              errorStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _Ui.live),
               helperText: widget.helperText,
-              helperStyle: widget.helperStyle,
-              hintStyle: ThixPolicy.bodySmallStyle.copyWith(
-                color: ThixPolicy.textSecondary.withOpacity(0.7),
-              ),
-              prefixIcon: Icon(widget.icon,
-                  size: 20, color: ThixPolicy.textSecondary),
+              helperStyle: widget.helperStyle ?? TextStyle(fontSize: 11, color: _Ui.grey(context)),
+              hintStyle: TextStyle(fontSize: 13.5, color: _Ui.grey(context)),
+              prefixIcon: Icon(widget.icon, size: 19, color: _Ui.grey(context)),
               suffixIcon: widget.trailing ??
                   (widget.isPassword
                       ? Semantics(
@@ -513,11 +637,9 @@ class _PremiumFieldState extends State<_PremiumField> {
                           child: IconButton(
                             splashRadius: 20,
                             icon: Icon(
-                              _obscured
-                                  ? Icons.visibility_off_rounded
-                                  : Icons.visibility_rounded,
-                              size: 20,
-                              color: ThixPolicy.textSecondary,
+                              _obscured ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                              size: 19,
+                              color: _Ui.grey(context),
                             ),
                             onPressed: () {
                               HapticFeedback.selectionClick();
@@ -527,153 +649,19 @@ class _PremiumFieldState extends State<_PremiumField> {
                         )
                       : null),
               filled: true,
-              fillColor: Colors.white,
-              contentPadding: ThixPolicy.inputPadding,
-              border: _border(ThixPolicy.border),
-              enabledBorder: _border(ThixPolicy.border),
-              focusedBorder: _border(ThixPolicy.primary, 1.6),
-              errorBorder: _border(ThixPolicy.danger, 1.4),
-              focusedErrorBorder: _border(ThixPolicy.danger, 1.6),
+              fillColor: _Ui.soft(context),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              border: _border(Colors.transparent),
+              enabledBorder: _border(_Ui.line(context)),
+              focusedBorder: _border(_Ui.text(context), 1.5),
+              errorBorder: _border(_Ui.live, 1.4),
+              focusedErrorBorder: _border(_Ui.live, 1.6),
             ),
           ),
         ),
       ],
     );
   }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// DESIGN — HEADER WAVE (dégradé bleu + courbes, sans illustration)
-// ════════════════════════════════════════════════════════════════════════════
-class _HeaderWavePainter extends CustomPainter {
-  const _HeaderWavePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final shader = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [ThixPolicy.primaryDeep, ThixPolicy.primary],
-    ).createShader(rect);
-
-    // Halo discret en haut à droite
-    canvas.drawCircle(
-      Offset(size.width * 0.92, size.height * 0.10),
-      size.width * 0.35,
-      Paint()..color = Colors.white.withOpacity(0.05),
-    );
-
-    // Fond principal avec courbe basse
-    final main = Path()
-      ..moveTo(0, 0)
-      ..lineTo(0, size.height * 0.78)
-      ..cubicTo(
-        size.width * 0.28, size.height * 1.02,
-        size.width * 0.62, size.height * 0.58,
-        size.width, size.height * 0.86,
-      )
-      ..lineTo(size.width, 0)
-      ..close();
-    canvas.drawPath(main, Paint()..shader = shader);
-
-    // Voile translucide 1
-    final veil1 = Path()
-      ..moveTo(0, size.height * 0.60)
-      ..cubicTo(
-        size.width * 0.28, size.height * 0.84,
-        size.width * 0.62, size.height * 0.40,
-        size.width, size.height * 0.68,
-      )
-      ..lineTo(size.width, size.height * 0.86)
-      ..cubicTo(
-        size.width * 0.62, size.height * 0.58,
-        size.width * 0.28, size.height * 1.02,
-        0, size.height * 0.78,
-      )
-      ..close();
-    canvas.drawPath(veil1, Paint()..color = Colors.white.withOpacity(0.07));
-
-    // Voile translucide 2
-    final veil2 = Path()
-      ..moveTo(0, size.height * 0.70)
-      ..cubicTo(
-        size.width * 0.30, size.height * 0.94,
-        size.width * 0.64, size.height * 0.50,
-        size.width, size.height * 0.78,
-      )
-      ..lineTo(size.width, size.height * 0.86)
-      ..cubicTo(
-        size.width * 0.62, size.height * 0.58,
-        size.width * 0.28, size.height * 1.02,
-        0, size.height * 0.78,
-      )
-      ..close();
-    canvas.drawPath(veil2, Paint()..color = Colors.white.withOpacity(0.06));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// DESIGN — LOGO GOOGLE (peint, sans asset)
-// ════════════════════════════════════════════════════════════════════════════
-class _GoogleLogoPainter extends CustomPainter {
-  const _GoogleLogoPainter();
-
-  static double _rad(double deg) => deg * math.pi / 180.0;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final stroke = size.shortestSide * 0.20;
-    final radius = (size.shortestSide - stroke) / 2;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-
-    void segment(Color color, double startDeg, double sweepDeg) {
-      canvas.drawArc(
-        rect,
-        _rad(startDeg),
-        _rad(sweepDeg),
-        false,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke,
-      );
-    }
-
-    segment(const Color(0xFFEA4335), 195, 120); // rouge  (haut gauche)
-    segment(const Color(0xFF4285F4), 315, 85);  // bleu   (droite)
-    segment(const Color(0xFF34A853), 40, 90);   // vert   (bas)
-    segment(const Color(0xFFFBBC05), 130, 65);  // jaune  (gauche)
-
-    // Barre horizontale bleue du « G »
-    canvas.drawRect(
-      Rect.fromLTWH(
-        center.dx,
-        center.dy - stroke / 2,
-        radius + stroke / 2,
-        stroke,
-      ),
-      Paint()..color = const Color(0xFF4285F4),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _GoogleLogo extends StatelessWidget {
-  final double size;
-  const _GoogleLogo({this.size = 20});
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-        size: Size.square(size),
-        painter: const _GoogleLogoPainter(),
-      );
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -703,15 +691,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
   bool _isInitialVerifying = true;
   Timer? _initWatchdog;
 
-  /// Chargement LOCAL de la connexion par mot de passe (démarre dès le clic,
-  /// se remet toujours à zéro) — ne dépend plus d'un état global resté bloqué.
   bool _signingIn = false;
 
   bool _googleLoading = false;
   String? _identifierError;
   String? _passwordError;
 
-  // Attente du retour Google (deep link)
   Completer<bool>? _googleWait;
   StreamSubscription<AuthState>? _googleSub;
   Timer? _googleTimer;
@@ -721,7 +706,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    // Filet de sécurité : l'écran n'attend jamais plus de 6 s la vérification initiale.
     _initWatchdog = Timer(const Duration(seconds: 6), () {
       if (mounted && _isInitialVerifying) {
         debugPrint('[Login] ⚠️ Initial verification watchdog released the screen');
@@ -749,9 +733,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
   }
 
-  /// Après une déconnexion, des états globaux peuvent rester dans un état périmé
-  /// (provider d'auth bloqué en chargement / en erreur, contrôleur du routeur
-  /// qui croit encore l'utilisateur connecté). On les remet d'aplomb à l'ouverture.
   Future<void> _prepareFreshLogin() async {
     try {
       final hasSession = Supabase.instance.client.auth.currentSession != null;
@@ -782,7 +763,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
     super.dispose();
   }
 
-  /// Retour dans l'app : si Google a été annulé (aucune session), on débloque l'écran.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _googleLoading) {
@@ -796,7 +776,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
   }
 
   // ── ATTENTE DU RETOUR GOOGLE ─────────────────────────────────────
-  /// Abonnement créé AVANT l'ouverture du navigateur (aucun événement manqué).
   Future<bool> _beginGoogleWait() {
     _endGoogleWait(false);
     final c = Completer<bool>();
@@ -823,7 +802,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     if (c != null && !c.isCompleted) c.complete(ok);
   }
 
-  // ── FEEDBACK ─────────────────────────────────────────────────────
+  // ── FEEDBACK — toasts pill HUB ───────────────────────────────────
   void _snack(String message, Color bg, IconData icon, {int seconds = 4}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -833,27 +812,22 @@ class _LoginPageState extends ConsumerState<LoginPage>
           Icon(icon, color: Colors.white, size: 18),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              message,
-              style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.onBrand),
-            ),
+            child: Text(message, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
           ),
         ]),
         backgroundColor: bg,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: const StadiumBorder(),
         duration: Duration(seconds: seconds),
       ),
     );
   }
 
-  void _showSuccess(String m) =>
-      _snack(m, ThixPolicy.success, Icons.check_circle_rounded);
-  void _showInfo(String m) =>
-      _snack(m, ThixPolicy.primary, Icons.info_outline_rounded);
+  void _showSuccess(String m) => _snack(m, _kGreen, Icons.check_circle_rounded);
+  void _showInfo(String m) => _snack(m, const Color(0xFF111111), Icons.info_outline_rounded);
   void _showError(String m) {
     HapticFeedback.lightImpact();
-    _snack(m, ThixPolicy.danger, Icons.error_outline_rounded);
+    _snack(m, _Ui.live, Icons.error_outline_rounded);
   }
 
   // ── LOCKOUT ──────────────────────────────────────────────────────
@@ -923,7 +897,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
   }
 
-  // ── RATE LIMITING SERVEUR (source de vérité) ─────────────────────
+  // ── RATE LIMITING SERVEUR ────────────────────────────────────────
   Future<bool> _checkLoginAllowed(String identifier) async {
     try {
       final result = await _timed(
@@ -971,12 +945,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
   }
 
   // ── REDIRECT WEB (conserve le sous-dossier GitHub Pages) ─────────
-  /// Ex: https://org.github.io/PROD/  (et non https://org.github.io/)
   String _webRedirectBase() {
     final base = Uri.base;
     var path = base.path;
     try {
-      final loc = GoRouterState.of(context).matchedLocation; // ex: '/login'
+      final loc = GoRouterState.of(context).matchedLocation;
       if (loc.isNotEmpty && loc != '/' && path.endsWith(loc)) {
         path = path.substring(0, path.length - loc.length);
       }
@@ -986,8 +959,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
   }
 
   // ── SYNCHRO DU CONTRÔLEUR LU PAR LE ROUTEUR ──────────────────────
-  /// Le routeur lit auth/auth_controller.dart (différent du contrôleur Riverpod).
-  /// On le rafraîchit avant de naviguer pour éviter un rebond de redirection.
   Future<void> _syncRouterController() async {
     try {
       await legacy_auth.AuthController.instance
@@ -998,14 +969,13 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
   }
 
-  // ── CONTRÔLES POST-CONNEXION (mot de passe ET Google) ────────────
+  // ── CONTRÔLES POST-CONNEXION ─────────────────────────────────────
   Future<void> _routeAfterLogin(
     AppUser user,
     String identifier,
     AppLocalizations l10n, {
     required bool clearServerAttempts,
   }) async {
-    // 1. Statut compte
     final status = user.accountStatus?.toLowerCase() ?? '';
     if (status == 'deactivated' || status == 'pending_deletion') {
       await _logLoginAttempt(
@@ -1020,7 +990,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       throw Exception('account_suspended');
     }
 
-    // 2. Inscription terminée ?
     final regStatus = user.registrationStatus?.toLowerCase() ?? '';
     const completedStatuses = {'completed', 'active'};
     if (!completedStatuses.contains(regStatus)) {
@@ -1036,7 +1005,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       return;
     }
 
-    // 3. 2FA activée mais non supportée → on déconnecte (pas de contournement)
     if (user.twoFaEnabled == true) {
       await _logLoginAttempt(
         identifier: identifier,
@@ -1057,7 +1025,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       return;
     }
 
-    // 4. Succès
     await _logLoginAttempt(identifier: identifier, success: true);
     if (clearServerAttempts) {
       await _clearLoginAttempts(identifier.toLowerCase());
@@ -1083,13 +1050,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
     _antiBot.setHoneypot(_honeyC.text);
 
-    // 🤖 Anti-bot silencieux : aucun message, aucun lockout local.
     if (!_antiBot.isLikelyHuman()) {
       debugPrint('[Login] 🤖 dropped (anti-bot)');
       return;
     }
 
-    // 🔒 Garde-fou UI léger : 5 échecs en 60 s → pause 10 s.
     final uiPause = await _Throttle.blockedSeconds('login_ui_burst');
     if (uiPause > 0) {
       if (!mounted) return;
@@ -1103,7 +1068,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       return;
     }
 
-    // Reset erreurs inline
     setState(() {
       _identifierError = null;
       _passwordError = null;
@@ -1115,7 +1079,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
     );
     final password = _passwordC.text; // ne jamais sanitiser
 
-    // Validation inline
     if (identifier.isEmpty) {
       setState(() => _identifierError = l10n.t('login_error_empty_fields'));
       return;
@@ -1130,13 +1093,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
       return;
     }
 
-    // ⏳ Le chargement démarre IMMÉDIATEMENT (avant tout appel réseau)
-    // et se remet TOUJOURS à zéro dans le finally.
     setState(() => _signingIn = true);
     HapticFeedback.mediumImpact();
 
     try {
-      // 🌐 Rate limiting serveur (source de vérité)
       final allowed = await _checkLoginAllowed(identifier.toLowerCase());
       if (!allowed) {
         if (mounted) {
@@ -1151,7 +1111,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       final authNotifier = ref.read(authControllerProvider.notifier);
       String finalIdentifier = identifier;
 
-      // 1. Résolution téléphone → email
       if (_LoginValidators.looksLikePhone(identifier) &&
           !identifier.contains('@')) {
         try {
@@ -1179,7 +1138,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
         }
       }
 
-      // 2. Liste noire
       final blocked = await _timed(
         'rpc is_blocked',
         () => Supabase.instance.client.rpc(
@@ -1199,7 +1157,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
         return;
       }
 
-      // 3. Connexion
       await _timed(
         'auth.signIn',
         () => authNotifier.signIn(
@@ -1215,7 +1172,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       final user = ref.read(authControllerProvider).value;
       if (user == null) throw Exception('user_not_found_after_login');
 
-      // 4. Statut / inscription / 2FA / navigation
       await _routeAfterLogin(
         user,
         finalIdentifier,
@@ -1238,23 +1194,17 @@ class _LoginPageState extends ConsumerState<LoginPage>
         failureReason: reason,
       );
 
-      // Un délai dépassé n'est pas un mauvais mot de passe : on ne le compte pas.
       if (!isNetworkIssue) {
         SecurityReporter.reportLoginFailure(
           identifier: loginIdentifier,
           reason: reason,
         );
-
-        // Serveur : enregistre l'échec pour le vrai lockout
         await _recordFailedLogin(loginIdentifier.toLowerCase());
-
-        // UI : simple garde-fou anti-burst (5 échecs / 60 s → 10 s de pause)
         await _Throttle.hit(
           'login_ui_burst',
           _kUiBurstMaxAttempts,
           _kUiBurstPauseSeconds,
         );
-
         _antiBot.registerFailure();
       }
 
@@ -1264,14 +1214,13 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
   }
 
-  // ── SIGN IN GOOGLE (Supabase OAuth + deep link) ──────────────────
+  // ── SIGN IN GOOGLE ───────────────────────────────────────────────
   Future<void> _signInWithGoogle() async {
     final l10n = AppLocalizations.of(context);
     FocusScope.of(context).unfocus();
 
     if (_googleLoading || _signingIn || _lockoutSecondsLeft > 0) return;
 
-    // 🤖 Anti-bot silencieux + garde-fou UI
     _antiBot.setHoneypot(_honeyC.text);
     if (!_antiBot.isLikelyHuman()) {
       debugPrint('[Login] 🤖 google dropped (anti-bot)');
@@ -1287,8 +1236,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       final auth = Supabase.instance.client.auth;
 
       if (kIsWeb) {
-        // Web : redirection complète vers l'URL de base RÉELLE
-        // (conserve le sous-dossier GitHub Pages → plus de 404).
         await auth.signInWithOAuth(
           OAuthProvider.google,
           redirectTo: _webRedirectBase(),
@@ -1297,9 +1244,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         return;
       }
 
-      // Mobile : navigateur externe + RETOUR PAR DEEP LINK dans l'application.
-      // (Sans redirectTo, Supabase renvoyait vers le Site URL = version web → 404.)
-      final waitForSession = _beginGoogleWait(); // avant l'ouverture du navigateur
+      final waitForSession = _beginGoogleWait();
 
       bool launched;
       try {
@@ -1334,7 +1279,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       final user = ref.read(authControllerProvider).value;
       if (user == null) throw Exception('user_not_found_after_login');
 
-      // Mêmes contrôles que le flux mot de passe (statut / inscription / 2FA)
       await _routeAfterLogin(
         user,
         'google-oauth',
@@ -1372,13 +1316,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
   Future<bool> _sendPasswordReset(String email) async {
     final l10n = AppLocalizations.of(context);
 
-    // 🤖 Anti-bot silencieux
     if (!_antiBot.isLikelyHuman()) {
       debugPrint('[Login] 🤖 reset dropped (anti-bot)');
       return false;
     }
 
-    // 🔒 Garde-fou UI léger
     if (!await _notBlocked('reset_send')) return false;
     await _Throttle.hit('reset_send', _kResetMaxAttempts, _kResetLockSeconds);
 
@@ -1437,12 +1379,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // Chargement 100 % local : un provider global resté en "chargement"
-    // après une déconnexion ne peut plus bloquer le bouton.
     final isLoading = _signingIn || _isInitialVerifying;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _Ui.bg(context),
       body: SafeArea(
         bottom: false,
         child: Stack(
@@ -1475,21 +1415,23 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildHeader(l10n),
+                      _buildBrandHeader(l10n),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          ThixPolicy.s24,
-                          ThixPolicy.s8,
-                          ThixPolicy.s24,
-                          ThixPolicy.s24,
-                        ),
+                        padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _buildFormContent(isLoading, l10n),
-                            const SizedBox(height: ThixPolicy.s20),
+                            const SizedBox(height: 20),
                             _buildSecurityBanner(l10n),
-                            const SizedBox(height: ThixPolicy.s8),
+                            const SizedBox(height: 16),
+                            Center(
+                              child: Text(
+                                'THIX ID · v3.6',
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _Ui.grey(context), letterSpacing: 0.6),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
                           ],
                         ),
                       ),
@@ -1504,63 +1446,31 @@ class _LoginPageState extends ConsumerState<LoginPage>
     );
   }
 
-  // ── HEADER BLEU (marque centrée UNE seule fois + titre court) ────
-  Widget _buildHeader(AppLocalizations l10n) {
-    return CustomPaint(
-      painter: const _HeaderWavePainter(),
+  // ── MARQUE CENTRÉE : logo peint + wordmark THIX ──────────────────
+  Widget _buildBrandHeader(AppLocalizations l10n) {
+    return Semantics(
+      header: true,
+      label: 'THIX',
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          ThixPolicy.s24,
-          ThixPolicy.s16,
-          ThixPolicy.s24,
-          110,
-        ),
+        padding: const EdgeInsets.fromLTRB(24, 44, 24, 4),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Semantics(
-              header: true,
-              label: 'THIX HUB',
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: const BoxDecoration(
-                      color: ThixPolicy.gold,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'THIX HUB',
-                    style: ThixPolicy.labelStyle.copyWith(
-                      color: Colors.white,
-                      fontWeight: ThixPolicy.bold,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 32),
+            const _ThixLogo(size: 84),
+            const SizedBox(height: 18),
             Text(
-              _tx(context, 'login_title_short'),
-              style: ThixPolicy.h2Style.copyWith(
+              'THIX',
+              style: TextStyle(
                 fontSize: 34,
-                color: Colors.white,
-                fontWeight: ThixPolicy.bold,
-                letterSpacing: 0.2,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.5,
+                color: _Ui.text(context),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               l10n.t('login_subtitle'),
-              style: ThixPolicy.bodySmallStyle.copyWith(
-                color: Colors.white.withOpacity(0.85),
-                height: 1.4,
-              ),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: _Ui.grey(context), height: 1.45),
             ),
           ],
         ),
@@ -1568,14 +1478,15 @@ class _LoginPageState extends ConsumerState<LoginPage>
     );
   }
 
-  // ── FORMULAIRE CENTRÉ (champs + CTA + Google + Sign Up) ──────────
+  // ── FORMULAIRE ───────────────────────────────────────────────────
   Widget _buildFormContent(bool isLoading, AppLocalizations l10n) {
     final busy = isLoading || _googleLoading;
+    final ctaDisabled = busy || _lockoutSecondsLeft > 0;
+    final fg = ctaDisabled ? _Ui.grey(context) : _Ui.bg(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Identifiant (email / téléphone / THIX ID)
         _PremiumField(
           key: const ValueKey('identifier'),
           label: l10n.t('login_identifier_label'),
@@ -1588,9 +1499,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
           autofillHints: const [AutofillHints.username],
           textInputAction: TextInputAction.next,
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
 
-        // Mot de passe
         _PremiumField(
           key: const ValueKey('password'),
           label: l10n.t('login_password_label'),
@@ -1604,7 +1514,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _signIn(),
         ),
-        const SizedBox(height: ThixPolicy.s12),
+        const SizedBox(height: 12),
 
         // Remember me + forgot password
         Row(
@@ -1628,12 +1538,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
                       width: 18,
                       height: 18,
                       decoration: BoxDecoration(
-                        color: _rememberMe ? ThixPolicy.primary : Colors.white,
+                        color: _rememberMe ? _Ui.text(context) : _Ui.bg(context),
                         borderRadius: BorderRadius.circular(5),
                         border: Border.all(
-                          color: _rememberMe
-                              ? ThixPolicy.primary
-                              : ThixPolicy.border,
+                          color: _rememberMe ? _Ui.text(context) : _Ui.line(context),
                           width: 1.5,
                         ),
                       ),
@@ -1641,15 +1549,13 @@ class _LoginPageState extends ConsumerState<LoginPage>
                       child: Icon(
                         Icons.check_rounded,
                         size: 14,
-                        color: _rememberMe ? Colors.white : Colors.transparent,
+                        color: _rememberMe ? _Ui.bg(context) : Colors.transparent,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       l10n.t('login_remember_me'),
-                      style: ThixPolicy.captionStyle.copyWith(
-                        color: ThixPolicy.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _Ui.grey(context)),
                     ),
                   ],
                 ),
@@ -1662,48 +1568,50 @@ class _LoginPageState extends ConsumerState<LoginPage>
                 onTap: _openForgotPasswordDialog,
                 child: Text(
                   l10n.t('login_forgot_password'),
-                  style: ThixPolicy.captionStyle.copyWith(
-                    color: ThixPolicy.primary,
-                    fontWeight: ThixPolicy.semiBold,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: _Ui.text(context),
+                    decoration: TextDecoration.underline,
+                    decorationThickness: 1.2,
                   ),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: ThixPolicy.s24),
+        const SizedBox(height: 24),
 
-        // Bouton principal
+        // CTA principal — pilule noire HUB
         Semantics(
           button: true,
           label: l10n.t('login_button'),
-          enabled: !busy && _lockoutSecondsLeft == 0,
+          enabled: !ctaDisabled,
           child: SizedBox(
             height: 54,
             child: ElevatedButton(
-              onPressed: (busy || _lockoutSecondsLeft > 0) ? null : _signIn,
+              onPressed: ctaDisabled ? null : _signIn,
               style: ElevatedButton.styleFrom(
-                backgroundColor: ThixPolicy.primary,
-                foregroundColor: ThixPolicy.onBrand,
-                disabledBackgroundColor: ThixPolicy.primary.withOpacity(0.35),
+                backgroundColor: _Ui.text(context),
+                foregroundColor: _Ui.bg(context),
+                disabledBackgroundColor: _Ui.soft(context),
+                disabledForegroundColor: _Ui.grey(context),
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                ),
+                shape: const StadiumBorder(),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (isLoading) ...[
-                    const SizedBox(
+                    SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.5,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                        valueColor: AlwaysStoppedAnimation<Color>(fg),
                       ),
                     ),
-                    const SizedBox(width: ThixPolicy.s12),
+                    const SizedBox(width: 12),
                   ],
                   Flexible(
                     child: Text(
@@ -1715,71 +1623,58 @@ class _LoginPageState extends ConsumerState<LoginPage>
                               ? l10n.t('login_verifying')
                               : l10n.t('login_button')),
                       overflow: TextOverflow.ellipsis,
-                      style: ThixPolicy.bodyStyle.copyWith(
-                        fontWeight: ThixPolicy.bold,
-                        color: ThixPolicy.onBrand,
-                        letterSpacing: 0.3,
-                      ),
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: fg, letterSpacing: 0.3),
                     ),
                   ),
                   if (!isLoading && _lockoutSecondsLeft == 0) ...[
-                    const SizedBox(width: ThixPolicy.s8),
-                    const Icon(Icons.arrow_forward_rounded, size: 20),
+                    const SizedBox(width: 8),
+                    Icon(Icons.arrow_forward_rounded, size: 18, color: fg),
                   ],
                 ],
               ),
             ),
           ),
         ),
-        const SizedBox(height: ThixPolicy.s20),
+        const SizedBox(height: 20),
 
         // Séparateur « OR »
         Row(
           children: [
-            const Expanded(child: Divider(color: ThixPolicy.border)),
+            Expanded(child: Divider(color: _Ui.line(context))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
                 _tx(context, 'login_or'),
-                style: ThixPolicy.microStyle.copyWith(
-                  color: ThixPolicy.textMuted,
-                  fontWeight: ThixPolicy.bold,
-                  fontSize: 10,
-                  letterSpacing: 1.0,
-                ),
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _Ui.grey(context), letterSpacing: 1.0),
               ),
             ),
-            const Expanded(child: Divider(color: ThixPolicy.border)),
+            Expanded(child: Divider(color: _Ui.line(context))),
           ],
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
 
-        // Bouton Google
+        // Bouton Google — pilule bordée
         Semantics(
           button: true,
           label: _tx(context, 'login_google_button'),
-          enabled: !busy && _lockoutSecondsLeft == 0,
+          enabled: !ctaDisabled,
           child: SizedBox(
             height: 54,
             child: OutlinedButton(
-              onPressed: (busy || _lockoutSecondsLeft > 0)
-                  ? null
-                  : _signInWithGoogle,
+              onPressed: ctaDisabled ? null : _signInWithGoogle,
               style: OutlinedButton.styleFrom(
-                backgroundColor: Colors.white,
-                side: BorderSide(color: ThixPolicy.border),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                ),
+                backgroundColor: _Ui.bg(context),
+                side: BorderSide(color: _Ui.line(context)),
+                shape: const StadiumBorder(),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   _googleLoading
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(context)),
                         )
                       : const _GoogleLogo(size: 20),
                   const SizedBox(width: 12),
@@ -1787,10 +1682,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
                     child: Text(
                       _tx(context, 'login_google_button'),
                       overflow: TextOverflow.ellipsis,
-                      style: ThixPolicy.bodyStyle.copyWith(
-                        color: ThixPolicy.textMain,
-                        fontWeight: ThixPolicy.semiBold,
-                      ),
+                      style: TextStyle(fontSize: 14, color: _Ui.text(context), fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
@@ -1798,28 +1690,23 @@ class _LoginPageState extends ConsumerState<LoginPage>
             ),
           ),
         ),
-        const SizedBox(height: ThixPolicy.s20),
+        const SizedBox(height: 20),
 
         // Biométrie (stub conservé)
         Row(
           children: [
-            const Expanded(child: Divider(color: ThixPolicy.border)),
+            Expanded(child: Divider(color: _Ui.line(context))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
                 l10n.t('login_biometric'),
-                style: ThixPolicy.microStyle.copyWith(
-                  color: ThixPolicy.textMuted,
-                  fontWeight: ThixPolicy.bold,
-                  fontSize: 10,
-                  letterSpacing: 1.0,
-                ),
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _Ui.grey(context), letterSpacing: 1.0),
               ),
             ),
-            const Expanded(child: Divider(color: ThixPolicy.border)),
+            Expanded(child: Divider(color: _Ui.line(context))),
           ],
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -1836,9 +1723,9 @@ class _LoginPageState extends ConsumerState<LoginPage>
             ),
           ],
         ),
-        const SizedBox(height: ThixPolicy.s20),
+        const SizedBox(height: 20),
 
-        // Sign Up
+        // Sign Up — pilule bordée, lien noir gras
         Semantics(
           button: true,
           label: l10n.t('login_create_account'),
@@ -1850,26 +1737,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
                 context.push(AppRoutes.personalReg);
               },
               style: OutlinedButton.styleFrom(
-                backgroundColor: Colors.white,
-                side: BorderSide(color: ThixPolicy.border),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                ),
+                backgroundColor: _Ui.bg(context),
+                side: BorderSide(color: _Ui.line(context)),
+                shape: const StadiumBorder(),
               ),
               child: Text.rich(
                 TextSpan(
                   text: '${l10n.t('login_new_user')} ',
-                  style: ThixPolicy.bodyStyle.copyWith(
-                    color: ThixPolicy.textSecondary,
-                    fontWeight: ThixPolicy.semiBold,
-                  ),
+                  style: TextStyle(fontSize: 14, color: _Ui.grey(context), fontWeight: FontWeight.w600),
                   children: [
                     TextSpan(
                       text: l10n.t('login_create_account'),
-                      style: ThixPolicy.bodyStyle.copyWith(
-                        color: ThixPolicy.primary,
-                        fontWeight: ThixPolicy.bold,
-                      ),
+                      style: TextStyle(fontSize: 14, color: _Ui.text(context), fontWeight: FontWeight.w800),
                     ),
                   ],
                 ),
@@ -1881,47 +1760,38 @@ class _LoginPageState extends ConsumerState<LoginPage>
     );
   }
 
+  // ── BANNIÈRE SÉCURITÉ (accent vert HUB) ──────────────────────────
   Widget _buildSecurityBanner(AppLocalizations l10n) {
     return Container(
-      padding: const EdgeInsets.all(ThixPolicy.s16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: ThixPolicy.success.withOpacity(0.06),
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-        border: Border.all(color: ThixPolicy.success.withOpacity(0.30)),
+        color: _kGreen.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kGreen.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: ThixPolicy.success.withOpacity(0.12),
+              color: _kGreen.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.verified_user_rounded,
-              color: ThixPolicy.success,
-              size: 18,
-            ),
+            child: const Icon(Icons.verified_user_rounded, color: _kGreen, size: 18),
           ),
-          const SizedBox(width: ThixPolicy.s12),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   l10n.t('login_security_title'),
-                  style: ThixPolicy.labelStyle.copyWith(
-                    color: ThixPolicy.primaryDeep,
-                    fontWeight: ThixPolicy.bold,
-                  ),
+                  style: TextStyle(fontSize: 13, color: _Ui.text(context), fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   l10n.t('login_security_subtitle'),
-                  style: ThixPolicy.captionStyle.copyWith(
-                    color: ThixPolicy.textSecondary,
-                    height: 1.4,
-                  ),
+                  style: TextStyle(fontSize: 11.5, color: _Ui.grey(context), height: 1.4),
                 ),
               ],
             ),
@@ -1933,7 +1803,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// BIOMETRIC BUTTON
+// BIOMETRIC BUTTON — tuile soft HUB
 // ════════════════════════════════════════════════════════════════════════════
 class _BiometricButton extends StatelessWidget {
   final IconData icon;
@@ -1953,27 +1823,23 @@ class _BiometricButton extends StatelessWidget {
       label: label,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
-          width: 84,
-          height: 62,
+          width: 92,
+          height: 58,
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-            border: Border.all(color: ThixPolicy.border),
+            color: _Ui.soft(context),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _Ui.line(context)),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: ThixPolicy.textMain, size: 20),
+              Icon(icon, color: _Ui.text(context), size: 20),
               const SizedBox(height: 4),
               Text(
                 label,
-                style: ThixPolicy.microStyle.copyWith(
-                  color: ThixPolicy.textSecondary,
-                  fontSize: 10,
-                  fontWeight: ThixPolicy.semiBold,
-                ),
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _Ui.grey(context)),
               ),
             ],
           ),
@@ -1984,7 +1850,7 @@ class _BiometricButton extends StatelessWidget {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// FORGOT PASSWORD DIALOG
+// FORGOT PASSWORD DIALOG — neutre HUB (radius 20, pilule noire)
 // ════════════════════════════════════════════════════════════════════════════
 class _ForgotPasswordDialog extends StatefulWidget {
   final String prefillEmail;
@@ -2036,19 +1902,15 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(children: [
-          const Icon(Icons.error_outline_rounded,
-              color: Colors.white, size: 18),
+          const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              message,
-              style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.onBrand),
-            ),
+            child: Text(message, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
           ),
         ]),
-        backgroundColor: ThixPolicy.danger,
+        backgroundColor: _Ui.live,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: const StadiumBorder(),
       ),
     );
   }
@@ -2062,12 +1924,11 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
-        padding: const EdgeInsets.all(ThixPolicy.s24),
+        padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(ThixPolicy.rXl),
-          border: Border.all(color: ThixPolicy.border.withOpacity(0.7)),
-          boxShadow: ThixPolicy.shadowCard(),
+          color: _Ui.bg(context),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: _Ui.line(context)),
         ),
         child: SingleChildScrollView(
           child: Column(
@@ -2079,43 +1940,35 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: ThixPolicy.primary.withOpacity(0.10),
+                      color: _Ui.soft(context),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
-                      _isOtpSent
-                          ? Icons.vpn_key_rounded
-                          : Icons.lock_reset_rounded,
-                      color: ThixPolicy.primary,
+                      _isOtpSent ? Icons.vpn_key_rounded : Icons.lock_reset_rounded,
+                      color: _Ui.text(context),
                       size: 20,
                     ),
                   ),
-                  const SizedBox(width: ThixPolicy.s12),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       _isOtpSent
                           ? l10n.t('login_reset_new_password')
                           : l10n.t('login_forgot_password'),
-                      style: ThixPolicy.h3Style.copyWith(
-                        color: ThixPolicy.primaryDeep,
-                        fontWeight: ThixPolicy.bold,
-                      ),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(context)),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: ThixPolicy.s16),
+              const SizedBox(height: 16),
               Text(
                 _isOtpSent
                     ? '${l10n.t('login_reset_otp_sent_prefix')} ${_emailC.text}. '
                         '${l10n.t('login_reset_otp_sent_suffix')}'
                     : l10n.t('login_reset_instructions'),
-                style: ThixPolicy.captionStyle.copyWith(
-                  color: ThixPolicy.textSecondary,
-                  height: 1.4,
-                ),
+                style: TextStyle(fontSize: 12, color: _Ui.grey(context), height: 1.4),
               ),
-              const SizedBox(height: ThixPolicy.s20),
+              const SizedBox(height: 20),
 
               if (!_isOtpSent)
                 _PremiumField(
@@ -2139,7 +1992,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   autofillHints: const [AutofillHints.oneTimeCode],
                 ),
-                const SizedBox(height: ThixPolicy.s16),
+                const SizedBox(height: 16),
                 _PremiumField(
                   label: l10n.t('login_new_password_label'),
                   hint: l10n.t('login_password_min_length'),
@@ -2151,24 +2004,21 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   autofillHints: const [AutofillHints.newPassword],
                 ),
               ],
-              const SizedBox(height: ThixPolicy.s24),
+              const SizedBox(height: 24),
 
               Row(
                 children: [
                   Expanded(
                     child: TextButton(
-                      onPressed: _isSending
-                          ? null
-                          : () => Navigator.of(context).pop(),
+                      onPressed: _isSending ? null : () => Navigator.of(context).pop(),
                       style: TextButton.styleFrom(
-                        foregroundColor: ThixPolicy.textSecondary,
+                        foregroundColor: _Ui.grey(context),
                         padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: const StadiumBorder(),
                       ),
                       child: Text(
                         l10n.t('common_cancel'),
-                        style: ThixPolicy.bodyStyle.copyWith(
-                          fontWeight: ThixPolicy.semiBold,
-                        ),
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _Ui.grey(context)),
                       ),
                     ),
                   ),
@@ -2177,13 +2027,13 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                     child: ElevatedButton(
                       onPressed: _isSending ? null : () => _handleSend(l10n),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: ThixPolicy.primary,
-                        foregroundColor: ThixPolicy.onBrand,
+                        backgroundColor: _Ui.text(context),
+                        foregroundColor: _Ui.bg(context),
+                        disabledBackgroundColor: _Ui.soft(context),
+                        disabledForegroundColor: _Ui.grey(context),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                        ),
+                        shape: const StadiumBorder(),
                       ),
                       child: Text(
                         _isSending
@@ -2195,10 +2045,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                                         '${widget.resetCooldown}'
                                         '${_tx(context, 'login_seconds_suffix')}'
                                     : l10n.t('login_send'))),
-                        style: ThixPolicy.bodyStyle.copyWith(
-                          fontWeight: ThixPolicy.bold,
-                          color: ThixPolicy.onBrand,
-                        ),
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _isSending ? _Ui.bg(context) : _Ui.bg(context)),
                       ),
                     ),
                   ),
@@ -2236,7 +2083,6 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
       return;
     }
 
-    // Vérification OTP + nouveau mot de passe
     final otp = _LoginValidators.sanitize(
       _otpC.text.trim(),
       maxLength: _kMaxOtpLength,
@@ -2287,21 +2133,18 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Row(children: [
-              const Icon(Icons.check_circle_rounded,
-                  color: Colors.white, size: 18),
+              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   l10n.t('login_password_updated'),
-                  style: ThixPolicy.bodyStyle
-                      .copyWith(color: ThixPolicy.onBrand),
+                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ),
             ]),
-            backgroundColor: ThixPolicy.success,
+            backgroundColor: _kGreen,
             behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: const StadiumBorder(),
           ),
         );
       } else if (mounted) {
