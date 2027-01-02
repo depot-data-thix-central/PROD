@@ -3,7 +3,8 @@
 //  - Placement ALÉATOIRE stable pendant le scroll (seed de session), remélangé au refresh.
 //  - Cartes répétées jusqu'à 3× (SOS inclus), espacées, tailles compact/normal/grand.
 //  - Vagues infinies : plus de "dump" en fin de liste → les cartes continuent à l'infini.
-//  - 16 nouvelles cartes branchées sur des APIs gratuites (voir HubExternalApisService).
+//  - 17 nouvelles cartes branchées sur des APIs gratuites (voir HubExternalApisService).
+//  - 🎚️ Densité réglable (mixDensityProvider) + 🎲 reshuffle (mixReshuffleProvider).
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -26,8 +27,11 @@ import 'mix_quick_sheet.dart';
 
 typedef MixEntry = Widget Function(BuildContext);
 
-/// Incrémenter pour forcer un nouveau mélange (optionnel, ex. au pull-to-refresh).
+/// Incrémenter pour forcer un nouveau mélange (pull-to-refresh, onglet, radar…).
 final mixReshuffleProvider = StateProvider<int>((ref) => 0);
+
+/// 🎚️ Densité de cartes : 0.25 (rares) → 0.85 (fréquentes). Persistée côté home.
+final mixDensityProvider = StateProvider<double>((ref) => 0.6);
 
 enum MixCardSize { compact, normal, large }
 
@@ -37,8 +41,12 @@ class MixCardSpec {
   final bool recycle;
   final List<MixCardSize> sizes;
   const MixCardSpec(this.id, {
-    required this.hideKey, this.weight = 8, this.max = 3, this.gap = 10,
-    this.recycle = true, this.sizes = const [MixCardSize.normal, MixCardSize.normal, MixCardSize.compact, MixCardSize.large],
+    required this.hideKey,
+    this.weight = 8,
+    this.max = 3,
+    this.gap = 10,
+    this.recycle = true,
+    this.sizes = const [MixCardSize.normal, MixCardSize.normal, MixCardSize.compact, MixCardSize.large],
   });
 }
 
@@ -62,8 +70,9 @@ class _MixEngine {
     final totals = <String, int>{};
     final last = <String, int>{};
     final out = List<_MixSlot?>.filled(n, null);
-    List<MixCardSpec> eligible(int i) => specs.where((s) =>
-        (counts[s.id] ?? 0) < s.max && i - (last[s.id] ?? -1000) >= s.gap).toList();
+    List<MixCardSpec> eligible(int i) => specs
+        .where((s) => (counts[s.id] ?? 0) < s.max && i - (last[s.id] ?? -1000) >= s.gap)
+        .toList();
     for (var i = 0; i < n; i++) {
       if (i != 1 && rng.nextDouble() >= density) continue; // 1ère carte garantie tôt
       var ok = eligible(i);
@@ -71,7 +80,10 @@ class _MixEngine {
         // Nouvelle vague : on recycle les cartes ambiantes (pas l'éditorial).
         var recycled = false;
         for (final s in specs) {
-          if (s.recycle && (counts[s.id] ?? 0) >= s.max) { counts[s.id] = 0; recycled = true; }
+          if (s.recycle && (counts[s.id] ?? 0) >= s.max) {
+            counts[s.id] = 0;
+            recycled = true;
+          }
         }
         if (!recycled) continue;
         ok = eligible(i);
@@ -80,7 +92,13 @@ class _MixEngine {
       final w = ok.fold<int>(0, (a, s) => a + s.weight);
       var r = rng.nextInt(w);
       var pick = ok.last;
-      for (final s in ok) { r -= s.weight; if (r < 0) { pick = s; break; } }
+      for (final s in ok) {
+        r -= s.weight;
+        if (r < 0) {
+          pick = s;
+          break;
+        }
+      }
       final nth = totals[pick.id] ?? 0;
       counts[pick.id] = (counts[pick.id] ?? 0) + 1;
       totals[pick.id] = nth + 1;
@@ -243,7 +261,10 @@ class SmartMixSliver extends ConsumerWidget {
         };
 
     final queue = <MixEntry>[];
-    void addCard(HubMixItem? it) { if (it != null) queue.add(card(it)); }
+    void addCard(HubMixItem? it) {
+      if (it != null) queue.add(card(it));
+    }
+
     HubMixItem? at(List<HubMixItem> l, int i) => i < l.length ? l[i] : null;
 
     MixEntry reels(int band) => (c) => MixReelsBand(posts: visPosts, thidia: videos, offset: band * 8);
@@ -251,29 +272,35 @@ class SmartMixSliver extends ConsumerWidget {
     MixEntry sugg(int slice) => (c) {
           final users = _slice(suggestions, slice, 6);
           if (users.isEmpty) return const SizedBox.shrink();
-          return MixSuggestionsBand(users: users, onConnect: onConnect,
-              onOpenProfile: (id) => c.push('/network/profile/$id'));
+          return MixSuggestionsBand(users: users, onConnect: onConnect, onOpenProfile: (id) => c.push('/network/profile/$id'));
         };
 
     MixEntry talentBand(int slice) => (c) {
           final users = _slice(talentPool, slice, 8);
           if (users.isEmpty) return const SizedBox.shrink();
-          return MixTalentsBand(users: users, onConnect: onConnect,
-              onOpenProfile: (id) => c.push('/network/profile/$id'),
-              onDismiss: onDismissPeople, onSeeAll: () => c.push(peopleSeeAllRoute));
+          return MixTalentsBand(
+            users: users,
+            onConnect: onConnect,
+            onOpenProfile: (id) => c.push('/network/profile/$id'),
+            onDismiss: onDismissPeople,
+            onSeeAll: () => c.push(peopleSeeAllRoute),
+          );
         };
 
     MixEntry friendBand(int slice) => (c) {
           final users = _slice(friendPool, slice, 8);
           if (users.isEmpty) return const SizedBox.shrink();
-          return MixFriendSuggestionsBand(users: users, onConnect: onConnect,
-              onOpenProfile: (id) => c.push('/network/profile/$id'),
-              onDismiss: onDismissPeople, onSeeAll: () => c.push(peopleSeeAllRoute));
+          return MixFriendSuggestionsBand(
+            users: users,
+            onConnect: onConnect,
+            onOpenProfile: (id) => c.push('/network/profile/$id'),
+            onDismiss: onDismissPeople,
+            onSeeAll: () => c.push(peopleSeeAllRoute),
+          );
         };
 
     MixEntry carousel(String title, IconData icon, Color color, List<HubMixItem> items, String route) =>
-        (c) => MixCarouselBand(title: title, icon: icon, color: color, items: items,
-            onOpen: (it) => showMixQuickSheet(c, it), seeAllRoute: route);
+        (c) => MixCarouselBand(title: title, icon: icon, color: color, items: items, onOpen: (it) => showMixQuickSheet(c, it), seeAllRoute: route);
 
     void hide(String key) => ref.read(feedPrefsProvider.notifier).hide(key);
 
@@ -363,18 +390,24 @@ class SmartMixSliver extends ConsumerWidget {
         if (i % 6 == 5) queue.add(talentBand(1 + i ~/ 6));
       }
     } else if (filter == 'news') {
-      for (final it in info) { addCard(it); }
+      for (final it in info) {
+        addCard(it);
+      }
       addCard(at(polls, 0));
     } else if (filter == 'market') {
       if (!prefs.isHidden('ext:currency')) queue.add((c) => MixCurrencyCard(onDismiss: () => hide('ext:currency')));
       if (market.length >= 3) {
         queue.add(carousel('THIX Market · À la une', Icons.storefront_rounded, Ent.green, market.take(8).toList(), '/market'));
       }
-      for (final it in market) { addCard(it); }
+      for (final it in market) {
+        addCard(it);
+      }
       if (!prefs.isHidden('svc:money')) queue.add((c) => MixMoneyCard(wallet: wallet, onHide: () => hide('svc:money')));
       queue.add((c) => const MixOpportunitiesHeroBand());
     } else if (filter == 'opps') {
-      for (final it in opps) { addCard(it); }
+      for (final it in opps) {
+        addCard(it);
+      }
       queue.add(sugg(0));
       queue.add((c) => const MixOpportunitiesHeroBand());
       queue.add((c) => const MixOpportunitiesStripBand(limit: 5));
@@ -384,7 +417,9 @@ class SmartMixSliver extends ConsumerWidget {
       if (learn.length >= 3) {
         queue.add(carousel('Événements & Formations', Icons.event_rounded, Ent.greenDeep, learn.take(8).toList(), '/thix-event'));
       }
-      for (final it in learn) { addCard(it); }
+      for (final it in learn) {
+        addCard(it);
+      }
     } else if (filter == 'videos') {
       queue.add(reels(0));
       if (!prefs.isHidden('svc:thidia')) {
@@ -399,12 +434,16 @@ class SmartMixSliver extends ConsumerWidget {
     if (includePosts && visPosts.isNotEmpty) {
       final specs = <MixCardSpec>[
         if (queue.isNotEmpty)
-          MixCardSpec('editorial', hideKey: '', weight: 46, max: queue.length, gap: 1,
-              recycle: false, sizes: const [MixCardSize.normal]),
+          MixCardSpec('editorial', hideKey: '', weight: 46, max: queue.length, gap: 1, recycle: false, sizes: const [MixCardSize.normal]),
         ..._ambientSpecs(prefs),
       ];
-      final plan = _MixEngine(specs: specs, seed: seed, density: filter == 'videos' ? 0.45 : 0.6)
-          .plan(visPosts.length);
+      // 🎚️ Densité pilotée par le slider (persistée côté home).
+      final baseDensity = ref.watch(mixDensityProvider);
+      final plan = _MixEngine(
+        specs: specs,
+        seed: seed,
+        density: filter == 'videos' ? (baseDensity * 0.75) : baseDensity,
+      ).plan(visPosts.length);
       var q = 0;
       for (var i = 0; i < visPosts.length; i++) {
         final p = visPosts[i];
@@ -432,33 +471,36 @@ class SmartMixSliver extends ConsumerWidget {
 // ═══════════════════════════════════════════════════════════════════════════
 // PROVIDERS des nouvelles cartes (autoDispose → légers)
 // ═══════════════════════════════════════════════════════════════════════════
-final _extSvcProvider = Provider<HubExternalApisService>((ref) => HubExternalApisService());
+final _extSvcProvider = Provider<HubExternalApisService>((ref) {
+  ref.watch(mixReshuffleProvider); // 🎲 bump → nouvelle instance → toutes les cartes refetch
+  return HubExternalApisService();
+});
 
-final _geoProvider = FutureProvider.autoDispose<HubGeoSpot?>((ref) => ref.read(_extSvcProvider).fetchGeo());
-final _quoteProvider = FutureProvider.autoDispose.family<HubQuote?, int>((ref, v) => ref.read(_extSvcProvider).fetchQuote(variant: v % 4));
-final _verseProvider = FutureProvider.autoDispose<HubVerse?>((ref) => ref.read(_extSvcProvider).fetchVerseOfTheDay());
-final _storyProvider = FutureProvider.autoDispose.family<HubStory?, int>((ref, v) => ref.read(_extSvcProvider).fetchRandomStory(variant: v % 4));
-final _countryPickProvider = FutureProvider.autoDispose.family<HubCountryInfo?, int>((ref, v) => ref.read(_extSvcProvider).fetchCountryOfDay(variant: v % 5));
-final _cultureProvider = FutureProvider.autoDispose.family<HubStory?, String>((ref, name) => ref.read(_extSvcProvider).fetchCountryCulture(name));
-final _statsProvider = FutureProvider.autoDispose.family<List<HubCountryStat>, String>((ref, cc) => ref.read(_extSvcProvider).fetchCountryStats(cc));
-final _leadersProvider = FutureProvider.autoDispose<List<HubWorldLeader>>((ref) => ref.read(_extSvcProvider).fetchWorldLeaders());
-final _jobsProvider = FutureProvider.autoDispose<List<HubRemoteJob>>((ref) => ref.read(_extSvcProvider).fetchRemoteJobs());
-final _menuProvider = FutureProvider.autoDispose<List<HubExternalCard>>((ref) => ref.read(_extSvcProvider).fetchMenuOfTheDay());
+final _geoProvider = FutureProvider.autoDispose<HubGeoSpot?>((ref) => ref.watch(_extSvcProvider).fetchGeo());
+final _quoteProvider = FutureProvider.autoDispose.family<HubQuote?, int>((ref, v) => ref.watch(_extSvcProvider).fetchQuote(variant: v % 4));
+final _verseProvider = FutureProvider.autoDispose<HubVerse?>((ref) => ref.watch(_extSvcProvider).fetchVerseOfTheDay());
+final _storyProvider = FutureProvider.autoDispose.family<HubStory?, int>((ref, v) => ref.watch(_extSvcProvider).fetchRandomStory(variant: v % 4));
+final _countryPickProvider = FutureProvider.autoDispose.family<HubCountryInfo?, int>((ref, v) => ref.watch(_extSvcProvider).fetchCountryOfDay(variant: v % 5));
+final _cultureProvider = FutureProvider.autoDispose.family<HubStory?, String>((ref, name) => ref.watch(_extSvcProvider).fetchCountryCulture(name));
+final _statsProvider = FutureProvider.autoDispose.family<List<HubCountryStat>, String>((ref, cc) => ref.watch(_extSvcProvider).fetchCountryStats(cc));
+final _leadersProvider = FutureProvider.autoDispose<List<HubWorldLeader>>((ref) => ref.watch(_extSvcProvider).fetchWorldLeaders());
+final _jobsProvider = FutureProvider.autoDispose<List<HubRemoteJob>>((ref) => ref.watch(_extSvcProvider).fetchRemoteJobs());
+final _menuProvider = FutureProvider.autoDispose<List<HubExternalCard>>((ref) => ref.watch(_extSvcProvider).fetchMenuOfTheDay());
 final _airProvider = FutureProvider.autoDispose<Map<String, dynamic>?>((ref) async {
   final g = await ref.watch(_geoProvider.future);
   if (g == null) return null;
-  return ref.read(_extSvcProvider).fetchAirQuality(lat: g.lat, lng: g.lng);
+  return ref.watch(_extSvcProvider).fetchAirQuality(lat: g.lat, lng: g.lng);
 });
-final _holidaysProvider = FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, cc) => ref.read(_extSvcProvider).fetchNextHolidays(cc));
-final _quizProvider = FutureProvider.autoDispose.family<HubQuiz?, int>((ref, v) => ref.read(_extSvcProvider).fetchQuiz(variant: v % 4));
-final _jokeProvider = FutureProvider.autoDispose.family<String?, int>((ref, v) => ref.read(_extSvcProvider).fetchJoke(variant: v % 4));
-final _issProvider = FutureProvider.autoDispose<Map<String, dynamic>?>((ref) => ref.read(_extSvcProvider).fetchIssPosition());
-final _cryptoProvider = FutureProvider.autoDispose<Map<String, dynamic>?>((ref) => ref.read(_extSvcProvider).fetchCryptoPrices());
-final _techProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => ref.read(_extSvcProvider).fetchTechHeadlines());
+final _holidaysProvider = FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, cc) => ref.watch(_extSvcProvider).fetchNextHolidays(cc));
+final _quizProvider = FutureProvider.autoDispose.family<HubQuiz?, int>((ref, v) => ref.watch(_extSvcProvider).fetchQuiz(variant: v % 4));
+final _jokeProvider = FutureProvider.autoDispose.family<String?, int>((ref, v) => ref.watch(_extSvcProvider).fetchJoke(variant: v % 4));
+final _issProvider = FutureProvider.autoDispose<Map<String, dynamic>?>((ref) => ref.watch(_extSvcProvider).fetchIssPosition());
+final _cryptoProvider = FutureProvider.autoDispose<Map<String, dynamic>?>((ref) => ref.watch(_extSvcProvider).fetchCryptoPrices());
+final _techProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => ref.watch(_extSvcProvider).fetchTechHeadlines());
 final _econDynProvider = FutureProvider.autoDispose<List<HubEconomyIndicator>>((ref) async {
   final g = await ref.watch(_geoProvider.future);
   final cc = (g != null && g.countryCode.isNotEmpty) ? g.countryCode : 'CD';
-  return ref.read(_extSvcProvider).fetchEconomy(cc);
+  return ref.watch(_extSvcProvider).fetchEconomy(cc);
 });
 
 void _launch(String? url) {
@@ -498,7 +540,7 @@ class _ApiShell extends StatelessWidget {
           decoration: BoxDecoration(
             color: Theme.of(context).cardColor,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: color.withOpacity(.18)),
+            border: Border.all(color: color.withValues(alpha: .18)),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Row(children: [
@@ -676,7 +718,7 @@ class MixCountryStatsCard extends ConsumerWidget {
         size: size, onDismiss: onDismiss,
         child: Wrap(spacing: 8, runSpacing: 8, children: l.map((s) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(color: Colors.green.withOpacity(.08), borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: Colors.green.withValues(alpha: .08), borderRadius: BorderRadius.circular(10)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(s.label, style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
             Text(s.value, style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -816,7 +858,7 @@ class MixAirQualityCard extends ConsumerWidget {
           title: "Qualité de l'air", source: 'Open-Meteo', size: size, onDismiss: onDismiss,
           child: Row(children: [
             Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(color: col.withOpacity(.15), borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: col.withValues(alpha: .15), borderRadius: BorderRadius.circular(8)),
                 child: Text('AQI $aqi · $label', style: TextStyle(fontWeight: FontWeight.w700, color: col))),
             const SizedBox(width: 10),
             Expanded(child: Text('PM2.5 ${m['pm25']} · PM10 ${m['pm10']} µg/m³',
@@ -881,9 +923,9 @@ class _MixQuizCardState extends ConsumerState<MixQuizCard> {
               onTap: () => setState(() => _picked = ans),
               child: Container(width: double.infinity, padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(borderRadius: BorderRadius.circular(10),
-                  color: _picked == null ? Colors.grey.withOpacity(.08)
-                      : ok ? Colors.green.withOpacity(.2)
-                      : sel ? Colors.red.withOpacity(.2) : Colors.grey.withOpacity(.05),
+                  color: _picked == null ? Colors.grey.withValues(alpha: .08)
+                      : ok ? Colors.green.withValues(alpha: .2)
+                      : sel ? Colors.red.withValues(alpha: .2) : Colors.grey.withValues(alpha: .05),
                   border: Border.all(color: _picked != null && ok ? Colors.green : Colors.transparent)),
                 child: Text(ans, style: const TextStyle(fontSize: 13))),
             ));
@@ -908,7 +950,7 @@ class MixJokeCard extends ConsumerWidget {
         icon: Icons.sentiment_very_satisfied_rounded, color: Colors.amber,
         title: 'Blague', source: 'JokeAPI', size: size, onDismiss: onDismiss,
         child: Text(j, style: const TextStyle(fontSize: 13)),
-        ),
+      ),
     );
   }
 }
@@ -1006,7 +1048,7 @@ class MixEconomyDynamicCard extends ConsumerWidget {
   const MixEconomyDynamicCard({super.key, this.size = MixCardSize.normal, this.onDismiss});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(_geoProvider); // rebuild quand la géo arrive (pas de variable inutile)
+    ref.watch(_geoProvider); // rebuild quand la géo arrive
     final a = ref.watch(_econDynProvider);
     return a.when(
       loading: () => _ApiShell(icon: Icons.trending_up_rounded, color: Colors.blue,
@@ -1038,4 +1080,3 @@ class MixEconomyDynamicCard extends ConsumerWidget {
     );
   }
 }
-        
