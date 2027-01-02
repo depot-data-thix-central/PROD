@@ -1,6 +1,8 @@
+// lib/services/hub_external_apis_service.dart
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/hub_external_data.dart';
@@ -13,11 +15,8 @@ class HubExternalApisService {
   static const _userAgent = 'THIX-ID/2.15 (+https://thix.id)';
   static const _cachePrefix = 'hub_ext_';
 
-  // ═══════════════════════════════════════════════════════════
-  // 1. SPORTS — TheSportsDB
-  // ═══════════════════════════════════════════════════════════
   Future<List<HubMatch>> fetchTodayMatches() async {
-    return _cached<List<HubMatch>>('matches_today', const Duration(hours: 1), () async {
+    return _cached('matches_today', const Duration(hours: 1), () async {
       final now = DateTime.now();
       final m = now.month.toString().padLeft(2, '0');
       final d = now.day.toString().padLeft(2, '0');
@@ -26,8 +25,7 @@ class HubExternalApisService {
       final body = await _getJson(url, timeout: const Duration(seconds: 6));
       final events = (body['events'] as List?) ?? [];
       return events.take(8).map<HubMatch>((e) {
-        final dateStr = '${e['dateEvent']}T${e['strTime'] ?? '00:00:00'}';
-        final dt = DateTime.tryParse(dateStr);
+        final dt = DateTime.tryParse('${e['dateEvent']}T${e['strTime'] ?? '00:00:00'}');
         return HubMatch(
           id: '${e['idEvent']}',
           league: '${e['strLeague'] ?? 'League'}',
@@ -44,54 +42,40 @@ class HubExternalApisService {
     }, fallback: <HubMatch>[]);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 2. DEVISES — Frankfurter v2 + fallback fawazahmed0
-  // ═══════════════════════════════════════════════════════════
   Future<HubExchangeRate?> fetchExchange({String base = 'USD'}) async {
-    return _cached<HubExchangeRate?>('fx_$base', const Duration(hours: 6), () async {
+    return _cached('fx_$base', const Duration(hours: 6), () async {
       try {
         final uri = Uri.parse('https://api.frankfurter.dev/v1/latest?base=$base');
         final body = await _getJson(uri, timeout: const Duration(seconds: 5));
-        final ratesMap = body['rates'] as Map?;
-        if (ratesMap != null && ratesMap.isNotEmpty) {
-          final rates = <String, double>{};
-          ratesMap.forEach((k, v) { rates['$k'] = (v as num).toDouble(); });
+        final rates = (body['rates'] as Map?)?.cast<String, dynamic>();
+        if (rates != null && rates.isNotEmpty) {
           return HubExchangeRate(
             base: base,
-            rates: rates,
+            rates: rates.map((k, v) => MapEntry(k, (v as num).toDouble())),
             date: DateTime.tryParse('${body['date']}') ?? DateTime.now(),
             source: 'frankfurter',
           );
         }
-      } catch (e) {
-        debugPrint('[FX] Frankfurter failed: $e');
-      }
+      } catch (e) { debugPrint('[FX] Frankfurter failed: $e'); }
       try {
         final uri = Uri.parse('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${base.toLowerCase()}.json');
         final body = await _getJson(uri, timeout: const Duration(seconds: 5));
-        final ratesMap = body[base.toLowerCase()] as Map?;
-        if (ratesMap != null) {
-          final rates = <String, double>{};
-          ratesMap.forEach((k, v) { rates['${k}'.toUpperCase()] = (v as num).toDouble(); });
+        final rates = (body[base.toLowerCase()] as Map?)?.cast<String, dynamic>();
+        if (rates != null) {
           return HubExchangeRate(
             base: base,
-            rates: rates,
+            rates: rates.map((k, v) => MapEntry(k.toUpperCase(), (v as num).toDouble())),
             date: DateTime.tryParse('${body['date']}') ?? DateTime.now(),
             source: 'fawazahmed0',
           );
         }
-      } catch (e) {
-        debugPrint('[FX] fawazahmed0 failed: $e');
-      }
+      } catch (e) { debugPrint('[FX] fawazahmed0 failed: $e'); }
       return null;
     }, fallback: null);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 3. SÉISMES — USGS
-  // ═══════════════════════════════════════════════════════════
   Future<List<HubEarthquake>> fetchEarthquakes() async {
-    return _cached<List<HubEarthquake>>('quakes', const Duration(minutes: 15), () async {
+    return _cached('quakes', const Duration(minutes: 15), () async {
       final uri = Uri.parse('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson');
       final body = await _getJson(uri, timeout: const Duration(seconds: 6));
       final features = (body['features'] as List?) ?? [];
@@ -113,15 +97,10 @@ class HubExternalApisService {
     }, fallback: <HubEarthquake>[]);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 4. ÉCONOMIE — World Bank
-  // ═══════════════════════════════════════════════════════════
   Future<List<HubEconomyIndicator>> fetchEconomy(String countryCode) async {
-    return _cached<List<HubEconomyIndicator>>('econ_$countryCode', const Duration(days: 1), () async {
-      final indicators = <String, String>{
-        'NY.GDP.MKTP.CD': 'gdp',
-        'FP.CPI.TOTL.ZG': 'inflation',
-        'NY.GDP.MKTP.KD.ZG': 'growth',
+    return _cached('econ_$countryCode', const Duration(days: 1), () async {
+      const indicators = <String, String>{
+        'NY.GDP.MKTP.CD': 'gdp', 'FP.CPI.TOTL.ZG': 'inflation', 'NY.GDP.MKTP.KD.ZG': 'growth',
       };
       final results = <HubEconomyIndicator>[];
       for (final entry in indicators.entries) {
@@ -147,68 +126,49 @@ class HubExternalApisService {
     }, fallback: <HubEconomyIndicator>[]);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 5. ÉPHÉMÉRIDE — Wikimedia
-  // ═══════════════════════════════════════════════════════════
   Future<HubEphemeris?> fetchEphemeris({int? month, int? day}) async {
     final now = DateTime.now();
     final m = (month ?? now.month).toString().padLeft(2, '0');
     final d = (day ?? now.day).toString().padLeft(2, '0');
-    return _cached<HubEphemeris?>('ephem_$m$d', const Duration(hours: 12), () async {
+    return _cached('ephem_$m$d', const Duration(hours: 12), () async {
       final uri = Uri.parse('https://api.wikimedia.org/feed/v1/wikipedia/fr/onthisday/all/$m/$d');
       final body = await _getJson(uri, timeout: const Duration(seconds: 6), headers: {'Accept': 'application/json'});
-
-      HubEphemerisEvent from(Map<dynamic, dynamic> e) {
-        final pages = ((e['pages'] as List?) ?? []).map<String>((p) {
-          final title = p['normalizedtitle'] ?? p['title'];
-          return 'https://fr.wikipedia.org/wiki/$title';
-        }).toList();
-        final firstPage = (e['pages'] as List?)?.isNotEmpty == true ? e['pages'].first as Map : null;
-        final thumb = firstPage?['thumbnail']?['source']?.toString();
+      HubEphemerisEvent from(Map e) {
+        final pages = ((e['pages'] as List?) ?? []).map<String>((p) => 'https://fr.wikipedia.org/wiki/${p['normalizedtitle'] ?? p['title']}').toList();
+        final thumb = (e['pages'] as List?)?.isNotEmpty == true ? (e['pages'].first as Map)['thumbnail']?['source']?.toString() : null;
         return HubEphemerisEvent(
           year: (e['year'] as num?)?.toInt() ?? 0,
           title: '${e['text'] ?? ''}',
           description: (e['extract'] ?? '').toString(),
-          imageUrl: thumb,
-          pages: pages,
+          imageUrl: thumb, pages: pages,
         );
       }
-
       final eventsRaw = (body['events'] as List?) ?? [];
       final birthsRaw = (body['births'] as List?) ?? [];
       return HubEphemeris(
-        day: now.day,
-        month: now.month,
+        day: now.day, month: now.month,
         events: eventsRaw.take(3).map((e) => from(e as Map)).toList(),
         births: birthsRaw.take(2).map((e) => from(e as Map)).toList(),
       );
     }, fallback: null);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 6. NASA APOD
-  // ═══════════════════════════════════════════════════════════
   Future<HubNasaApod?> fetchNasaApod() async {
-    return _cached<HubNasaApod?>('apod', const Duration(hours: 18), () async {
+    return _cached('apod', const Duration(hours: 18), () async {
       final uri = Uri.parse('https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY');
       final body = await _getJson(uri, timeout: const Duration(seconds: 6));
       return HubNasaApod(
-        title: '${body['title']}',
-        explanation: '${body['explanation']}',
-        url: body['url']?.toString(),
-        hdUrl: body['hdurl']?.toString(),
+        title: '${body['title']}', explanation: '${body['explanation']}',
+        url: body['url']?.toString(), hdUrl: body['hdurl']?.toString(),
         mediaType: '${body['media_type'] ?? 'image'}',
         date: DateTime.tryParse('${body['date']}') ?? DateTime.now(),
       );
     }, fallback: null);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 7. LEVER / COUCHER DU SOLEIL
-  // ═══════════════════════════════════════════════════════════
   Future<HubSunriseSunset?> fetchSunrise({required double lat, required double lng}) async {
     final key = 'sun_${lat.toStringAsFixed(2)}_${lng.toStringAsFixed(2)}';
-    return _cached<HubSunriseSunset?>(key, const Duration(hours: 6), () async {
+    return _cached(key, const Duration(hours: 6), () async {
       final uri = Uri.parse('https://api.sunrise-sunset.org/json?lat=$lat&lng=$lng&formatted=0');
       final body = await _getJson(uri, timeout: const Duration(seconds: 5));
       final r = body['results'] as Map?;
@@ -220,26 +180,18 @@ class HubExternalApisService {
     }, fallback: null);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 8. MÉDIAS — Jikan + Open Library
-  // ═══════════════════════════════════════════════════════════
   Future<List<HubMediaItem>> fetchTrendingMedia() async {
-    return _cached<List<HubMediaItem>>('media_trend', const Duration(hours: 3), () async {
+    return _cached('media_trend', const Duration(hours: 3), () async {
       final results = <HubMediaItem>[];
       try {
         final uri = Uri.parse('https://api.jikan.moe/v4/top/anime?limit=5');
         final body = await _getJson(uri, timeout: const Duration(seconds: 7));
         for (final e in (body['data'] as List?) ?? []) {
-          final images = e['images'] as Map?;
-          final jpg = images?['jpg'] as Map?;
           results.add(HubMediaItem(
-            id: 'anime_${e['mal_id']}',
-            kind: HubMediaKind.anime,
-            title: '${e['title']}',
-            imageUrl: jpg?['image_url']?.toString(),
+            id: 'anime_${e['mal_id']}', kind: HubMediaKind.anime,
+            title: '${e['title']}', imageUrl: e['images']?['jpg']?['image_url']?.toString(),
             subtitle: '${e['episodes'] ?? '?'} ép. · ${e['year'] ?? ''}',
-            score: (e['score'] as num?)?.toDouble(),
-            source: 'jikan',
+            score: (e['score'] as num?)?.toDouble(), source: 'jikan',
           ));
         }
       } catch (_) {}
@@ -248,14 +200,10 @@ class HubExternalApisService {
         final body = await _getJson(uri, timeout: const Duration(seconds: 7));
         for (final e in (body['docs'] as List?) ?? []) {
           final key = e['key'];
-          final authors = (e['author_name'] as List?);
           results.add(HubMediaItem(
-            id: 'book_$key',
-            kind: HubMediaKind.book,
-            title: '${e['title']}',
+            id: 'book_$key', kind: HubMediaKind.book, title: '${e['title']}',
             imageUrl: 'https://covers.openlibrary.org/b/olid/$key-M.jpg',
-            subtitle: '${authors?.first ?? 'Auteur inconnu'}',
-            source: 'openlibrary',
+            subtitle: '${(e['author_name'] as List?)?.first ?? 'Auteur inconnu'}', source: 'openlibrary',
           ));
         }
       } catch (_) {}
@@ -263,12 +211,9 @@ class HubExternalApisService {
     }, fallback: <HubMediaItem>[]);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 9. PRIÈRE — Aladhan
-  // ═══════════════════════════════════════════════════════════
   Future<HubPrayerTimes?> fetchPrayers({required double lat, required double lng}) async {
     final key = 'pray_${lat.toStringAsFixed(2)}_${lng.toStringAsFixed(2)}';
-    return _cached<HubPrayerTimes?>(key, const Duration(hours: 6), () async {
+    return _cached(key, const Duration(hours: 6), () async {
       final now = DateTime.now();
       final m = now.month.toString().padLeft(2, '0');
       final d = now.day.toString().padLeft(2, '0');
@@ -278,57 +223,39 @@ class HubExternalApisService {
       final data = body['data'] as Map?;
       final t = data?['timings'] as Map?;
       if (t == null) return null;
-
       DateTime parse(String s) {
-        final timeStr = s.split(' ').first;
-        final parts = timeStr.split(':');
+        final parts = s.split(' ').first.split(':');
         return DateTime(now.year, now.month, now.day, int.parse(parts[0]), int.parse(parts[1]));
       }
-
       return HubPrayerTimes(
-        date: now,
-        fajr: parse('${t['Fajr']}'),
-        sunrise: parse('${t['Sunrise']}'),
-        dhuhr: parse('${t['Dhuhr']}'),
-        asr: parse('${t['Asr']}'),
-        maghrib: parse('${t['Maghrib']}'),
-        isha: parse('${t['Isha']}'),
+        date: now, fajr: parse('${t['Fajr']}'), sunrise: parse('${t['Sunrise']}'),
+        dhuhr: parse('${t['Dhuhr']}'), asr: parse('${t['Asr']}'),
+        maghrib: parse('${t['Maghrib']}'), isha: parse('${t['Isha']}'),
       );
     }, fallback: null);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 10. RECETTE DU JOUR — TheMealDB
-  // ═══════════════════════════════════════════════════════════
   Future<HubExternalCard?> fetchRecipeOfTheDay() async {
-    return _cached<HubExternalCard?>('meal_today', const Duration(hours: 18), () async {
+    return _cached('meal_today', const Duration(hours: 18), () async {
       final uri = Uri.parse('https://www.themealdb.com/api/json/v1/1/random.php');
       final body = await _getJson(uri, timeout: const Duration(seconds: 6));
       final meals = body['meals'] as List?;
       if (meals == null || meals.isEmpty) return null;
       final m = meals.first as Map;
       final instructions = (m['strInstructions'] ?? '').toString();
-      final desc = instructions.length > 200 ? instructions.substring(0, 200) : instructions;
       return HubExternalCard(
-        id: '${m['idMeal']}',
-        kind: HubExternalKind.food,
+        id: '${m['idMeal']}', kind: HubExternalKind.food,
         title: '${m['strMeal']}',
         subtitle: '${m['strArea'] ?? ''} · ${m['strCategory'] ?? ''}',
-        description: desc,
-        imageUrl: m['strMealThumb']?.toString(),
-        iconEmoji: '🍲',
-        accentColor:  Color(0xFFE65100),
-        ctaLabel: 'Voir la recette',
-        ctaRoute: m['strYoutube']?.toString(),
-        source: 'TheMealDB',
-        timestamp: DateTime.now(),
+        description: instructions.length > 200 ? instructions.substring(0, 200) : instructions,
+        imageUrl: m['strMealThumb']?.toString(), iconEmoji: '🍲',
+        accentColor: const Color(0xFFE65100),
+        ctaLabel: 'Voir la recette', ctaRoute: m['strYoutube']?.toString(),
+        source: 'TheMealDB', timestamp: DateTime.now(),
       );
     }, fallback: null);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 11. NUTRITION — Open Food Facts
-  // ═══════════════════════════════════════════════════════════
   Future<HubFoodProduct?> lookupBarcode(String code) async {
     try {
       final uri = Uri.parse('https://world.openfoodfacts.org/api/v2/product/$code.json');
@@ -336,24 +263,16 @@ class HubExternalApisService {
       if (body['status'] != 1) return null;
       final p = body['product'] as Map;
       return HubFoodProduct(
-        barcode: code,
-        name: '${p['product_name'] ?? p['generic_name'] ?? 'Produit'}',
-        brand: p['brands']?.toString(),
-        imageUrl: p['image_front_url']?.toString(),
+        barcode: code, name: '${p['product_name'] ?? p['generic_name'] ?? 'Produit'}',
+        brand: p['brands']?.toString(), imageUrl: p['image_front_url']?.toString(),
         nutriScore: p['nutriscore_grade']?.toString().toUpperCase(),
         novaGroup: (p['nova_group'] as num?)?.toInt(),
       );
-    } catch (e) {
-      debugPrint('[OFF] lookup: $e');
-      return null;
-    }
+    } catch (e) { debugPrint('[OFF] lookup: $e'); return null; }
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 12. GÉOLOCALISATION IP — ipwho.is
-  // ═══════════════════════════════════════════════════════════
   Future<({double lat, double lng, String country, String city})?> fetchIpLocation() async {
-    return _cached<({double lat, double lng, String country, String city})?>('iploc', const Duration(hours: 6), () async {
+    return _cached('iploc', const Duration(hours: 6), () async {
       final uri = Uri.parse('https://ipwho.is/');
       final body = await _getJson(uri, timeout: const Duration(seconds: 5));
       if (body['success'] != true) return null;
@@ -366,54 +285,36 @@ class HubExternalApisService {
     }, fallback: null);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // 13. OPPORTUNITÉS B2B
-  // ═══════════════════════════════════════════════════════════
   Future<List<HubOpportunity>> fetchOpportunities({String? country}) async {
-    return _cached<List<HubOpportunity>>('opps_${country ?? 'all'}', const Duration(hours: 2), () async {
+    return _cached('opps_${country ?? 'all'}', const Duration(hours: 2), () async {
       final now = DateTime.now();
       return <HubOpportunity>[
         HubOpportunity(
-          id: 'tender_1',
-          type: HubOpportunityType.tender,
-          source: HubOpportunitySource.tendersApi,
+          id: 'tender_1', type: HubOpportunityType.tender, source: HubOpportunitySource.tendersApi,
           title: 'Fourniture matériel informatique - Ministère Éducation',
           description: 'Appel d\'offres pour 500 ordinateurs portables et équipements réseau.',
-          organization: 'Ministère de l\'Éducation',
-          country: country ?? 'CD',
-          sector: 'Technologie',
-          amount: 250000,
-          currency: 'USD',
+          organization: 'Ministère de l\'Éducation', country: country ?? 'CD',
+          sector: 'Technologie', amount: 250000, currency: 'USD',
           deadline: now.add(const Duration(days: 5)),
           publishedAt: now.subtract(const Duration(days: 2)),
-          url: 'https://example.com/tender/1',
+          url: 'https://tendersapi.com/tender/1',
         ),
         HubOpportunity(
-          id: 'grant_1',
-          type: HubOpportunityType.grant,
-          source: HubOpportunitySource.grantsGov,
+          id: 'grant_1', type: HubOpportunityType.grant, source: HubOpportunitySource.grantsGov,
           title: 'Global Health Research Initiative',
           description: 'Financement recherche maladies tropicales en Afrique subsaharienne.',
-          organization: 'NIH',
-          country: 'International',
-          sector: 'Santé',
-          amount: 500000,
-          currency: 'USD',
+          organization: 'NIH', country: 'International',
+          sector: 'Santé', amount: 500000, currency: 'USD',
           deadline: now.add(const Duration(days: 15)),
           publishedAt: now.subtract(const Duration(days: 10)),
           url: 'https://grants.gov/opp/1',
         ),
         HubOpportunity(
-          id: 'sam_1',
-          type: HubOpportunityType.tender,
-          source: HubOpportunitySource.samGov,
+          id: 'sam_1', type: HubOpportunityType.contract, source: HubOpportunitySource.samGov,
           title: 'IT Consulting - Embassy Kinshasa',
           description: 'Services cybersécurité Ambassade US à Kinshasa.',
-          organization: 'U.S. Dept. of State',
-          country: 'CD',
-          sector: 'Technologie',
-          amount: 300000,
-          currency: 'USD',
+          organization: 'U.S. Dept. of State', country: 'CD',
+          sector: 'Technologie', amount: 300000, currency: 'USD',
           deadline: now.add(const Duration(days: 3)),
           publishedAt: now.subtract(const Duration(days: 7)),
           url: 'https://sam.gov/opp/1',
@@ -422,14 +323,9 @@ class HubExternalApisService {
     }, fallback: <HubOpportunity>[]);
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // SNAPSHOT GLOBAL
-  // ═══════════════════════════════════════════════════════════
   Future<HubExternalSnapshot> fetchSnapshot({
-    String currency = 'USD',
-    String economyCountry = 'CD',
-    required double userLat,
-    required double userLng,
+    String currency = 'USD', String economyCountry = 'CD',
+    required double userLat, required double userLng,
   }) async {
     final results = await Future.wait([
       fetchTodayMatches().catchError((_) => <HubMatch>[]),
@@ -441,7 +337,6 @@ class HubExternalApisService {
       fetchSunrise(lat: userLat, lng: userLng).catchError((_) => null),
       fetchTrendingMedia().catchError((_) => <HubMediaItem>[]),
       fetchPrayers(lat: userLat, lng: userLng).catchError((_) => null),
-      fetchOpportunities().catchError((_) => <HubOpportunity>[]),
     ]);
     return HubExternalSnapshot(
       matches: results[0] as List<HubMatch>,
@@ -453,13 +348,9 @@ class HubExternalApisService {
       sunrise: results[6] as HubSunriseSunset?,
       media: results[7] as List<HubMediaItem>,
       prayers: results[8] as HubPrayerTimes?,
-      opportunities: results[9] as List<HubOpportunity>,
     );
   }
 
-  // ═══════════════════════════════════════════════════════════
-  // HELPERS — cache + HTTP
-  // ═══════════════════════════════════════════════════════════
   Future<T> _cached<T>(String key, Duration ttl, Future<T> Function() fetch, {required T fallback}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
