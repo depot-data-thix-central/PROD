@@ -1,8 +1,14 @@
 // lib/presentation/settings/settings_page.dart
-import 'dart:async';
-import 'dart:convert';
+// ============================================================================
+// PARAMÈTRES — v2 « charte THIX HUB »
+// • 🎨 Palette neutre _Ui, pilules noires, dialogs radius 20, toasts pill
+// • Logique métier inchangée : statut compte, timer live, RPC, edge function,
+//   préférences, langues, biométrie, 2FA, export RGPD, zone admin
+// ============================================================================
 
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,17 +19,33 @@ import 'package:thix_id/l10n/locale_controller.dart';
 import 'package:thix_id/models/app_user.dart';
 import 'package:thix_id/nav.dart';
 import 'package:thix_id/presentation/common/notifications_sheet.dart';
-import '../../theme.dart';
 
-// ============================================================================
+// ════════════════════════════════════════════════════════════════════════════
+// 🎨 PALETTE NEUTRE (identique network_pro_home)
+// ════════════════════════════════════════════════════════════════════════════
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static const Color ok = Color(0xFF22C55E);
+  static const Color gold = Color(0xFFF59E0B);
+  static const Color blue = Color(0xFF3B82F6);
+  static const Color violet = Color(0xFF7C4DFF);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
 // CONSTANTS
-// ============================================================================
+// ════════════════════════════════════════════════════════════════════════════
 const Duration _kNetworkTimeout = Duration(seconds: 15);
 const int _kMinPasswordLength = 8;
 
-// ============================================================================
+// ════════════════════════════════════════════════════════════════════════════
 // STATUT DE COMPTE
-// ============================================================================
+// ════════════════════════════════════════════════════════════════════════════
 enum AccountStatus { active, deactivated, pendingDeletion }
 
 AccountStatus _statusFromString(String? s) => switch (s) {
@@ -32,37 +54,39 @@ AccountStatus _statusFromString(String? s) => switch (s) {
       _ => AccountStatus.active,
     };
 
-// ============================================================================
-// WIDGETS DE BASE
-// ============================================================================
-class SettingsGroup extends StatelessWidget {
+// ════════════════════════════════════════════════════════════════════════════
+// WIDGETS DE BASE — charte HUB
+// ════════════════════════════════════════════════════════════════════════════
+class _Group extends StatelessWidget {
   final String title;
   final Widget child;
-  const SettingsGroup({super.key, required this.title, required this.child});
+  const _Group({required this.title, required this.child});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      padding: const EdgeInsets.only(bottom: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 4, left: 4),
+            padding: const EdgeInsets.only(bottom: 6, left: 4),
             child: Text(
               title,
-              style: context.textStyles.labelLarge?.copyWith(
-                color: LightModeColors.secondaryText,
-                fontWeight: FontWeight.bold,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: _Ui.grey(context),
+                letterSpacing: 0.6,
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: 6),
           Container(
             decoration: BoxDecoration(
-              color: context.theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(color: context.theme.dividerColor),
+              color: _Ui.bg(context),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: _Ui.line(context)),
             ),
             clipBehavior: Clip.antiAlias,
             child: child,
@@ -73,7 +97,7 @@ class SettingsGroup extends StatelessWidget {
   }
 }
 
-class SettingsItem extends StatelessWidget {
+class _Item extends StatelessWidget {
   final IconData icon;
   final String label;
   final String sublabel;
@@ -83,8 +107,7 @@ class SettingsItem extends StatelessWidget {
   final Color? iconColor;
   final bool enabled;
 
-  const SettingsItem({
-    super.key,
+  const _Item({
     required this.icon,
     required this.label,
     this.sublabel = "",
@@ -106,40 +129,37 @@ class SettingsItem extends StatelessWidget {
         child: Opacity(
           opacity: enabled ? 1.0 : 0.4,
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
+            padding: const EdgeInsets.all(14),
             child: Row(
               children: [
                 Container(
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: context.theme.scaffoldBackgroundColor,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    color: _Ui.soft(context),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   alignment: Alignment.center,
-                  child: Icon(icon,
-                      color: iconColor ?? context.theme.colorScheme.primary,
-                      size: 22),
+                  child: Icon(icon, color: iconColor ?? _Ui.text(context), size: 20),
                 ),
-                const SizedBox(width: AppSpacing.md),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         label,
-                        style: context.textStyles.bodyLarge?.copyWith(
-                          color: context.theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w500,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: _Ui.text(context),
                         ),
                       ),
                       if (hasSublabel) ...[
-                        const SizedBox(height: AppSpacing.xs),
+                        const SizedBox(height: 3),
                         Text(
                           sublabel,
-                          style: context.textStyles.bodySmall?.copyWith(
-                            color: LightModeColors.secondaryText,
-                          ),
+                          style: TextStyle(fontSize: 11.5, color: _Ui.grey(context)),
                         ),
                       ],
                     ],
@@ -175,29 +195,27 @@ class _LocaleChip extends StatelessWidget {
       label: name,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.full),
+        borderRadius: BorderRadius.circular(999),
         child: Container(
-          padding: const EdgeInsets.symmetric(
-              horizontal: 16, vertical: AppSpacing.sm),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: selected
-                ? context.theme.colorScheme.primary
-                : context.theme.scaffoldBackgroundColor,
-            borderRadius: BorderRadius.circular(AppRadius.full),
+            color: selected ? _Ui.text(context) : _Ui.bg(context),
+            borderRadius: BorderRadius.circular(999),
             border: Border.all(
-                color: selected ? Colors.transparent : context.theme.dividerColor),
+              color: selected ? _Ui.text(context) : _Ui.line(context),
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(flag, style: const TextStyle(fontSize: 16)),
-              const SizedBox(width: AppSpacing.xs),
+              Text(flag, style: const TextStyle(fontSize: 15)),
+              const SizedBox(width: 6),
               Text(
                 name,
-                style: context.textStyles.labelLarge?.copyWith(
-                  color: selected
-                      ? Colors.white
-                      : context.theme.colorScheme.onSurface,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? _Ui.bg(context) : _Ui.text(context),
                 ),
               ),
             ],
@@ -236,9 +254,9 @@ String _nameForLanguageCode(String c) => switch (c) {
       _ => c.toUpperCase(),
     };
 
-// ============================================================================
+// ════════════════════════════════════════════════════════════════════════════
 // BANNIÈRE DE STATUT DE COMPTE (avec timer live)
-// ============================================================================
+// ════════════════════════════════════════════════════════════════════════════
 class _AccountStatusBanner extends StatefulWidget {
   final AccountStatus status;
   final DateTime? scheduledDeletionAt;
@@ -301,21 +319,17 @@ class _AccountStatusBannerState extends State<_AccountStatusBanner> {
     final m = (_remaining.inMinutes % 60).toString().padLeft(2, '0');
     final s = (_remaining.inSeconds % 60).toString().padLeft(2, '0');
 
-    return InkWell(
+    final accent = isPending ? _Ui.live : _Ui.gold;
+
+    return GestureDetector(
       onTap: widget.onViewFullPage,
       child: Container(
-        margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-        padding: const EdgeInsets.all(AppSpacing.md),
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: isPending
-              ? LightModeColors.error.withValues(alpha: 0.10)
-              : Colors.orange.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(
-            color: isPending
-                ? LightModeColors.error.withValues(alpha: 0.4)
-                : Colors.orange.withValues(alpha: 0.4),
-          ),
+          color: accent.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: accent.withValues(alpha: 0.30)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -323,12 +337,9 @@ class _AccountStatusBannerState extends State<_AccountStatusBanner> {
             Row(
               children: [
                 Icon(
-                  isPending
-                      ? Icons.timer_outlined
-                      : Icons.pause_circle_outline_rounded,
-                  color:
-                      isPending ? LightModeColors.error : Colors.orange,
-                  size: 22,
+                  isPending ? Icons.timer_outlined : Icons.pause_circle_outline_rounded,
+                  color: accent,
+                  size: 20,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -336,15 +347,14 @@ class _AccountStatusBannerState extends State<_AccountStatusBanner> {
                     isPending
                         ? l10n.t('settings_banner_pending_deletion_title')
                         : l10n.t('settings_banner_deactivated_title'),
-                    style: context.textStyles.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: isPending
-                          ? LightModeColors.error
-                          : Colors.orange.shade800,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: accent,
                     ),
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, size: 20),
+                Icon(Icons.chevron_right_rounded, size: 18, color: accent),
               ],
             ),
             const SizedBox(height: 8),
@@ -352,24 +362,26 @@ class _AccountStatusBannerState extends State<_AccountStatusBanner> {
               isPending
                   ? '${l10n.t('settings_banner_pending_deletion_sub')} ($h:$m:$s)'
                   : l10n.t('settings_banner_deactivated_sub'),
-              style: context.textStyles.bodySmall?.copyWith(
-                color: LightModeColors.secondaryText,
-              ),
+              style: TextStyle(fontSize: 12, color: _Ui.grey(context), height: 1.4),
             ),
             const SizedBox(height: 12),
             Align(
               alignment: Alignment.centerLeft,
-              child: FilledButton.icon(
-                onPressed: isPending
-                    ? widget.onCancelDeletion
-                    : widget.onReactivate,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(isPending
-                    ? l10n.t('settings_cancel_deletion')
-                    : l10n.t('settings_reactivate')),
-                style: FilledButton.styleFrom(
-                  backgroundColor:
-                      isPending ? LightModeColors.error : Colors.orange,
+              child: ElevatedButton.icon(
+                onPressed: isPending ? widget.onCancelDeletion : widget.onReactivate,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(
+                  isPending
+                      ? l10n.t('settings_cancel_deletion')
+                      : l10n.t('settings_reactivate'),
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 ),
               ),
             ),
@@ -380,9 +392,9 @@ class _AccountStatusBannerState extends State<_AccountStatusBanner> {
   }
 }
 
-// ============================================================================
+// ════════════════════════════════════════════════════════════════════════════
 // PAGE
-// ============================================================================
+// ════════════════════════════════════════════════════════════════════════════
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
   @override
@@ -413,10 +425,6 @@ class _SettingsPageState extends State<SettingsPage> {
     _loadProfile();
   }
 
-  // ✅ Helper timeout — évite qu'un appel réseau bloqué laisse _busy=true
-  // indéfiniment. Comme le Scaffold masque tout (y compris le bouton
-  // retour) tant que _busy est vrai, un appel sans timeout pouvait
-  // bloquer l'utilisateur sur un écran de chargement sans issue.
   Future<T> _withTimeout<T>(Future<T> future, {String? context}) {
     return future.timeout(
       _kNetworkTimeout,
@@ -490,19 +498,23 @@ class _SettingsPageState extends State<SettingsPage> {
     _savePrefs();
   }
 
-  void _snack(String msg, {bool error = false}) {
+  void _toast(String message, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: error ? LightModeColors.error : LightModeColors.success,
-    ));
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(children: [
+          Icon(error ? Icons.error_outline_rounded : Icons.check_circle_rounded, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          Expanded(child: Text(message, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))),
+        ]),
+        backgroundColor: error ? _Ui.live : _Ui.text(context),
+        behavior: SnackBarBehavior.floating,
+        shape: const StadiumBorder(),
+      ),
+    );
   }
 
-  /// ✅ Traduit une exception technique en message affichable, sans jamais
-  /// exposer un message Supabase brut ou un corps de réponse HTTP à
-  /// l'utilisateur (l'ancien code faisait _snack('$e', error: true) dans
-  /// _deactivateAccount et _deleteAccount).
   String _friendlyError(Object e, AppLocalizations l10n) {
     if (e is TimeoutException) {
       return l10n.t('settings_network_timeout');
@@ -525,31 +537,50 @@ class _SettingsPageState extends State<SettingsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title),
+        backgroundColor: _Ui.bg(ctx),
+        surfaceTintColor: _Ui.bg(ctx),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: _Ui.line(ctx)),
+        ),
+        title: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(message, style: context.textStyles.bodySmall),
-            const SizedBox(height: 12),
+            Text(message, style: TextStyle(fontSize: 12.5, color: _Ui.grey(ctx), height: 1.4)),
+            const SizedBox(height: 14),
             TextField(
               controller: pwCtrl,
               obscureText: true,
+              cursorColor: _Ui.text(ctx),
+              style: TextStyle(fontSize: 14, color: _Ui.text(ctx)),
               decoration: InputDecoration(
                 labelText: l10n.t('settings_password_current'),
-                border: const OutlineInputBorder(),
+                labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(ctx)),
+                filled: true,
+                fillColor: _Ui.soft(ctx),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _Ui.line(ctx))),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _Ui.text(ctx), width: 1.5)),
               ),
             ),
             if (keyword != null) ...[
-              const SizedBox(height: 12),
-              Text(l10n.t('settings_delete_type_hint'),
-                  style: context.textStyles.bodySmall),
-              const SizedBox(height: 6),
+              const SizedBox(height: 14),
+              Text(l10n.t('settings_delete_type_hint'), style: TextStyle(fontSize: 11.5, color: _Ui.grey(ctx))),
+              const SizedBox(height: 8),
               TextField(
                 controller: kwCtrl,
+                cursorColor: _Ui.text(ctx),
+                style: TextStyle(fontSize: 14, color: _Ui.text(ctx)),
                 decoration: InputDecoration(
                   labelText: keyword,
-                  border: const OutlineInputBorder(),
+                  labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(ctx)),
+                  filled: true,
+                  fillColor: _Ui.soft(ctx),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _Ui.line(ctx))),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _Ui.text(ctx), width: 1.5)),
                 ),
               ),
             ],
@@ -558,27 +589,35 @@ class _SettingsPageState extends State<SettingsPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.t('common_cancel')),
+            child: Text(l10n.t('common_cancel'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx))),
           ),
-          FilledButton(
+          ElevatedButton(
             onPressed: () {
               if (pwCtrl.text.isEmpty) {
                 Navigator.pop(ctx, false);
-                _snack(l10n.t('settings_password_current'), error: true);
+                _toast(l10n.t('settings_password_current'), error: true);
                 return;
               }
               if (keyword != null && kwCtrl.text.trim() != keyword) {
                 Navigator.pop(ctx, false);
-                _snack(l10n.t('settings_delete_keyword_mismatch'), error: true);
+                _toast(l10n.t('settings_delete_keyword_mismatch'), error: true);
                 return;
               }
               Navigator.pop(ctx, true);
             },
-            child: Text(l10n.t('common_confirm')),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _Ui.text(ctx),
+              foregroundColor: _Ui.bg(ctx),
+              elevation: 0,
+              shape: const StadiumBorder(),
+            ),
+            child: Text(l10n.t('common_confirm'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
     );
+    pwCtrl.dispose();
+    kwCtrl.dispose();
     if (ok != true) return null;
     return pwCtrl.text;
   }
@@ -596,48 +635,73 @@ class _SettingsPageState extends State<SettingsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(l10n.t('settings_password_new')),
+        backgroundColor: _Ui.bg(ctx),
+        surfaceTintColor: _Ui.bg(ctx),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: _Ui.line(ctx)),
+        ),
+        title: Text(l10n.t('settings_password_new'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: newCtrl,
               obscureText: true,
+              cursorColor: _Ui.text(ctx),
+              style: TextStyle(fontSize: 14, color: _Ui.text(ctx)),
               decoration: InputDecoration(
-                  labelText: l10n.t('settings_password_new'),
-                  border: const OutlineInputBorder()),
+                labelText: l10n.t('settings_password_new'),
+                labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(ctx)),
+                filled: true,
+                fillColor: _Ui.soft(ctx),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _Ui.line(ctx))),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _Ui.text(ctx), width: 1.5)),
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             TextField(
               controller: confirmCtrl,
               obscureText: true,
+              cursorColor: _Ui.text(ctx),
+              style: TextStyle(fontSize: 14, color: _Ui.text(ctx)),
               decoration: InputDecoration(
-                  labelText: l10n.t('settings_password_confirm'),
-                  border: const OutlineInputBorder()),
+                labelText: l10n.t('settings_password_confirm'),
+                labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(ctx)),
+                filled: true,
+                fillColor: _Ui.soft(ctx),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _Ui.line(ctx))),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _Ui.text(ctx), width: 1.5)),
+              ),
             ),
           ],
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.t('common_cancel'))),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.t('common_confirm'))),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.t('common_cancel'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx))),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _Ui.text(ctx),
+              foregroundColor: _Ui.bg(ctx),
+              elevation: 0,
+              shape: const StadiumBorder(),
+            ),
+            child: Text(l10n.t('common_confirm'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+          ),
         ],
       ),
     );
+    newCtrl.dispose();
+    confirmCtrl.dispose();
     if (ok != true) return;
 
-    // ⚠️ NOTE : longueur minimale seulement ici, contrairement à
-    // l'inscription qui applique en plus zxcvbn (force) + vérification
-    // HIBP (mot de passe déjà compromis). Politique incohérente entre les
-    // deux écrans — recommandé d'unifier avec PasswordPolicy.validate()
-    // de personal_registration_page.dart si tu veux le même niveau de
-    // protection ici.
-    if (newCtrl.text.length < _kMinPasswordLength ||
-        newCtrl.text != confirmCtrl.text) {
-      _snack(l10n.t('auth_passwords_mismatch'), error: true);
+    if (newCtrl.text.length < _kMinPasswordLength || newCtrl.text != confirmCtrl.text) {
+      _toast(l10n.t('auth_passwords_mismatch'), error: true);
       return;
     }
     setState(() => _busy = true);
@@ -652,9 +716,9 @@ class _SettingsPageState extends State<SettingsPage> {
         _sb.auth.updateUser(UserAttributes(password: newCtrl.text)),
         context: 'changePassword.update',
       );
-      _snack(l10n.t('settings_password_changed'));
+      _toast(l10n.t('settings_password_changed'));
     } catch (e) {
-      _snack(l10n.t('settings_reauth_failed'), error: true);
+      _toast(l10n.t('settings_reauth_failed'), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -705,7 +769,7 @@ class _SettingsPageState extends State<SettingsPage> {
       debugPrint('Erreur : $e');
       debugPrint('StackTrace : $stackTrace');
       debugPrint('====================================');
-      if (mounted) _snack(_friendlyError(e, l10n), error: true);
+      if (mounted) _toast(_friendlyError(e, l10n), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -722,7 +786,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
     setState(() => _busy = true);
     try {
-      // Réauthentification côté client — première barrière.
       final email = _sb.auth.currentUser?.email;
       if (email == null) {
         throw Exception('Impossible de trouver l\'email de la session.');
@@ -732,14 +795,6 @@ class _SettingsPageState extends State<SettingsPage> {
         context: 'delete.reauth',
       );
 
-      // ✅ FIX: le mot de passe est désormais aussi transmis à l'edge
-      // function, qui le revérifie côté serveur (voir delete-user corrigée)
-      // avant d'appeler soft_delete_user. La réauth ci-dessus, faite avec
-      // le client de l'app, ne protège que ce chemin d'appel précis — un
-      // client modifié ou un appel HTTP direct à l'edge function pouvait
-      // auparavant contourner cette vérification entièrement. Le serveur
-      // ne fait donc plus confiance uniquement à la présence d'un token
-      // de session valide pour une action aussi destructrice.
       final response = await _withTimeout(
         _sb.functions.invoke(
           'delete-user',
@@ -760,7 +815,7 @@ class _SettingsPageState extends State<SettingsPage> {
       } catch (_) {}
       if (mounted) context.go(AppRoutes.login);
     } catch (e) {
-      if (mounted) _snack(_friendlyError(e, l10n), error: true);
+      if (mounted) _toast(_friendlyError(e, l10n), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -776,9 +831,9 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       await context.read<AuthController>().refreshCurrentUser();
       await _loadProfile();
-      if (mounted) _snack(l10n.t('settings_reactivate_done'));
+      if (mounted) _toast(l10n.t('settings_reactivate_done'));
     } catch (e) {
-      if (mounted) _snack(_friendlyError(e, l10n), error: true);
+      if (mounted) _toast(_friendlyError(e, l10n), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -794,9 +849,9 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       await context.read<AuthController>().refreshCurrentUser();
       await _loadProfile();
-      if (mounted) _snack(l10n.t('settings_cancel_deletion_done'));
+      if (mounted) _toast(l10n.t('settings_cancel_deletion_done'));
     } catch (e) {
-      if (mounted) _snack(_friendlyError(e, l10n), error: true);
+      if (mounted) _toast(_friendlyError(e, l10n), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -810,10 +865,10 @@ class _SettingsPageState extends State<SettingsPage> {
         _sb.auth.signOut(scope: SignOutScope.global),
         context: 'signOutAll',
       );
-      if (mounted) _snack(l10n.t('settings_sign_out_all_done'));
+      if (mounted) _toast(l10n.t('settings_sign_out_all_done'));
       if (mounted) context.go(AppRoutes.login);
     } catch (e) {
-      if (mounted) _snack(_friendlyError(e, l10n), error: true);
+      if (mounted) _toast(_friendlyError(e, l10n), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -822,7 +877,10 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _switch(bool value, ValueChanged<bool> onChanged) => Switch(
         value: value,
         onChanged: (v) => _setPref(() => onChanged(v)),
-        activeColor: LightModeColors.accent,
+        activeColor: _Ui.text(context),
+        activeTrackColor: _Ui.text(context),
+        inactiveTrackColor: _Ui.line(context),
+        inactiveThumbColor: _Ui.grey(context),
       );
 
   @override
@@ -833,422 +891,372 @@ class _SettingsPageState extends State<SettingsPage> {
     final isActive = _accountStatus == AccountStatus.active;
 
     return Scaffold(
-      backgroundColor: context.theme.scaffoldBackgroundColor,
+      backgroundColor: _Ui.bg(context),
       body: SafeArea(
         child: _busy
-            ? const Center(child: CircularProgressIndicator())
-            : SingleChildScrollView(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // ── Header ──
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          IconButton(
-                            icon: Icon(Icons.arrow_back_rounded,
-                                color: context.theme.colorScheme.onSurface,
-                                size: 24),
-                            onPressed: () {
-                              final auth = context.read<AuthController>();
-                              if (auth.isAuthenticated) {
-                                final t = auth.currentUser?.accountType;
-                                context.go(t == null
-                                    ? AppRoutes.home
-                                    : t == AccountType.enterprise
-                                        ? AppRoutes.enterpriseDashboard
-                                        : AppRoutes.userDashboard);
-                                return;
-                              }
-                              context.go(AppRoutes.home);
-                            },
+            ? Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(context)))
+            : CustomScrollView(
+                physics: const BouncingScrollPhysics(),
+                slivers: [
+                  // ── Header verre dépoli ──
+                  SliverToBoxAdapter(
+                    child: ClipRect(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                        child: Container(
+                          padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
+                          decoration: BoxDecoration(
+                            color: _Ui.bg(context).withValues(alpha: 0.82),
+                            border: Border(bottom: BorderSide(color: _Ui.line(context))),
                           ),
-                          Text(
-                            l10n.t('settings_title'),
-                            style: context.textStyles.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: context.theme.colorScheme.onSurface,
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.help_outline_rounded,
-                                color: context.theme.colorScheme.primary,
-                                size: 24),
-                            onPressed: () => NotificationsSheet.show(context),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // ── BANNIÈRE STATUT (avec timer live) ──
-                    _AccountStatusBanner(
-                      status: _accountStatus,
-                      scheduledDeletionAt: _scheduledDeletionAt,
-                      onReactivate: _reactivateAccount,
-                      onCancelDeletion: _cancelDeletion,
-                      onViewFullPage: () => context.push('/settings/account-status'),
-                    ),
-
-                    // ── COMPTE ──
-                    SettingsGroup(
-                      title: l10n.t('settings_account_group'),
-                      child: Column(
-                        children: [
-                          SettingsItem(
-                            icon: Icons.person_rounded,
-                            label: l10n.t('settings_edit_profile'),
-                            enabled: isActive,
-                            trailing: const Icon(Icons.chevron_right_rounded,
-                                color: LightModeColors.hint),
-                            onTap: isActive
-                                ? () => context.push('/profile/edit')
-                                : null,
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.devices_rounded,
-                            label: l10n.t('settings_active_sessions'),
-                            enabled: isActive,
-                            trailing: const Icon(Icons.chevron_right_rounded,
-                                color: LightModeColors.hint),
-                            onTap: isActive ? _signOutAll : null,
-                          ),
-                          if (isActive) ...[
-                            Divider(
-                                color: context.theme.dividerColor,
-                                indent: 56,
-                                height: 1),
-                            SettingsItem(
-                              icon: Icons.pause_circle_outline_rounded,
-                              label: l10n.t('settings_deactivate'),
-                              sublabel: l10n.t('settings_deactivate_sub'),
-                              hasSublabel: true,
-                              iconColor: Colors.orange,
-                              trailing: const Icon(Icons.chevron_right_rounded,
-                                  color: LightModeColors.hint),
-                              onTap: _deactivateAccount,
-                            ),
-                            Divider(
-                                color: context.theme.dividerColor,
-                                indent: 56,
-                                height: 1),
-                            SettingsItem(
-                              icon: Icons.delete_forever_rounded,
-                              label: l10n.t('settings_delete_account'),
-                              sublabel: l10n.t('settings_delete_sub_24h'),
-                              hasSublabel: true,
-                              iconColor: LightModeColors.error,
-                              trailing: const Icon(Icons.chevron_right_rounded,
-                                  color: LightModeColors.hint),
-                              onTap: _deleteAccount,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-
-                    // ── LANGUE (actif même si désactivé) ──
-                    SettingsGroup(
-                      title: l10n.t('settings_language_group'),
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.t('settings_choose_ui_language'),
-                              style: context.textStyles.bodySmall?.copyWith(
-                                color: LightModeColors.secondaryText,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children: [
-                                  _LocaleChip(
-                                    flag: '🌐',
-                                    name: l10n.t('system_default'),
-                                    selected: selected == null,
-                                    onTap: () => localeCtrl.setSystem(),
+                          child: SizedBox(
+                            height: 56,
+                            child: Row(
+                              children: [
+                                IconButton(
+                                  icon: Icon(Icons.arrow_back_ios_new_rounded, color: _Ui.text(context), size: 20),
+                                  onPressed: () {
+                                    HapticFeedback.selectionClick();
+                                    final auth = context.read<AuthController>();
+                                    if (auth.isAuthenticated) {
+                                      final t = auth.currentUser?.accountType;
+                                      context.go(t == null
+                                          ? AppRoutes.home
+                                          : t == AccountType.enterprise
+                                              ? AppRoutes.enterpriseDashboard
+                                              : AppRoutes.userDashboard);
+                                      return;
+                                    }
+                                    context.go(AppRoutes.home);
+                                  },
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    l10n.t('settings_title'),
+                                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _Ui.text(context)),
                                   ),
-                                  const SizedBox(width: 10),
-                                  ...LocaleController.supportedLocales
-                                      .expand((l) => [
+                                ),
+                                IconButton(
+                                  icon: Icon(Icons.help_outline_rounded, color: _Ui.text(context), size: 22),
+                                  onPressed: () => NotificationsSheet.show(context),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.all(16),
+                    sliver: SliverList(
+                      delegate: SliverChildListDelegate([
+                        // ── BANNIÈRE STATUT ──
+                        _AccountStatusBanner(
+                          status: _accountStatus,
+                          scheduledDeletionAt: _scheduledDeletionAt,
+                          onReactivate: _reactivateAccount,
+                          onCancelDeletion: _cancelDeletion,
+                          onViewFullPage: () => context.push('/settings/account-status'),
+                        ),
+
+                        // ── COMPTE ──
+                        _Group(
+                          title: l10n.t('settings_account_group'),
+                          child: Column(
+                            children: [
+                              _Item(
+                                icon: Icons.person_rounded,
+                                label: l10n.t('settings_edit_profile'),
+                                enabled: isActive,
+                                trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                onTap: isActive ? () => context.push('/profile/edit') : null,
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.devices_rounded,
+                                label: l10n.t('settings_active_sessions'),
+                                enabled: isActive,
+                                trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                onTap: isActive ? _signOutAll : null,
+                              ),
+                              if (isActive) ...[
+                                Divider(color: _Ui.line(context), indent: 56, height: 1),
+                                _Item(
+                                  icon: Icons.pause_circle_outline_rounded,
+                                  label: l10n.t('settings_deactivate'),
+                                  sublabel: l10n.t('settings_deactivate_sub'),
+                                  hasSublabel: true,
+                                  iconColor: _Ui.gold,
+                                  trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                  onTap: _deactivateAccount,
+                                ),
+                                Divider(color: _Ui.line(context), indent: 56, height: 1),
+                                _Item(
+                                  icon: Icons.delete_forever_rounded,
+                                  label: l10n.t('settings_delete_account'),
+                                  sublabel: l10n.t('settings_delete_sub_24h'),
+                                  hasSublabel: true,
+                                  iconColor: _Ui.live,
+                                  trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                  onTap: _deleteAccount,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+
+                        // ── LANGUE ──
+                        _Group(
+                          title: l10n.t('settings_language_group'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.t('settings_choose_ui_language'),
+                                  style: TextStyle(fontSize: 11.5, color: _Ui.grey(context)),
+                                ),
+                                const SizedBox(height: 12),
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      _LocaleChip(
+                                        flag: '🌐',
+                                        name: l10n.t('system_default'),
+                                        selected: selected == null,
+                                        onTap: () => localeCtrl.setSystem(),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      ...LocaleController.supportedLocales.expand((l) => [
                                             _LocaleChip(
-                                              flag: _flagForLanguageCode(
-                                                  l.languageCode),
-                                              name: _nameForLanguageCode(
-                                                  l.languageCode),
-                                              selected:
-                                                  selected?.languageCode ==
-                                                      l.languageCode,
-                                              onTap: () =>
-                                                  localeCtrl.setLocale(l),
+                                              flag: _flagForLanguageCode(l.languageCode),
+                                              name: _nameForLanguageCode(l.languageCode),
+                                              selected: selected?.languageCode == l.languageCode,
+                                              onTap: () => localeCtrl.setLocale(l),
                                             ),
-                                            const SizedBox(width: 10),
+                                            const SizedBox(width: 8),
                                           ]),
-                                ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                        // ── APPARENCE ──
+                        _Group(
+                          title: l10n.t('settings_appearance_group'),
+                          child: Column(
+                            children: [
+                              _Item(
+                                icon: Icons.dark_mode_rounded,
+                                label: l10n.t('settings_dark_mode'),
+                                sublabel: l10n.t('settings_dark_mode_sub'),
+                                hasSublabel: true,
+                                trailing: _switch(_darkMode, (v) => _darkMode = v),
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.contrast_rounded,
+                                label: l10n.t('settings_high_contrast'),
+                                sublabel: l10n.t('settings_high_contrast_sub'),
+                                hasSublabel: true,
+                                trailing: _switch(_highContrast, (v) => _highContrast = v),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // ── NOTIFICATIONS ──
+                        _Group(
+                          title: l10n.t('settings_notifications'),
+                          child: Column(
+                            children: [
+                              _Item(
+                                icon: Icons.notifications_active_rounded,
+                                label: l10n.t('settings_notif_push'),
+                                enabled: isActive,
+                                trailing: _switch(_notifPush, (v) => _notifPush = v),
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.mail_outline_rounded,
+                                label: l10n.t('settings_notif_email'),
+                                enabled: isActive,
+                                trailing: _switch(_notifEmail, (v) => _notifEmail = v),
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.sos_rounded,
+                                label: l10n.t('settings_notif_sos'),
+                                enabled: isActive,
+                                iconColor: _Ui.live,
+                                trailing: _switch(_notifSos, (v) => _notifSos = v),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // ── SÉCURITÉ ──
+                        _Group(
+                          title: l10n.t('settings_security_group'),
+                          child: Column(
+                            children: [
+                              _Item(
+                                icon: Icons.vpn_key_rounded,
+                                label: l10n.t('settings_change_password'),
+                                enabled: isActive,
+                                trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                onTap: isActive ? _changePassword : null,
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.security_rounded,
+                                label: l10n.t('settings_2fa'),
+                                sublabel: l10n.t('settings_2fa_sub'),
+                                hasSublabel: true,
+                                enabled: isActive,
+                                trailing: _switch(_twoFA, (v) => _twoFA = v),
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.fingerprint_rounded,
+                                label: l10n.t('settings_biometrics'),
+                                sublabel: l10n.t('settings_biometrics_sub'),
+                                hasSublabel: true,
+                                enabled: isActive,
+                                trailing: _switch(_biometrics, (v) => _biometrics = v),
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.face_rounded,
+                                label: l10n.t('settings_face_id'),
+                                sublabel: l10n.t('settings_face_id_sub'),
+                                hasSublabel: true,
+                                enabled: isActive,
+                                trailing: _switch(_faceId, (v) => _faceId = v),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // ── CONFIDENTIALITÉ ──
+                        _Group(
+                          title: l10n.t('settings_privacy'),
+                          child: Column(
+                            children: [
+                              _Item(
+                                icon: Icons.description_rounded,
+                                label: l10n.t('settings_terms'),
+                                trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                onTap: () => context.push('/settings/policy/terms'),
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.privacy_tip_rounded,
+                                label: l10n.t('settings_privacy_policy'),
+                                trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                onTap: () => context.push('/settings/policy/privacy'),
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.download_rounded,
+                                label: l10n.t('settings_data_export'),
+                                enabled: isActive,
+                                trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                onTap: isActive ? () => context.push('/settings/export') : null,
+                              ),
+                              Divider(color: _Ui.line(context), indent: 56, height: 1),
+                              _Item(
+                                icon: Icons.history_rounded,
+                                label: l10n.t('settings_activity_log'),
+                                enabled: isActive,
+                                trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                onTap: isActive ? () => context.push('/settings/activity') : null,
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // ── ZONE ADMIN ──
+                        if (_isAdmin && isActive)
+                          _Group(
+                            title: l10n.t('settings_section_admin'),
+                            child: Column(
+                              children: [
+                                _Item(
+                                  icon: Icons.admin_panel_settings_rounded,
+                                  label: l10n.t('settings_admin_policies'),
+                                  sublabel: l10n.t('settings_admin_only'),
+                                  hasSublabel: true,
+                                  iconColor: _Ui.violet,
+                                  trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                  onTap: () => context.push('/settings/admin/policies'),
+                                ),
+                                Divider(color: _Ui.line(context), indent: 56, height: 1),
+                                _Item(
+                                  icon: Icons.dashboard_customize_rounded,
+                                  label: l10n.t('settings_admin_dashboard'),
+                                  iconColor: _Ui.violet,
+                                  trailing: Icon(Icons.chevron_right_rounded, color: _Ui.grey(context)),
+                                  onTap: () => context.push('/admin'),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                        // ── DÉCONNEXION ──
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 20),
+                          child: SizedBox(
+                            width: double.infinity,
+                            height: 50,
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                await context.read<AuthController>().signOut();
+                                if (!context.mounted) return;
+                                context.go(AppRoutes.login);
+                              },
+                              icon: Icon(Icons.logout_rounded, size: 18, color: _Ui.live),
+                              label: Text(
+                                l10n.t('settings_sign_out'),
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _Ui.live),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: _Ui.bg(context),
+                                side: BorderSide(color: _Ui.live.withValues(alpha: 0.4)),
+                                shape: const StadiumBorder(),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    // ── APPARENCE (actif même si désactivé) ──
-                    SettingsGroup(
-                      title: l10n.t('settings_appearance_group'),
-                      child: Column(
-                        children: [
-                          SettingsItem(
-                            icon: Icons.dark_mode_rounded,
-                            label: l10n.t('settings_dark_mode'),
-                            sublabel: l10n.t('settings_dark_mode_sub'),
-                            hasSublabel: true,
-                            trailing: _switch(_darkMode, (v) => _darkMode = v),
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.contrast_rounded,
-                            label: l10n.t('settings_high_contrast'),
-                            sublabel: l10n.t('settings_high_contrast_sub'),
-                            hasSublabel: true,
-                            trailing:
-                                _switch(_highContrast, (v) => _highContrast = v),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // ── NOTIFICATIONS (désactivé si compte inactif) ──
-                    SettingsGroup(
-                      title: l10n.t('settings_notifications'),
-                      child: Column(
-                        children: [
-                          SettingsItem(
-                            icon: Icons.notifications_active_rounded,
-                            label: l10n.t('settings_notif_push'),
-                            enabled: isActive,
-                            trailing:
-                                _switch(_notifPush, (v) => _notifPush = v),
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.mail_outline_rounded,
-                            label: l10n.t('settings_notif_email'),
-                            enabled: isActive,
-                            trailing:
-                                _switch(_notifEmail, (v) => _notifEmail = v),
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.sos_rounded,
-                            label: l10n.t('settings_notif_sos'),
-                            enabled: isActive,
-                            iconColor: LightModeColors.error,
-                            trailing: _switch(_notifSos, (v) => _notifSos = v),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // ── SÉCURITÉ (désactivé si compte inactif) ──
-                    SettingsGroup(
-                      title: l10n.t('settings_security_group'),
-                      child: Column(
-                        children: [
-                          SettingsItem(
-                            icon: Icons.vpn_key_rounded,
-                            label: l10n.t('settings_change_password'),
-                            enabled: isActive,
-                            trailing: const Icon(Icons.chevron_right_rounded,
-                                color: LightModeColors.hint),
-                            onTap: isActive ? _changePassword : null,
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.security_rounded,
-                            label: l10n.t('settings_2fa'),
-                            sublabel: l10n.t('settings_2fa_sub'),
-                            hasSublabel: true,
-                            enabled: isActive,
-                            trailing: _switch(_twoFA, (v) => _twoFA = v),
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.fingerprint_rounded,
-                            label: l10n.t('settings_biometrics'),
-                            sublabel: l10n.t('settings_biometrics_sub'),
-                            hasSublabel: true,
-                            enabled: isActive,
-                            trailing:
-                                _switch(_biometrics, (v) => _biometrics = v),
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.face_rounded,
-                            label: l10n.t('settings_face_id'),
-                            sublabel: l10n.t('settings_face_id_sub'),
-                            hasSublabel: true,
-                            enabled: isActive,
-                            trailing: _switch(_faceId, (v) => _faceId = v),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // ── CONFIDENTIALITÉ ──
-                    SettingsGroup(
-                      title: l10n.t('settings_privacy'),
-                      child: Column(
-                        children: [
-                          SettingsItem(
-                            icon: Icons.description_rounded,
-                            label: l10n.t('settings_terms'),
-                            trailing: const Icon(Icons.chevron_right_rounded,
-                                color: LightModeColors.hint),
-                            onTap: () => context.push('/settings/policy/terms'),
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.privacy_tip_rounded,
-                            label: l10n.t('settings_privacy_policy'),
-                            trailing: const Icon(Icons.chevron_right_rounded,
-                                color: LightModeColors.hint),
-                            onTap: () =>
-                                context.push('/settings/policy/privacy'),
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.download_rounded,
-                            label: l10n.t('settings_data_export'),
-                            enabled: isActive,
-                            trailing: const Icon(Icons.chevron_right_rounded,
-                                color: LightModeColors.hint),
-                            onTap: isActive ? () => context.push('/settings/export') : null,
-                          ),
-                          Divider(
-                              color: context.theme.dividerColor,
-                              indent: 56,
-                              height: 1),
-                          SettingsItem(
-                            icon: Icons.history_rounded,
-                            label: l10n.t('settings_activity_log'),
-                            enabled: isActive,
-                            trailing: const Icon(Icons.chevron_right_rounded,
-                                color: LightModeColors.hint),
-                            onTap: isActive
-                                ? () => context.push('/settings/activity')
-                                : null,
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // ── ZONE ADMIN ──
-                    if (_isAdmin && isActive)
-                      SettingsGroup(
-                        title: l10n.t('settings_section_admin'),
-                        child: Column(
-                          children: [
-                            SettingsItem(
-                              icon: Icons.admin_panel_settings_rounded,
-                              label: l10n.t('settings_admin_policies'),
-                              sublabel: l10n.t('settings_admin_only'),
-                              hasSublabel: true,
-                              iconColor: LightModeColors.accent,
-                              trailing: const Icon(Icons.chevron_right_rounded,
-                                  color: LightModeColors.hint),
-                              onTap: () =>
-                                  context.push('/settings/admin/policies'),
-                            ),
-                            Divider(
-                                color: context.theme.dividerColor,
-                                indent: 56,
-                                height: 1),
-                            SettingsItem(
-                              icon: Icons.dashboard_customize_rounded,
-                              label: l10n.t('settings_admin_dashboard'),
-                              iconColor: LightModeColors.accent,
-                              trailing: const Icon(Icons.chevron_right_rounded,
-                                  color: LightModeColors.hint),
-                              onTap: () => context.push('/admin'),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                    // ── DÉCONNEXION (toujours disponible) ──
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          await context.read<AuthController>().signOut();
-                          if (!context.mounted) return;
-                          context.go(AppRoutes.login);
-                        },
-                        icon: const Icon(Icons.logout_rounded),
-                        label: Text(l10n.t('settings_sign_out')),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: LightModeColors.error,
-                          side: const BorderSide(color: LightModeColors.error),
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                        ),
-                      ),
-                    ),
-
-                    // ── Footer ──
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Text(
-                          "THIX ID v2.4.0-PRO",
-                          style: context.textStyles.labelSmall
-                              ?.copyWith(color: LightModeColors.hint),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          l10n.t('settings_tagline'),
-                          style: context.textStyles.labelSmall?.copyWith(
-                            color: LightModeColors.secondaryText,
-                            fontStyle: FontStyle.italic,
                           ),
                         ),
-                      ],
+
+                        // ── Footer ──
+                        Center(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Text(
+                                "THIX ID v2.4.0-PRO",
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _Ui.grey(context), letterSpacing: 0.6),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                l10n.t('settings_tagline'),
+                                style: TextStyle(fontSize: 10, color: _Ui.grey(context), fontStyle: FontStyle.italic),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                          ),
+                        ),
+                      ]),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
       ),
     );
