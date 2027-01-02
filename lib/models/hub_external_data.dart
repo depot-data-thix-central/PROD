@@ -1,6 +1,11 @@
 // lib/models/hub_external_data.dart
-// Modèles pour APIs externes (HubOpportunity est dans hub_opportunity.dart séparé)
+// Modèles pour APIs externes (HubOpportunity vient de hub_opportunity.dart)
 import 'package:flutter/material.dart';
+
+import 'hub_opportunity.dart';
+
+export 'hub_opportunity.dart'
+    show HubOpportunity, HubOpportunityType, HubOpportunitySource;
 
 enum HubExternalKind {
   sports, currency, weather, earthquake, food, economy,
@@ -185,10 +190,11 @@ class HubExternalSnapshot {
   final HubSunriseSunset? sunrise;
   final List<HubMediaItem> media;
   final HubPrayerTimes? prayers;
+  final DateTime? fetchedAt;
 
   const HubExternalSnapshot({
     this.matches = const [], this.exchange, this.earthquakes = const [],
     this.economy = const [], this.ephemeris, this.apod, this.sunrise,
-    this.media = const [], this.prayers,
+    this.media = const [], this.prayers, this.fetchedAt,
   });
 }
