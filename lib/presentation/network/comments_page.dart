@@ -1,6 +1,18 @@
 // lib/presentation/network/widgets/comments_page.dart
+// ============================================================================
+// COMMENTAIRES — v2 « charte THIX HUB »
+// • 🎨 Palette neutre _Ui (identique network_pro_home), verre dépoli, pilules
+//   noires, toasts pill, dialogs neutres radius 20, connecteurs gris.
+// • 🆕 Tri Récents/Populaires, compteur, double-tap like, réactions locales
+//   persistées, viewer image zoom, textes longs repliables, countdown auto,
+//   partage https, compteur de caractères.
+// • Logique métier inchangée : brouillons, rate-limit, audio, images, pin,
+//   report, edit, delete, threads imbriqués.
+// ============================================================================
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -26,7 +38,6 @@ import 'package:thix_id/features/network/data/network_service_provider.dart';
 import 'package:thix_id/features/network/presentation/providers/comments_provider.dart';
 import 'package:thix_id/presentation/network/widgets/post_card.dart';
 import 'package:thix_id/features/auth/presentation/providers/auth_controller.dart';
-import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/models/certification_tier.dart';
 import 'package:thix_id/presentation/certification/widgets/certification_name_badge.dart';
 import 'package:thix_id/features/network/presentation/providers/user_profile_providers.dart';
@@ -34,7 +45,24 @@ import 'package:thix_id/presentation/certification/certification_tiers_page.dart
 import 'package:timeago/timeago.dart' as timeago;
 
 // ============================================================================
-// VALIDATEURS
+// 🎨 PALETTE NEUTRE — copie exacte de network_pro_home (_Ui) + accents HUB
+// ============================================================================
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
+}
+
+const Color _kGreen = Color(0xFF22C55E);
+const Color _kGold = Color(0xFFF59E0B);
+const Color _kBlue = Color(0xFF3B82F6);
+
+// ============================================================================
+// VALIDATEURS (inchangés)
 // ============================================================================
 class _CommentValidators {
   _CommentValidators._();
@@ -42,7 +70,8 @@ class _CommentValidators {
   static const int maxCommentLength = 2000;
   static const int maxAudioDurationSeconds = 30;
   static const int maxImageSizeMB = 10;
-  static const int rateLimitSeconds = 30; // ⏱️ Rate limiting
+  static const int rateLimitSeconds = 30;
+  static const int collapseThreshold = 320; // 🆕 textes longs repliés
 
   static String sanitize(String? input, {int maxLength = maxCommentLength}) {
     if (input == null || input.trim().isEmpty) return '';
@@ -56,204 +85,163 @@ class _CommentValidators {
     return sanitized.length > maxLength ? sanitized.substring(0, maxLength) : sanitized;
   }
 
-  /// Détecte les mentions @username dans le texte
   static List<String> extractMentions(String text) {
     final regex = RegExp(r'@(\w+)');
     return regex.allMatches(text).map((m) => m.group(1)!).toList();
   }
 
-  /// Vérifie si le texte contient une mention
-  static bool hasMention(String text) {
-    return RegExp(r'@\w+').hasMatch(text);
-  }
+  static bool hasMention(String text) => RegExp(r'@\w+').hasMatch(text);
 }
 
 // ============================================================================
-// EMOJIS / REACTIONS / FLAGS (NOUVELLES LISTES)
+// EMOJIS / REACTIONS / OBJETS / DRAPEAUX (listes inchangées)
 // ============================================================================
 const List<String> _emojis = [
   '😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇',
   '🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚',
   '😋','😛','😜','😝','🤑','🤗','🤭','🤫','🤔','🤐',
-  '😐','😑','😶','😏','😒','🙄','😬','😮‍💨','😔','😪',
+  '😐','😑','😶','😏','😒','🙄','😬','😮‍','😔','😪',
   '🤤','😴','😷','🤒','🤕','🤢','🤮','🥵','🥶','🥴',
   '😵','😵‍💫','🤯','🤠','🥳','🥸','😎','🤓','🧐','😕',
   '😟','🙁','☹️','😮','😯','😲','😳','🥺','😦','😧',
   '😨','😰','😥','😢','😭','😱','😖','😣','😞','😓',
-  '😩','😫','🥱','😤','😡','😠','🤬','🤡','👹','👺',
-  '👻','💀','☠️','👽','👾','🤖','💩','😺','😸','😹',
-  '😻','😼','😽','🙀','😿','😾','🫠','🫡','🫢','🫣',
-  '🫤','🫥','🫨','🫩','🥹','🥲','🫶','🤩','😈','👿',
+  '😩','😫','🥱','😤','😡','😠','🤬','','👹','',
+  '','💀','️','👽','','🤖','💩','😺','😸','😹',
+  '😻','😼','😽','🙀','😿','😾','🫠','🫡','','🫣',
+  '🫤','','🫨','','🥹','','🫶','','😈','👿',
   '😺','😸','😹','😻','😼','😽','🙀','😿','😾','🙈',
-  '🙉','🙊','💯','✨','🔥','⭐','🌟','💫','💥','💢',
+  '🙉','','💯','✨','🔥','⭐','🌟','💫','💥','💢',
 ];
 
 const List<String> _reactions = [
-  // Gestes
-  '👍','👎','👌','🤌','🤏','✌️','🤞','🫰','🤟','🤘',
-  '🤙','👈','👉','👆','👇','☝️','🖕','👋','🤚','🖐️',
-  '✋','🖖','👏','🙌','👐','🤲','🤝','🙏','💪','🦾',
-  '✍️','💅','🤳','👊','✊','🤛','🤜','🫶','🫂','🫳',
+  '👍','','👌','','🤏','️','🤞','🫰','🤟','🤘',
+  '🤙','','👉','','👇','️','🖕','👋','🤚','️',
+  '✋','🖖','👏','','👐','🤲','🤝','','💪','',
+  '✍️','💅','🤳','','✊','🤛','🤜','🫶','🫂','',
   '🫴','🫵','🫱','🫲','🫸','🫷',
-  // Amour
-  '❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','🩷',
+  '❤️','🧡','💛','💚','💙','💜','🖤','','🤎','',
   '🩵','🩶','💔','❤️‍🔥','❤️‍🩹','❣️','💕','💞','💓','💗',
   '💖','💘','💝','💟','♥️','💌','💋',
-  // Joie
-  '😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇',
+  '😀','😃','😄','😁','😆','😅','😂','','😊','😇',
   '🙂','😉','🥰','😍','😘','🤩','🥳','😎','🤗','😺',
   '😸','😹','😻','😼','😽',
-  // Rire
-  '🤣','😂','😆','😅','😹','🤭','🤪','😜','😝','😛',
+  '🤣','😂','😆','😅','😹','🤭','','😜','😝','😛',
   '😏','🙈','🙉','🙊',
-  // Surprise
   '😮','😯','😲','😳','🤯','😱','🫨','😵','😵‍💫','🤨',
   '🧐','😦','😧','😨','😰',
-  // Tristesse
   '😔','😟','🙁','☹️','😞','😓','😩','😫','🥺','😢',
   '😭','😥','😪','😿','🥹',
-  // Colère
   '😐','😑','😶','😒','🙄','😤','😡','😠','🤬','👿',
   '😈','💢','💥',
-  // Approbation
-  '✅','☑️','✔️','👍','👌','👏','🙌','💯','⭐','🌟',
-  '🏆','🥇','🎯','💡','🔥',
-  // Désaccord
-  '❌','🚫','⛔','⚠️','👎','🙅','🤦','😒','🙄','❗',
+  '✅','☑️','✔️','👍','👌','','🙌','','⭐','🌟',
+  '🏆','🥇','','💡','',
+  '❌','🚫','⛔','️','👎','🙅','🤦','😒','🙄','❗',
   '❓','‼️','⁉️',
-  // Encouragement
-  '💪','🔥','⚡','🚀','🌟','⭐','✨','💫','💯','🏆',
-  '🥇','🥈','🥉','🏅','🎖️','👑','💎','🎯',
-  // Célébration
-  '🎉','🎊','🥳','🎈','🎁','🎂','🍰','🍾','🥂','🏆',
-  '🥇','🥈','🥉','🎖️','👑','🎆','🎇','🪩','🪅',
-  // Réflexion
-  '🤔','🧐','🤨','🤓','😐','😑','😶','🫤','🫥','💭',
+  '💪','🔥','','🚀','','⭐','✨','','💯','',
+  '','🥈','','🏅','️','👑','💎','🎯',
+  '🎉','🎊','','🎈','','🎂','🍰','🍾','🥂','🏆',
+  '🥇','🥈','','🎖️','👑','🎆','🎇','🪩','🪅',
+  '🤔','🧐','','🤓','😐','😑','😶','','🫥','💭',
   '💡','❓','❔','⁉️','🧠',
-  // Soutien
-  '🤝','🫂','🙏','🫶','❤️','💪','👏','🙌','👍','❤️‍🩹',
+  '🤝','','🙏','','❤️','💪','👏','🙌','','❤️‍',
   '💚','💙','🤍',
-  // Admiration
-  '😍','🥰','🤩','🤯','👏','🙌','❤️','🔥','💎','👑',
+  '😍','🥰','','🤯','','🙌','❤️','🔥','💎','👑',
   '🌟','✨','💯',
-  // Fatigue / soulagement
-  '😮‍💨','😪','😴','🥱','😌','🫠','😵‍💫',
-  // Symboles rapides
+  '😮‍💨','😪','😴','🥱','','🫠','😵‍💫',
   '💯','🔥','✨','⭐','🌟','💫','⚡','💥','💢','☀️',
-  '🌈','🎯','🚀','💎','👑',
+  '🌈','🎯','','💎','',
 ];
 
 const List<String> _objects = [
-  // Technologie
-  '📱','💻','🖥️','⌨️','🖱️','🖨️','💾','💿','📀','📷',
-  '📸','📹','📼','🎥','📽️','📡','🛰️','📟','🔌','🔋',
-  '🔦','💡','🔍','🔎','🕹️','🎮','💽',
-  // Bureau
-  '📝','📄','📃','📑','📊','📈','📉','📋','📌','📍',
-  '📎','🖇️','📐','📏','✏️','✒️','🖊️','🖋️','🗂️','📁',
-  '📂','🗄️','🗃️','🗑️','📦','📬','📭','📮','📫','📚',
-  '📖','📕','📗','📘','📙','📒','📓','📔','📇','🗒️',
-  '📅','📆','🗓️','⏰','⌚','⏳','⌛',
-  // Travail et outils
-  '💼','🧰','🔧','🔨','⚙️','🪛','🪚','🪓','⛏️','🔩',
-  '🧲','🪜','🧱','🛠️','🧯','🪣','🧹','🧺','🧴','🧼',
-  '🪥','🪒','🔑','🗝️','🔒','🔓','🔐','🔏','🪢',
-  // Argent et commerce
+  '📱','💻','🖥️','⌨️','️','🖨️','💾','💿','📀','📷',
+  '📸','📹','','🎥','️','📡','️','📟','🔌','🔋',
+  '🔦','💡','','🔎','️','🎮','💽',
+  '📝','','📃','','📊','','📉','','📌','',
+  '','🖇️','📐','📏','✏️','✒️','🖊️','🖋️','️','📁',
+  '📂','️','🗃️','🗑️','','📬','','📮','','📚',
+  '📖','','📗','','📙','','📓','','📇','️',
+  '📅','','🗓️','⏰','⌚','⏳','⌛',
+  '💼','🧰','','🔨','️','🪛','🪚','🪓','⛏️','🔩',
+  '🧲','🪜','','🛠️','🧯','🪣','🧹','🧺','🧴','🧼',
+  '🪥','','🔑','️','🔒','','🔐','','🪢',
   '💰','💵','💴','💶','💷','💳','🪙','💎','🏧','🧾',
-  '🏷️','🛒','🛍️','💸','💲','💹','🏪','🏬','🏭','🏦',
-  // Maison
-  '🏠','🏡','🏢','🚪','🪟','🛋️','🪑','🛏️','🚿','🛁',
-  '🚽','🪞','🕯️','🪴','🍽️','🥄','🍴','🔪','☕','🫖',
+  '🏷️','🛒','️','💸','💲','💹','','🏬','','🏦',
+  '🏠','🏡','🏢','🚪','🪟','️','🪑','️','🚿','🛁',
+  '🚽','🪞','️','🪴','️','🥄','🍴','','☕','',
   '🍳',
-  // Santé et sciences
-  '💊','💉','🩺','🩹','🧬','🔬','🔭','🧪','🧫','🧮',
-  '🧠','🦷','🩻','🩼','🦽','🦯','⚕️',
-  // Transport
-  '🚗','🚕','🚙','🚌','🚎','🚓','🚑','🚒','🚚','🚛',
-  '🚜','🏍️','🛵','🚲','🛴','🛹','🚆','🚇','🚉','🚂',
-  '🚃','🚋','🚝','🚄','🚅','🚈','🚞','🚊','✈️','🛫',
-  '🛬','🚁','🛸','🚀','⛵','🚤','🛥️','🚢','🛳️','⚓',
-  '🛟','🗺️','🧭','🛣️','🛤️','⛽','🚦','🚧','🅿️',
-  // Nourriture
-  '🍎','🍏','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🫐',
-  '🍒','🍑','🥭','🍍','🥥','🥝','🍅','🥑','🥦','🥕',
-  '🌽','🥔','🍠','🧅','🧄','🍞','🥐','🥖','🥨','🧀',
-  '🥚','🍳','🍗','🍖','🍔','🍟','🍕','🌭','🌮','🌯',
-  '🥪','🥗','🍝','🍜','🍲','🍛','🍣','🍤','🍚','🍙',
-  '🍱','🥟','🍰','🎂','🧁','🍩','🍪','🍫','🍬','🍭',
-  '🍿','🍯','🥜','☕','🍵','🧃','🥤','🧋','🫖',
-  // Musique et divertissement
-  '🎧','🎤','🎙️','🎸','🎹','🥁','🎺','🎻','🎷','🪕',
-  '🎼','🎵','🎶','🎬','🎞️','🎭','🎨','🖌️','🖍️','🧩',
-  '🎮','🕹️','🎲','♟️','🎯','🎪','🎡','🎢','🎠','🎫',
+  '💊','💉','🩺','🩹','','🔬','','🧪','','🧮',
+  '🧠','','🩻','','🦽','','⚕️',
+  '🚗','','🚙','','🚎','','🚑','','🚚','',
+  '🚜','️','🛵','🚲','🛴','','🚆','','🚉','',
+  '','🚋','','🚄','','🚈','','🚊','️','🛫',
+  '🛬','','🛸','','⛵','🚤','️','🚢','️','⚓',
+  '🛟','️','🧭','️','🛤️','⛽','','🚧','️',
+  '','🍏','','🍊','','🍌','','🍇','','🫐',
+  '🍒','🍑','','🍍','','🥝','','🥑','','🥕',
+  '🌽','','🍠','','🧄','','🥐','','🥨','',
+  '🥚','🍳','🍗','🍖','🍔','','🍕','','🌮','',
+  '🥪','🥗','🍝','🍜','','🍛','','🍤','','🍙',
+  '🍱','🥟','🍰','','🧁','','🍪','','🍬','',
+  '🍿','🍯','🥜','☕','','🧃','','🧋','',
+  '','🎤','️','🎸','','🥁','','🎻','','🪕',
+  '🎼','🎵','','🎬','️','🎭','','🖌️','️','🧩',
+  '🎮','️','🎲','♟️','🎯','🎪','','🎢','','🎫',
   '🎟️',
-  // Fête et anniversaire
-  '🎈','🎀','🎂','🍰','🧁','🎁','🎊','🎉','🥳','🪅',
-  '🪩','🎆','🎇','🧨','💐','💝','🏆','🥇','🥈','🥉',
-  '🏅','🎖️','👑',
-  // Sport
-  '⚽','🏀','🏈','⚾','🥎','🎾','🏐','🏉','🥏','🎱',
-  '🏓','🏸','🏒','🏑','🥍','🏏','🥊','🥋','⛳','🏹',
-  '🎣','🤿','🏋️','🤸','⛹️','🤾','🏊','🚴','🏃','🧗',
-  '🎽',
-  // Nature
-  '🌱','🌿','☘️','🍀','🌳','🌲','🌴','🌵','🌾','🌻',
-  '🌹','🌷','🌺','🌸','🌼','🪻','🪷','🍁','🍂','🍃',
-  '🌍','🌎','🌏','🌙','☀️','🌞','🌝','🌚','⭐','🌈',
+  '🎈','','🎂','','🧁','','🎊','','🥳','',
+  '','🎆','','🧨','','💝','','🥇','','🥉',
+  '🏅','️','👑',
+  '⚽','🏀','🏈','⚾','','🎾','','🏉','','🎱',
+  '🏓','🏸','','🏑','','🏏','','🥋','','🏹',
+  '🎣','🤿','️','','⛹️','🤾','🏊','','🏃','',
+  '',
+  '🌱','🌿','☘️','🍀','','🌲','','🌵','','🌻',
+  '🌹','🌷','','🌸','','🪻','','🍁','','🍃',
+  '🌍','🌎','','🌙','️','🌞','🌝','','⭐','🌈',
   '☁️','⛅','🌤️','🌧️','⛈️','🌩️','🌨️','❄️','🌪️',
-  '🌊','💧','💦','🔥','🌋','🏔️','🗻','🏝️','🏜️','🏕️',
+  '🌊','','💦','','🏔️','🗻','🏝️','🏜️','🏕️',
   '🏞️','🏖️',
-  // Animaux
-  '🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯',
-  '🦁','🐮','🐷','🐸','🐵','🙈','🙉','🙊','🐔','🐧',
-  '🐦','🐤','🦆','🦅','🦉','🦇','🐺','🐗','🐴','🦄',
-  '🐝','🦋','🐌','🐞','🐜','🕷️','🐢','🐍','🦎','🐙',
-  '🦑','🦀','🐠','🐟','🐬','🐳','🐋','🦈','🐊','🦓',
-  '🦒','🐘','🦏','🦛','🐪','🐫','🦘','🦥','🦦','🦫',
-  // Lieux
-  '🏥','🏦','🏨','🏫','⛪','🕌','🕍','⛩️','🛕','🏛️',
-  '🗼','🗽','🗿','🏰','🏯','⛺','🏟️',
+  '🐶','🐱','🐭','','🐰','','🐻','','🐨','',
+  '🦁','🐮','🐷','','🐵','','🙉','','🐔','',
+  '','🐤','','🦅','','🦇','','🐗','','🦄',
+  '🐝','🦋','','🐞','','🕷️','','🐍','','🐙',
+  '🦑','','🐠','','🐬','','🐋','','🐊','',
+  '','🐘','','🦛','','🐫','','🦥','','🦫',
+  '🏥','','🏨','','⛪','','🕍','️','🛕','️',
+  '🗼','🗽','🗿','','🏯','','🏟️',
 ];
 
 const List<String> _flags = [
-  // Europe
-  '🇦🇱','🇦🇩','🇦🇹','🇧🇾','🇧🇪','🇧🇦','🇧🇬','🇭🇷','🇨🇾','🇨🇿',
-  '🇩🇰','🇪🇪','🇫🇮','🇫🇷','🇩🇪','🇬🇷','🇭🇺','🇮🇸','🇮🇪','🇮🇹',
-  '🇽🇰','🇱🇻','🇱🇮','🇱🇹','🇱🇺','🇲🇹','🇲🇩','🇲🇨','🇲🇪','🇳🇱',
+  '🇦🇱','🇦🇩','🇦🇹','🇧🇾','🇧🇪','🇧🇦','🇧🇬','🇷','🇨🇾','🇨🇿',
+  '🇩🇰','🇪🇪','🇫🇮','🇫🇷','🇩🇪','🇬🇷','🇺','🇮🇸','🇮🇪','🇮🇹',
+  '🇽🇰','🇱🇻','🇱🇮','🇱','🇱','🇲🇹','🇲🇩','🇲','🇲🇪','🇳🇱',
   '🇲🇰','🇳🇴','🇵🇱','🇵🇹','🇷🇴','🇷🇺','🇸🇲','🇷🇸','🇸🇰','🇸🇮',
   '🇪🇸','🇸🇪','🇨🇭','🇺🇦','🇬🇧','🇻🇦',
-  // Afrique
-  '🇩🇿','🇦🇴','🇧🇯','🇧🇼','🇧🇫','🇧🇮','🇨🇻','🇨🇲','🇨🇫','🇹🇩',
-  '🇰🇲','🇨🇬','🇨🇩','🇨🇮','🇩🇯','🇪🇬','🇬🇶','🇪🇷','🇸🇿','🇪🇹',
+  '🇩','🇦','🇧🇯','🇧🇼','🇧🇫','🇧🇮','🇻','🇨🇲','🇨🇫','🇹🇩',
+  '🇰🇲','🇨🇬','🇨🇩','🇨🇮','🇩🇯','🇪🇬','🇬🇶','🇪🇷','🇸','🇪🇹',
   '🇬🇦','🇬🇲','🇬🇭','🇬🇳','🇬🇼','🇰🇪','🇱🇸','🇱🇷','🇱🇾','🇲🇬',
-  '🇲🇼','🇲🇱','🇲🇷','🇲🇺','🇲🇦','🇲🇿','🇳🇦','🇳🇪','🇳🇬','🇷🇼',
+  '🇲','🇲🇱','🇲🇷','🇲🇺','🇲','🇲🇿','🇳🇦','🇳🇪','🇳🇬','🇷🇼',
   '🇸🇹','🇸🇳','🇸🇨','🇸🇱','🇸🇴','🇿🇦','🇸🇸','🇸🇩','🇹🇿','🇹🇬',
   '🇹🇳','🇺🇬','🇿🇲','🇿🇼',
-  // Amérique du Nord et Caraïbes
   '🇦🇬','🇧🇸','🇧🇧','🇧🇿','🇨🇦','🇨🇷','🇨🇺','🇩🇲','🇩🇴','🇸🇻',
-  '🇬🇩','🇬🇹','🇭🇹','🇭🇳','🇯🇲','🇲🇽','🇳🇮','🇵🇦','🇰🇳','🇱🇨',
+  '🇬🇩','🇬🇹','🇭🇹','🇭🇳','🇯🇲','🇲🇽','🇳🇮','🇵🇦','🇰🇳','🇱',
   '🇻🇨','🇹🇹','🇺🇸',
-  // Amérique du Sud
-  '🇦🇷','🇧🇴','🇧🇷','🇨🇱','🇨🇴','🇪🇨','🇬🇾','🇵🇾','🇵🇪','🇸🇷',
+  '🇦🇷','🇧🇴','🇧','🇨🇱','🇨🇴','🇪🇨','🇬🇾','🇵🇾','🇵🇪','🇷',
   '🇺🇾','🇻🇪',
-  // Asie
-  '🇦🇫','🇦🇲','🇦🇿','🇧🇭','🇧🇩','🇧🇹','🇧🇳','🇰🇭','🇨🇳','🇬🇪',
-  '🇮🇳','🇮🇩','🇮🇷','🇮🇶','🇮🇱','🇯🇵','🇯🇴','🇰🇿','🇰🇼','🇰🇬',
+  '🇦🇫','🇦🇲','🇦🇿','🇧🇭','🇧🇩','🇧','🇧🇳','🇰🇭','🇨🇳','🇬🇪',
+  '🇮🇳','🇮🇩','🇮🇷','🇮🇶','🇮','🇯🇵','🇯🇴','🇰🇿','🇰🇼','🇰🇬',
   '🇱🇦','🇱🇧','🇲🇾','🇲🇻','🇲🇳','🇲🇲','🇳🇵','🇰🇵','🇴🇲','🇵🇰',
   '🇵🇸','🇵🇭','🇶🇦','🇸🇦','🇸🇬','🇰🇷','🇱🇰','🇸🇾','🇹🇯','🇹🇭',
   '🇹🇱','🇹🇷','🇹🇲','🇦🇪','🇺🇿','🇻🇳','🇾🇪',
-  // Océanie
-  '🇦🇺','🇫🇯','🇰🇮','🇲🇭','🇫🇲','🇳🇷','🇳🇿','🇵🇼','🇵🇬','🇼🇸',
-  '🇸🇧','🇹🇴','🇹🇻','🇻🇺',
-  // Territoires / régions fréquemment utilisés
+  '🇦🇺','🇫🇯','🇰🇮','🇲🇭','🇫🇲','🇳','🇳🇿','🇵🇼','🇵🇬','🇼🇸',
+  '🇸🇧','🇹🇴','🇹','🇻🇺',
   '🇦🇽','🇦🇸','🇦🇼','🇧🇲','🇧🇶','🇨🇽','🇨🇨','🇨🇰','🇨🇼','🇫🇴',
   '🇬🇮','🇬🇱','🇬🇵','🇬🇺','🇭🇰','🇮🇲','🇯🇪','🇯🇲','🇰🇾','🇲🇴',
-  '🇲🇶','🇲🇸','🇳🇨','🇳🇫','🇵🇫','🇵🇷','🇷🇪','🇸🇽','🇹🇨','🇻🇬',
-  '🇻🇮'
+  '🇲🇶','🇸','🇳🇨','🇳🇫','🇵🇫','🇵🇷','🇷🇪','🇸🇽','🇹🇨','🇻🇬',
+  '🇻🇮',
 ];
 
 // ============================================================================
-// TYPES DE RÉACTIONS (NOUVEAU)
+// TYPES DE RÉACTIONS
 // ============================================================================
 const List<_ReactionType> _reactionTypes = [
   _ReactionType(emoji: '❤️', label: 'J\'adore'),
@@ -294,23 +282,25 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
   String? _replyingTo;
   String? _replyingToName;
   String _searchQuery = '';
+  String _sortMode = 'recent'; // 🆕 recent | top
 
   final Set<String> _expandedComments = {};
+  final Map<String, String> _localReactions = {}; // 🆕 réactions persistées localement
 
-  // ─── MÉDIAS ───
   Uint8List? _imageBytes;
   Uint8List? _audioBytes;
   String? _localAudioPath;
 
   final AudioRecorder _audioRecorder = AudioRecorder();
   Timer? _recordTimer;
+  Timer? _rateTicker; // 🆕 countdown auto
   int _recordDuration = 0;
   bool _isRecording = false;
 
   bool _showStickers = false;
   bool _showSearch = false;
 
-  DateTime? _lastCommentTime; // ⏱️ Rate limiting
+  DateTime? _lastCommentTime;
 
   @override
   void initState() {
@@ -323,14 +313,16 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
       }
     });
     _loadPost();
-    _loadDraft(); // 📝 Charger le brouillon
-    _loadLastCommentTime(); // ⏱️ Charger le rate limiting
+    _loadDraft();
+    _loadReactions();
+    _loadLastCommentTime().then((_) => _tickRateLimit());
   }
 
   @override
   void dispose() {
-    _saveDraft(); // 📝 Sauvegarder le brouillon
+    _saveDraft();
     _recordTimer?.cancel();
+    _rateTicker?.cancel();
     _audioRecorder.dispose();
     _controller.removeListener(_onTextChanged);
     _searchController.removeListener(_onSearchChanged);
@@ -341,12 +333,23 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     super.dispose();
   }
 
-  void _onTextChanged() {
-    setState(() {});
-  }
+  void _onTextChanged() => setState(() {});
 
   void _onSearchChanged() {
     setState(() => _searchQuery = _searchController.text.trim().toLowerCase());
+  }
+
+  // 🍞 Toast pill flottant — identique à _toast du HUB.
+  void _toast(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: error ? _Ui.live : const Color(0xFF111111),
+        shape: const StadiumBorder(),
+        content: Text(message, style: const TextStyle(color: Colors.white)),
+      ));
   }
 
   // 📝 BROUILLONS
@@ -370,7 +373,39 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     await prefs.remove('draft_${widget.postId}');
   }
 
-  // ⏱️ RATE LIMITING
+  // 🆕 RÉACTIONS LOCALES (en attendant le backend addReaction)
+  Future<void> _loadReactions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('reactions_${widget.postId}');
+    if (raw == null) return;
+    try {
+      final m = jsonDecode(raw) as Map;
+      if (mounted) {
+        setState(() => _localReactions.addAll(m.map((k, v) => MapEntry('$k', '$v'))));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveReactions() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('reactions_${widget.postId}', jsonEncode(_localReactions));
+  }
+
+  void _setReaction(Comment c, String emoji) {
+    final removing = _localReactions[c.id] == emoji;
+    setState(() {
+      if (removing) {
+        _localReactions.remove(c.id);
+      } else {
+        _localReactions[c.id] = emoji;
+      }
+    });
+    _saveReactions();
+    HapticFeedback.selectionClick();
+    _toast(removing ? 'Réaction retirée' : 'Réaction $emoji ajoutée');
+  }
+
+  // ⏱️ RATE LIMITING + 🆕 ticker 1 s
   Future<void> _loadLastCommentTime() async {
     final prefs = await SharedPreferences.getInstance();
     final timestamp = prefs.getInt('last_comment_${widget.postId}');
@@ -388,14 +423,29 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
 
   bool _canComment() {
     if (_lastCommentTime == null) return true;
-    final secondsSinceLast = DateTime.now().difference(_lastCommentTime!).inSeconds;
-    return secondsSinceLast >= _CommentValidators.rateLimitSeconds;
+    return DateTime.now().difference(_lastCommentTime!).inSeconds >= _CommentValidators.rateLimitSeconds;
   }
 
   int _secondsUntilCanComment() {
     if (_lastCommentTime == null) return 0;
-    final secondsSinceLast = DateTime.now().difference(_lastCommentTime!).inSeconds;
-    return (_CommentValidators.rateLimitSeconds - secondsSinceLast).clamp(0, _CommentValidators.rateLimitSeconds);
+    final s = DateTime.now().difference(_lastCommentTime!).inSeconds;
+    return (_CommentValidators.rateLimitSeconds - s).clamp(0, _CommentValidators.rateLimitSeconds);
+  }
+
+  void _tickRateLimit() {
+    _rateTicker?.cancel();
+    if (_canComment()) {
+      if (mounted) setState(() {});
+      return;
+    }
+    _rateTicker = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() {});
+      if (_canComment()) t.cancel();
+    });
   }
 
   Future<void> _loadPost() async {
@@ -408,6 +458,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     }
   }
 
+  // 🪟 Dialogs neutres HUB
   Future<bool> _checkPermissionWithDisclosure(Permission permission, String explanation) async {
     if (kIsWeb) return true;
     var status = await permission.status;
@@ -418,12 +469,18 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
       final openSettings = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: ThixPolicy.card,
-          title: Text('Permission requise', style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
-          content: Text('Vous avez précédemment refusé cette permission. Veuillez l\'activer dans les paramètres.', style: ThixPolicy.bodyStyle),
+          backgroundColor: _Ui.bg(ctx),
+          surfaceTintColor: _Ui.bg(ctx),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(ctx))),
+          title: Text('Permission requise', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
+          content: Text('Vous avez précédemment refusé cette permission. Veuillez l\'activer dans les paramètres.', style: TextStyle(fontSize: 13, height: 1.4, color: _Ui.grey(ctx))),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Paramètres')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Annuler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx)))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _Ui.text(ctx), foregroundColor: _Ui.bg(ctx), elevation: 0, shape: const StadiumBorder()),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Paramètres', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+            ),
           ],
         ),
       );
@@ -437,30 +494,23 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
+        backgroundColor: _Ui.bg(context),
+        surfaceTintColor: _Ui.bg(context),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(context))),
         title: Row(
           children: [
-            const Icon(Icons.privacy_tip_outlined, color: ThixPolicy.textMain, size: 28),
+            Icon(Icons.privacy_tip_outlined, color: _Ui.text(context), size: 24),
             const SizedBox(width: 10),
-            Text("Autorisation requise", style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
+            Text('Autorisation requise', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(context))),
           ],
         ),
-        content: Text(explanation, style: ThixPolicy.bodyStyle.copyWith(height: 1.4)),
+        content: Text(explanation, style: TextStyle(fontSize: 13, height: 1.4, color: _Ui.grey(context))),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text("Annuler", style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary)),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Annuler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(context)))),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: ThixPolicy.primary,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm)),
-            ),
+            style: ElevatedButton.styleFrom(backgroundColor: _Ui.text(context), foregroundColor: _Ui.bg(context), elevation: 0, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10)),
             onPressed: () => Navigator.pop(context, true),
-            child: Text("Compris", style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold)),
+            child: const Text('Compris', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -501,18 +551,12 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
         setState(() => _recordDuration++);
         if (_recordDuration >= _CommentValidators.maxAudioDurationSeconds) {
           _stopRecording();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Durée maximale atteinte (${_CommentValidators.maxAudioDurationSeconds}s)'), backgroundColor: ThixPolicy.warning),
-          );
+          _toast('Durée maximale atteinte (${_CommentValidators.maxAudioDurationSeconds}s)');
         }
       });
     } catch (e) {
       debugPrint('[Comments] Record error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: const Text('Erreur lors du démarrage du micro'), backgroundColor: ThixPolicy.danger),
-        );
-      }
+      if (mounted) _toast('Erreur lors du démarrage du micro', error: true);
     }
   }
 
@@ -548,11 +592,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
       final file = result.files.first;
       if (file.bytes == null) return;
       if (file.bytes!.length > _CommentValidators.maxImageSizeMB * 1024 * 1024) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Image trop volumineuse (max ${_CommentValidators.maxImageSizeMB}MB)'), backgroundColor: ThixPolicy.danger),
-          );
-        }
+        if (mounted) _toast('Image trop volumineuse (max ${_CommentValidators.maxImageSizeMB}MB)', error: true);
         return;
       }
       setState(() {
@@ -565,17 +605,8 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
 
   // ─── SOUMISSION ───
   Future<void> _submitComment({String? parentId}) async {
-    // ⏱️ Vérifier le rate limiting
     if (!_canComment()) {
-      final secondsLeft = _secondsUntilCanComment();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Veuillez patienter ${secondsLeft}s avant de commenter à nouveau'),
-            backgroundColor: ThixPolicy.warning,
-          ),
-        );
-      }
+      _toast('Veuillez patienter ${_secondsUntilCanComment()}s avant de commenter à nouveau');
       return;
     }
 
@@ -617,9 +648,8 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
 
       ref.invalidate(commentsProvider(widget.postId));
 
-      // ⏱️ Sauvegarder le timestamp du dernier commentaire
       await _saveLastCommentTime();
-      // 📝 Effacer le brouillon
+      _tickRateLimit();
       await _clearDraft();
 
       setState(() {
@@ -635,11 +665,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
       HapticFeedback.mediumImpact();
     } catch (e) {
       debugPrint('[Comments] Submit error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur : $e'), backgroundColor: ThixPolicy.danger),
-        );
-      }
+      if (mounted) _toast('Erreur : $e', error: true);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -675,78 +701,71 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     }
   }
 
-  // ─── MENU 3 POINTS (MODERNE) ───
+  // ─── MENU 3 POINTS — sheet neutre HUB ───
   void _showCommentActions(Comment comment, String currentUserId) async {
     FocusScope.of(context).unfocus();
     final isOwnComment = comment.userId == currentUserId;
     final isPostOwner = _post?.userId == currentUserId;
-    final canDelete = isOwnComment || isPostOwner; // ✅ L'auteur du post peut supprimer
-    final canPin = isPostOwner; // ✅ Seul l'auteur du post peut épingler
+    final canDelete = isOwnComment || isPostOwner;
+    final canPin = isPostOwner;
 
     final action = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: ThixPolicy.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(ThixPolicy.rXl))),
+      backgroundColor: _Ui.bg(context),
+      surfaceTintColor: _Ui.bg(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(color: _Ui.line(context)),
+      ),
       builder: (context) {
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                margin: const EdgeInsets.only(top: 8, bottom: 8),
-                width: 40,
+                margin: const EdgeInsets.only(top: 10, bottom: 8),
+                width: 36,
                 height: 4,
-                decoration: BoxDecoration(color: ThixPolicy.border, borderRadius: BorderRadius.circular(2)),
+                decoration: BoxDecoration(color: _Ui.line(context), borderRadius: BorderRadius.circular(4)),
               ),
               ListTile(
-                leading: const Icon(Icons.reply_rounded, color: ThixPolicy.primary),
-                title: Text('Répondre', style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.textMain)),
+                leading: Icon(Icons.reply_rounded, color: _Ui.text(context)),
+                title: Text('Répondre', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _Ui.text(context))),
                 onTap: () => Navigator.pop(context, 'reply'),
               ),
               ListTile(
-                leading: const Icon(Icons.copy_rounded, color: ThixPolicy.textMain),
-                title: Text('Copier le texte', style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.textMain)),
+                leading: Icon(Icons.copy_rounded, color: _Ui.text(context)),
+                title: Text('Copier le texte', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _Ui.text(context))),
                 onTap: () => Navigator.pop(context, 'copy'),
               ),
               ListTile(
-                leading: const Icon(Icons.share_rounded, color: ThixPolicy.primary),
-                title: Text('Partager le commentaire', style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.textMain)),
+                leading: Icon(Icons.share_rounded, color: _Ui.text(context)),
+                title: Text('Partager le commentaire', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _Ui.text(context))),
                 onTap: () => Navigator.pop(context, 'share'),
               ),
               if (isOwnComment && (comment.audioUrl == null || comment.audioUrl!.isEmpty))
                 ListTile(
-                  leading: const Icon(Icons.edit_rounded, color: ThixPolicy.textMain),
-                  title: Text('Modifier', style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.textMain)),
+                  leading: Icon(Icons.edit_rounded, color: _Ui.text(context)),
+                  title: Text('Modifier', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _Ui.text(context))),
                   onTap: () => Navigator.pop(context, 'edit'),
                 ),
               if (canPin)
                 ListTile(
-                  leading: Icon(
-                    comment.isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
-                    color: comment.isPinned ? ThixPolicy.textSecondary : ThixPolicy.gold,
-                  ),
-                  title: Text(
-                    comment.isPinned ? 'Désépingler' : 'Épingler',
-                    style: ThixPolicy.bodyStyle.copyWith(
-                      color: comment.isPinned ? ThixPolicy.textSecondary : ThixPolicy.gold,
-                      fontWeight: comment.isPinned ? FontWeight.normal : ThixPolicy.bold,
-                    ),
-                  ),
+                  leading: Icon(comment.isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded, color: _kGold),
+                  title: Text(comment.isPinned ? 'Désépingler' : 'Épingler',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _kGold)),
                   onTap: () => Navigator.pop(context, 'pin'),
                 ),
               if (canDelete)
                 ListTile(
-                  leading: const Icon(Icons.delete_outline_rounded, color: ThixPolicy.danger),
-                  title: Text(
-                    'Supprimer',
-                    style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.danger, fontWeight: ThixPolicy.bold),
-                  ),
+                  leading: const Icon(Icons.delete_outline_rounded, color: _Ui.live),
+                  title: const Text('Supprimer', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _Ui.live)),
                   onTap: () => Navigator.pop(context, 'delete'),
                 ),
               if (!isOwnComment)
                 ListTile(
-                  leading: const Icon(Icons.flag_outlined, color: ThixPolicy.warning),
-                  title: Text('Signaler', style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.warning)),
+                  leading: const Icon(Icons.flag_outlined, color: _kGold),
+                  title: const Text('Signaler', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _kGold)),
                   onTap: () => Navigator.pop(context, 'report'),
                 ),
               const SizedBox(height: 8),
@@ -764,21 +783,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
         break;
       case 'copy':
         await Clipboard.setData(ClipboardData(text: comment.content));
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
-                  const SizedBox(width: 8),
-                  const Text('Texte copié'),
-                ],
-              ),
-              backgroundColor: ThixPolicy.success,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
+        if (mounted) _toast('Texte copié');
         break;
       case 'share':
         _shareComment(comment);
@@ -798,54 +803,23 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     }
   }
 
-  // 📌 ÉPINGLER UN COMMENTAIRE
   Future<void> _togglePinComment(Comment comment) async {
     try {
       final newPinned = !comment.isPinned;
-      await Supabase.instance.client
-          .from('comments')
-          .update({'is_pinned': newPinned})
-          .eq('id', comment.id);
-      
+      await Supabase.instance.client.from('comments').update({'is_pinned': newPinned}).eq('id', comment.id);
       ref.invalidate(commentsProvider(widget.postId));
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(newPinned ? 'Commentaire épinglé' : 'Commentaire désépinglé'),
-            backgroundColor: ThixPolicy.success,
-          ),
-        );
-      }
+      if (mounted) _toast(newPinned ? 'Commentaire épinglé' : 'Commentaire désépinglé');
     } catch (e) {
       debugPrint('[Comments] Pin error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur : $e'), backgroundColor: ThixPolicy.danger),
-        );
-      }
+      if (mounted) _toast('Erreur : $e', error: true);
     }
   }
 
-  // 📤 PARTAGER UN COMMENTAIRE
+  // 🆕 Lien https (cohérent avec le partage de post du HUB)
   void _shareComment(Comment comment) async {
-    final deepLink = 'thix://post/${widget.postId}?comment=${comment.id}';
-    await Clipboard.setData(ClipboardData(text: deepLink));
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.link, color: Colors.white, size: 20),
-              const SizedBox(width: 8),
-              const Text('Lien du commentaire copié'),
-            ],
-          ),
-          backgroundColor: ThixPolicy.primary,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+    final link = 'https://thix.id/network/post/${widget.postId}?comment=${comment.id}';
+    await Clipboard.setData(ClipboardData(text: link));
+    if (mounted) _toast('Lien du commentaire copié');
   }
 
   void _editComment(Comment comment) async {
@@ -853,34 +827,34 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     final newContent = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Text('Modifier le commentaire', style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
+        backgroundColor: _Ui.bg(c),
+        surfaceTintColor: _Ui.bg(c),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(c))),
+        title: Text('Modifier le commentaire', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(c))),
         content: TextField(
           controller: ctrl,
           maxLines: 4,
           maxLength: _CommentValidators.maxCommentLength,
-          style: ThixPolicy.bodyStyle,
+          cursorColor: _Ui.text(c),
+          style: TextStyle(fontSize: 13.5, color: _Ui.text(c)),
           decoration: InputDecoration(
             filled: true,
-            fillColor: ThixPolicy.surfaceSoft,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd), borderSide: BorderSide.none),
+            fillColor: _Ui.soft(c),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
             counterText: '',
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: Text('Annuler', style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary)),
-          ),
+          TextButton(onPressed: () => Navigator.pop(c), child: Text('Annuler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(c)))),
           ElevatedButton(
             onPressed: () => Navigator.pop(c, ctrl.text),
-            style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.primary, foregroundColor: Colors.white),
-            child: const Text('Enregistrer'),
+            style: ElevatedButton.styleFrom(backgroundColor: _Ui.text(c), foregroundColor: _Ui.bg(c), elevation: 0, shape: const StadiumBorder()),
+            child: const Text('Enregistrer', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
     );
+    ctrl.dispose();
 
     if (newContent != null && newContent.trim().isNotEmpty && newContent != comment.content) {
       try {
@@ -889,18 +863,10 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
             .update({'content': _CommentValidators.sanitize(newContent, maxLength: _CommentValidators.maxCommentLength)})
             .eq('id', comment.id);
         ref.invalidate(commentsProvider(widget.postId));
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Commentaire modifié'), backgroundColor: ThixPolicy.success),
-          );
-        }
+        if (mounted) _toast('Commentaire modifié');
       } catch (e) {
         debugPrint('[Comments] Edit error: $e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erreur : $e'), backgroundColor: ThixPolicy.danger),
-          );
-        }
+        if (mounted) _toast('Erreur : $e', error: true);
       }
     }
   }
@@ -909,19 +875,17 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Text('Supprimer ?', style: ThixPolicy.titleStyle.copyWith(color: ThixPolicy.danger, fontWeight: ThixPolicy.bold)),
-        content: Text('Ce commentaire sera définitivement supprimé.', style: ThixPolicy.bodyStyle),
+        backgroundColor: _Ui.bg(ctx),
+        surfaceTintColor: _Ui.bg(ctx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(ctx))),
+        title: const Text('Supprimer ?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.live)),
+        content: Text('Ce commentaire sera définitivement supprimé.', style: TextStyle(fontSize: 13, height: 1.4, color: _Ui.grey(ctx))),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Annuler', style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary)),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Annuler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx)))),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.danger, foregroundColor: Colors.white),
-            child: const Text('Supprimer'),
+            style: ElevatedButton.styleFrom(backgroundColor: _Ui.live, foregroundColor: Colors.white, elevation: 0, shape: const StadiumBorder()),
+            child: const Text('Supprimer', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -930,31 +894,16 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
       try {
         await Supabase.instance.client.from('comments').delete().eq('id', comment.id);
         ref.invalidate(commentsProvider(widget.postId));
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Commentaire supprimé'), backgroundColor: ThixPolicy.success),
-          );
-        }
+        if (mounted) _toast('Commentaire supprimé');
       } catch (e) {
         debugPrint('[Comments] Delete error: $e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erreur : $e'), backgroundColor: ThixPolicy.danger),
-          );
-        }
+        if (mounted) _toast('Erreur : $e', error: true);
       }
     }
   }
 
   Future<void> _showReportDialog(Comment comment) async {
-    const reasons = [
-      'Spam ou publicité',
-      'Contenu inapproprié',
-      'Harcèlement',
-      'Désinformation',
-      'Autre',
-    ];
-
+    const reasons = ['Spam ou publicité', 'Contenu inapproprié', 'Harcèlement', 'Désinformation', 'Autre'];
     String? selectedReason;
     final detailsController = TextEditingController();
 
@@ -962,13 +911,14 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: ThixPolicy.card,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
+          backgroundColor: _Ui.bg(ctx),
+          surfaceTintColor: _Ui.bg(ctx),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(ctx))),
           title: Row(
             children: [
-              const Icon(Icons.flag_outlined, color: ThixPolicy.warning, size: 22),
+              const Icon(Icons.flag_outlined, color: _kGold, size: 22),
               const SizedBox(width: 8),
-              Text('Signaler ce commentaire', style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
+              Text('Signaler ce commentaire', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
             ],
           ),
           content: SingleChildScrollView(
@@ -976,20 +926,22 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Pourquoi signalez-vous ce commentaire ?', style: ThixPolicy.bodySmallStyle),
+                Text('Pourquoi signalez-vous ce commentaire ?', style: TextStyle(fontSize: 13, color: _Ui.grey(ctx))),
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
-                    color: ThixPolicy.surfaceSoft,
-                    borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                    border: Border.all(color: ThixPolicy.border),
+                    color: _Ui.soft(ctx),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: _Ui.line(ctx)),
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
                       value: selectedReason,
                       isExpanded: true,
-                      hint: Text('Choisir un motif', style: ThixPolicy.bodySmallStyle),
+                      dropdownColor: _Ui.bg(ctx),
+                      hint: Text('Choisir un motif', style: TextStyle(fontSize: 13, color: _Ui.grey(ctx))),
+                      style: TextStyle(fontSize: 13.5, color: _Ui.text(ctx)),
                       items: reasons.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
                       onChanged: (v) => setDialogState(() => selectedReason = v),
                     ),
@@ -1000,11 +952,14 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
                   controller: detailsController,
                   maxLines: 3,
                   maxLength: 300,
+                  cursorColor: _Ui.text(ctx),
+                  style: TextStyle(fontSize: 13.5, color: _Ui.text(ctx)),
                   decoration: InputDecoration(
                     hintText: 'Détails (optionnel)',
+                    hintStyle: TextStyle(fontSize: 13, color: _Ui.grey(ctx)),
                     filled: true,
-                    fillColor: ThixPolicy.surfaceSoft,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd), borderSide: BorderSide.none),
+                    fillColor: _Ui.soft(ctx),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                     counterText: '',
                   ),
                 ),
@@ -1012,19 +967,24 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text('Annuler', style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary)),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Annuler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx)))),
             ElevatedButton(
               onPressed: selectedReason == null ? null : () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.warning, foregroundColor: Colors.white),
-              child: const Text('Signaler'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _Ui.text(ctx),
+                foregroundColor: _Ui.bg(ctx),
+                disabledBackgroundColor: _Ui.soft(ctx),
+                disabledForegroundColor: _Ui.grey(ctx),
+                elevation: 0,
+                shape: const StadiumBorder(),
+              ),
+              child: const Text('Signaler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
             ),
           ],
         ),
       ),
     );
+    detailsController.dispose();
 
     if (confirmed != true || selectedReason == null) return;
 
@@ -1038,19 +998,11 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
         'reason': selectedReason,
         'details': _CommentValidators.sanitize(detailsController.text.trim(), maxLength: 300),
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Signalement envoyé'), backgroundColor: ThixPolicy.success),
-        );
-      }
+      if (mounted) _toast('Signalement envoyé');
     } catch (e) {
       debugPrint('[Comments] Report error: $e');
       final msg = e.toString().contains('duplicate') ? 'Déjà signalé' : 'Erreur';
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg), backgroundColor: ThixPolicy.danger),
-        );
-      }
+      if (mounted) _toast(msg, error: true);
     }
   }
 
@@ -1068,12 +1020,16 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     HapticFeedback.selectionClick();
   }
 
-  // 🎯 RÉACTIONS MULTIPLES
+  // 🎯 RÉACTIONS — sheet neutre + persistance locale
   Future<void> _showReactionPicker(Comment comment) async {
     final selected = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: ThixPolicy.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(ThixPolicy.rXl))),
+      backgroundColor: _Ui.bg(context),
+      surfaceTintColor: _Ui.bg(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(color: _Ui.line(context)),
+      ),
       builder: (context) {
         return SafeArea(
           child: Padding(
@@ -1081,24 +1037,24 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: _reactionTypes.map((reaction) {
+                final active = _localReactions[comment.id] == reaction.emoji;
                 return GestureDetector(
                   onTap: () => Navigator.pop(context, reaction.emoji),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 60,
-                        height: 60,
+                        width: 56,
+                        height: 56,
                         decoration: BoxDecoration(
-                          color: ThixPolicy.surfaceSoft,
+                          color: active ? _Ui.text(context).withValues(alpha: 0.08) : _Ui.soft(context),
                           shape: BoxShape.circle,
+                          border: active ? Border.all(color: _Ui.text(context), width: 1.6) : null,
                         ),
-                        child: Center(
-                          child: Text(reaction.emoji, style: const TextStyle(fontSize: 36)),
-                        ),
+                        child: Center(child: Text(reaction.emoji, style: const TextStyle(fontSize: 30))),
                       ),
                       const SizedBox(height: 8),
-                      Text(reaction.label, style: ThixPolicy.captionStyle),
+                      Text(reaction.label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _Ui.grey(context))),
                     ],
                   ),
                 );
@@ -1110,65 +1066,74 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     );
 
     if (selected != null) {
-      // TODO: Ajouter la réaction au backend
-      // await ref.read(networkServiceProvider).addReaction(comment.id, selected);
-      HapticFeedback.mediumImpact();
+      _setReaction(comment, selected);
     }
   }
-
+  // ════════════════════════════════════════════════════════════════════════
+  // BUILD — charte HUB
+  // ════════════════════════════════════════════════════════════════════════
   @override
   Widget build(BuildContext context) {
     final commentsAsync = ref.watch(commentsProvider(widget.postId));
     final currentUserId = ref.watch(authControllerProvider).value?.id ?? widget.currentProfileId;
+    final count = commentsAsync.valueOrNull?.length ?? 0;
 
     return Scaffold(
-      backgroundColor: ThixPolicy.surfaceSoft,
+      backgroundColor: _Ui.bg(context),
       appBar: AppBar(
-        title: Text('Commentaires', style: ThixPolicy.h3Style.copyWith(fontWeight: ThixPolicy.bold)),
-        backgroundColor: ThixPolicy.card,
+        title: Text('Commentaires', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _Ui.text(context))),
+        backgroundColor: _Ui.bg(context),
         elevation: 0,
-        iconTheme: const IconThemeData(color: ThixPolicy.textMain),
+        scrolledUnderElevation: 0,
+        shape: Border(bottom: BorderSide(color: _Ui.line(context))),
+        iconTheme: IconThemeData(color: _Ui.text(context)),
         actions: [
           IconButton(
             onPressed: () => setState(() => _showSearch = !_showSearch),
-            icon: Icon(
-              _showSearch ? Icons.close_rounded : Icons.search_rounded,
-              color: _showSearch ? ThixPolicy.primary : ThixPolicy.textSecondary,
-            ),
+            icon: Icon(_showSearch ? Icons.close_rounded : Icons.search_rounded,
+                color: _showSearch ? _Ui.text(context) : _Ui.grey(context)),
           ),
           IconButton(
             onPressed: () => ref.invalidate(commentsProvider(widget.postId)),
-            icon: const Icon(Icons.refresh_rounded, color: ThixPolicy.textSecondary),
+            icon: Icon(Icons.refresh_rounded, color: _Ui.grey(context)),
           ),
         ],
       ),
       body: _isLoadingPost && _post == null
-          ? const Center(child: CircularProgressIndicator(color: ThixPolicy.primary))
+          ? Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(context)))
           : Column(
               children: [
                 if (_showSearch)
                   Container(
                     padding: const EdgeInsets.all(12),
-                    color: ThixPolicy.card,
+                    decoration: BoxDecoration(
+                      color: _Ui.bg(context),
+                      border: Border(bottom: BorderSide(color: _Ui.line(context))),
+                    ),
                     child: TextField(
                       controller: _searchController,
                       autofocus: true,
+                      cursorColor: _Ui.text(context),
+                      style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
                       decoration: InputDecoration(
                         hintText: 'Rechercher dans les commentaires...',
-                        prefixIcon: const Icon(Icons.search_rounded, color: ThixPolicy.textSecondary),
+                        hintStyle: TextStyle(fontSize: 13, color: _Ui.grey(context)),
+                        prefixIcon: Icon(Icons.search_rounded, color: _Ui.grey(context), size: 20),
                         filled: true,
-                        fillColor: ThixPolicy.surfaceSoft,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(ThixPolicy.rXl),
-                          borderSide: BorderSide.none,
-                        ),
+                        fillColor: _Ui.soft(context),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       ),
                     ),
                   ),
+
+                // 🆕 Barre d'outils : compteur + tri
+                _buildToolbar(count),
+
                 Expanded(
                   child: RefreshIndicator(
-                    color: ThixPolicy.primary,
-                    backgroundColor: ThixPolicy.card,
+                    color: _Ui.text(context),
+                    backgroundColor: _Ui.bg(context),
                     onRefresh: () async {
                       await _loadPost();
                       ref.invalidate(commentsProvider(widget.postId));
@@ -1186,34 +1151,37 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
                             ),
                           ),
                         commentsAsync.when(
-                          loading: () => const SliverToBoxAdapter(
+                          loading: () => SliverToBoxAdapter(
                             child: Padding(
-                              padding: EdgeInsets.all(40),
-                              child: Center(child: CircularProgressIndicator(color: ThixPolicy.primary)),
+                              padding: const EdgeInsets.all(40),
+                              child: Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(context))),
                             ),
                           ),
                           error: (e, _) => SliverToBoxAdapter(
                             child: Center(
                               child: Padding(
                                 padding: const EdgeInsets.all(20),
-                                child: Text('Erreur: $e', style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.danger)),
+                                child: Text('Erreur: $e', style: const TextStyle(fontSize: 13, color: _Ui.live)),
                               ),
                             ),
                           ),
                           data: (comments) {
-                            // 🔍 Filtrer par recherche
-                            var filteredComments = comments;
+                            var filteredComments = List<Comment>.from(comments);
                             if (_searchQuery.isNotEmpty) {
-                              filteredComments = comments.where((c) {
+                              filteredComments = filteredComments.where((c) {
                                 return c.content.toLowerCase().contains(_searchQuery) ||
                                     c.userName.toLowerCase().contains(_searchQuery);
                               }).toList();
                             }
 
-                            // 📌 Trier : épinglés en premier
+                            // 📌 Épinglés d'abord, puis tri choisi
                             filteredComments.sort((a, b) {
                               if (a.isPinned && !b.isPinned) return -1;
                               if (!a.isPinned && b.isPinned) return 1;
+                              if (_sortMode == 'top') {
+                                final c = b.likesCount.compareTo(a.likesCount);
+                                if (c != 0) return c;
+                              }
                               return b.createdAt.compareTo(a.createdAt);
                             });
 
@@ -1223,13 +1191,13 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
                                   child: Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      Icon(Icons.comment_outlined, size: 60, color: ThixPolicy.textMuted),
+                                      Icon(Icons.comment_outlined, size: 60, color: _Ui.grey(context)),
                                       const SizedBox(height: 12),
                                       Text(
                                         _searchQuery.isNotEmpty
                                             ? 'Aucun résultat pour "$_searchQuery"'
                                             : 'Soyez le premier à commenter !',
-                                        style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.textSecondary),
+                                        style: TextStyle(fontSize: 13, color: _Ui.grey(context)),
                                       ),
                                     ],
                                   ),
@@ -1256,7 +1224,52 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     );
   }
 
-  // ─── THREAD IMBRIQUÉ STYLE RÉSEAUX SOCIAUX (AMÉLIORÉ) ───
+  // 🆕 Compteur + pilules de tri (noir/blanc inversé comme le HUB)
+  Widget _buildToolbar(int count) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: _Ui.bg(context),
+        border: Border(bottom: BorderSide(color: _Ui.line(context))),
+      ),
+      child: Row(
+        children: [
+          Text('$count commentaire${count > 1 ? 's' : ''}',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.grey(context))),
+          const Spacer(),
+          _sortPill('recent', 'Récents'),
+          const SizedBox(width: 6),
+          _sortPill('top', 'Populaires'),
+        ],
+      ),
+    );
+  }
+
+  Widget _sortPill(String mode, String label) {
+    final sel = _sortMode == mode;
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _sortMode = mode);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: sel ? _Ui.text(context) : _Ui.bg(context),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: sel ? _Ui.text(context) : _Ui.line(context)),
+        ),
+        child: Text(label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+              color: sel ? _Ui.bg(context) : _Ui.grey(context),
+            )),
+      ),
+    );
+  }
+
+  // ─── THREAD IMBRIQUÉ ───
   Widget _buildCommentThread(Comment comment, String? currentUserId, {int depth = 0}) {
     final hasReplies = comment.replies.isNotEmpty;
     final isExpanded = _expandedComments.contains(comment.id);
@@ -1268,6 +1281,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
         isReply: depth > 0,
         depth: depth,
         isLastReply: !hasReplies,
+        reaction: _localReactions[comment.id],
         onLongPress: () => _showCommentActions(comment, currentUserId ?? ''),
         onMenuTap: () => _showCommentActions(comment, currentUserId ?? ''),
         onLike: () => _toggleLikeComment(comment),
@@ -1288,6 +1302,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
             isReply: true,
             depth: depth + 1,
             isLastReply: true,
+            reaction: _localReactions[lastReply.id],
             onLongPress: () => _showCommentActions(lastReply, currentUserId ?? ''),
             onMenuTap: () => _showCommentActions(lastReply, currentUserId ?? ''),
             onLike: () => _toggleLikeComment(lastReply),
@@ -1305,6 +1320,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
               isReply: true,
               depth: depth + 1,
               isLastReply: i == comment.replies.length - 1,
+              reaction: _localReactions[reply.id],
               onLongPress: () => _showCommentActions(reply, currentUserId ?? ''),
               onMenuTap: () => _showCommentActions(reply, currentUserId ?? ''),
               onLike: () => _toggleLikeComment(reply),
@@ -1336,22 +1352,18 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: ThixPolicy.surfaceSoft,
-            borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-            border: Border.all(color: ThixPolicy.border.withOpacity(0.5)),
+            color: _Ui.soft(context),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: _Ui.line(context)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.expand_more_rounded, size: 16, color: ThixPolicy.primary),
+              Icon(Icons.expand_more_rounded, size: 16, color: _Ui.text(context)),
               const SizedBox(width: 6),
               Text(
                 'Voir les $hiddenCount réponse${hiddenCount > 1 ? 's' : ''} précédente${hiddenCount > 1 ? 's' : ''}',
-                style: ThixPolicy.labelStyle.copyWith(
-                  fontWeight: ThixPolicy.semiBold,
-                  color: ThixPolicy.primary,
-                  fontSize: 12,
-                ),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context)),
               ),
             ],
           ),
@@ -1360,232 +1372,259 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     );
   }
 
-  // ─── BARRE DE SAISIE ───
+  // ─── BARRE DE SAISIE EN VERRE DÉPOLI (comme _buildBottomNav) ───
   Widget _buildInputBar() {
     final hasTextOrImage = _controller.text.trim().isNotEmpty || _imageBytes != null;
     final canSubmit = _canComment();
+    final len = _controller.text.length;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: ThixPolicy.card,
-        border: Border(top: BorderSide(color: ThixPolicy.border)),
-        boxShadow: ThixPolicy.shadowSoft(opacity: 0.04),
-      ),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ⏱️ Rate limiting warning
-            if (!canSubmit)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: ThixPolicy.warning.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(ThixPolicy.rLg),
-                  border: Border.all(color: ThixPolicy.warning.withOpacity(0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.timer_outlined, size: 14, color: ThixPolicy.warning),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Veuillez patienter ${_secondsUntilCanComment()}s avant de commenter',
-                        style: ThixPolicy.captionStyle.copyWith(
-                          color: ThixPolicy.warning,
-                          fontWeight: ThixPolicy.semiBold,
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: _Ui.bg(context).withValues(alpha: 0.82),
+            border: Border(top: BorderSide(color: _Ui.line(context))),
+          ),
+          child: SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // ⏱️ Rate limit (tint gold)
+                if (!canSubmit)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _kGold.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: _kGold.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.timer_outlined, size: 14, color: _kGold),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Veuillez patienter ${_secondsUntilCanComment()}s avant de commenter',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _kGold),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
 
-            if (_replyingTo != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: ThixPolicy.tint,
-                  borderRadius: BorderRadius.circular(ThixPolicy.rLg),
-                  border: Border.all(color: ThixPolicy.primary.withOpacity(0.2)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.reply_rounded, size: 14, color: ThixPolicy.primary),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'En réponse à $_replyingToName',
-                        style: ThixPolicy.captionStyle.copyWith(
-                          fontWeight: ThixPolicy.semiBold,
-                          color: ThixPolicy.primary,
+                if (_replyingTo != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _Ui.soft(context),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: _Ui.line(context)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.reply_rounded, size: 14, color: _Ui.text(context)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'En réponse à $_replyingToName',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _Ui.text(context)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                        InkWell(onTap: _clearReply, child: Icon(Icons.close, size: 16, color: _Ui.grey(context))),
+                      ],
                     ),
-                    InkWell(
-                      onTap: _clearReply,
-                      child: const Icon(Icons.close, size: 16, color: ThixPolicy.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
 
-            if (_imageBytes != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-                      child: Image.memory(_imageBytes!, width: 50, height: 50, fit: BoxFit.cover),
+                if (_imageBytes != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.memory(_imageBytes!, width: 50, height: 50, fit: BoxFit.cover),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(Icons.cancel, color: _Ui.live),
+                          onPressed: () => setState(() => _imageBytes = null),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.cancel, color: ThixPolicy.danger),
-                      onPressed: () => setState(() => _imageBytes = null),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
 
-            if (_isRecording)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: ThixPolicy.danger.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(ThixPolicy.rXl),
-                  border: Border.all(color: ThixPolicy.danger.withOpacity(0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.mic, color: ThixPolicy.danger, size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Enregistrement... ${_recordDuration.toString().padLeft(2, '0')}s / ${_CommentValidators.maxAudioDurationSeconds}s',
-                        style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.danger, fontWeight: ThixPolicy.bold),
-                      ),
+                if (_isRecording)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: _Ui.live.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: _Ui.live.withValues(alpha: 0.35)),
                     ),
-                    GestureDetector(onTap: _stopRecording, child: const Icon(Icons.stop_circle_rounded, color: ThixPolicy.danger, size: 30)),
-                  ],
-                ),
-              )
-            else if (_localAudioPath != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [ThixPolicy.primary, Color(0xFF6366F1)]),
-                  borderRadius: BorderRadius.circular(ThixPolicy.rXl),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(child: _CommentAudioPlayer(audioUrl: _localAudioPath!, isLocal: true)),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.white70),
-                      onPressed: () => setState(() { _audioBytes = null; _localAudioPath = null; }),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.mic, color: _Ui.live, size: 20),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Enregistrement... ${_recordDuration.toString().padLeft(2, '0')}s / ${_CommentValidators.maxAudioDurationSeconds}s',
+                            style: const TextStyle(fontSize: 13, color: _Ui.live, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        GestureDetector(onTap: _stopRecording, child: const Icon(Icons.stop_circle_rounded, color: _Ui.live, size: 30)),
+                      ],
                     ),
-                    CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Colors.white,
-                      child: IconButton(
-                        icon: _isSubmitting
-                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: ThixPolicy.primary))
-                            : const Icon(Icons.send_rounded, color: ThixPolicy.primary, size: 14),
-                        onPressed: _isSubmitting || !canSubmit ? null : () => _submitComment(),
-                      ),
+                  )
+                else if (_localAudioPath != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _Ui.bg(context),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: _Ui.line(context)),
                     ),
-                  ],
-                ),
-              )
-            else
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Row(
+                    child: Row(
+                      children: [
+                        Expanded(child: _CommentAudioPlayer(audioUrl: _localAudioPath!, isLocal: true)),
+                        IconButton(
+                          icon: Icon(Icons.delete_outline_rounded, color: _Ui.grey(context)),
+                          onPressed: () => setState(() { _audioBytes = null; _localAudioPath = null; }),
+                        ),
+                        GestureDetector(
+                          onTap: _isSubmitting || !canSubmit ? null : () => _submitComment(),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(color: _Ui.text(context), shape: BoxShape.circle),
+                            child: _isSubmitting
+                                ? Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.bg(context)),
+                                  )
+                                : Icon(Icons.send_rounded, color: _Ui.bg(context), size: 15),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      IconButton(
-                        icon: const Icon(Icons.camera_alt_rounded, color: ThixPolicy.textSecondary),
-                        onPressed: _pickImage,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          _showStickers ? Icons.keyboard_rounded : Icons.emoji_emotions_rounded,
-                          color: _showStickers ? ThixPolicy.primary : ThixPolicy.textSecondary,
+                      // 🆕 Compteur de caractères près de la limite
+                      if (len >= 1800)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4, right: 4),
+                          child: Text('$len/${_CommentValidators.maxCommentLength}',
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                                  color: len >= _CommentValidators.maxCommentLength ? _Ui.live : _kGold)),
                         ),
-                        onPressed: () {
-                          FocusScope.of(context).unfocus();
-                          setState(() => _showStickers = !_showStickers);
-                        },
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          maxLines: 4,
-                          minLines: 1,
-                          maxLength: _CommentValidators.maxCommentLength,
-                          onTap: () {
-                            if (_showStickers) setState(() => _showStickers = false);
-                          },
-                          style: ThixPolicy.bodyStyle,
-                          decoration: InputDecoration(
-                            counterText: '',
-                            hintText: _replyingTo != null ? 'Votre réponse...' : 'Votre commentaire...',
-                            hintStyle: ThixPolicy.bodySmallStyle.copyWith(color: ThixPolicy.textMuted),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(ThixPolicy.rXl),
-                              borderSide: BorderSide.none,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          _inputCircle(Icons.camera_alt_rounded, _pickImage),
+                          const SizedBox(width: 6),
+                          _inputCircle(
+                            _showStickers ? Icons.keyboard_rounded : Icons.emoji_emotions_rounded,
+                            () {
+                              FocusScope.of(context).unfocus();
+                              setState(() => _showStickers = !_showStickers);
+                            },
+                            active: _showStickers,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _controller,
+                              focusNode: _focusNode,
+                              maxLines: 4,
+                              minLines: 1,
+                              maxLength: _CommentValidators.maxCommentLength,
+                              cursorColor: _Ui.text(context),
+                              onTap: () {
+                                if (_showStickers) setState(() => _showStickers = false);
+                              },
+                              style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
+                              decoration: InputDecoration(
+                                counterText: '',
+                                hintText: _replyingTo != null ? 'Votre réponse...' : 'Votre commentaire...',
+                                hintStyle: TextStyle(fontSize: 13, color: _Ui.grey(context)),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+                                filled: true,
+                                fillColor: _Ui.soft(context),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                              ),
                             ),
-                            filled: true,
-                            fillColor: ThixPolicy.surfaceSoft,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: () {
-                          if (_isSubmitting || !canSubmit) return;
-                          if (hasTextOrImage) {
-                            _submitComment();
-                          } else {
-                            _startRecording();
-                          }
-                        },
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            gradient: hasTextOrImage
-                                ? const LinearGradient(colors: [ThixPolicy.primary, Color(0xFF6366F1)])
-                                : const LinearGradient(colors: [ThixPolicy.gold, Color(0xFFFFA500)]),
-                            shape: BoxShape.circle,
-                            boxShadow: ThixPolicy.shadowNode(color: hasTextOrImage ? ThixPolicy.primary : ThixPolicy.gold),
-                            color: !canSubmit ? Colors.grey : null,
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () {
+                              if (_isSubmitting || !canSubmit) return;
+                              if (hasTextOrImage) {
+                                _submitComment();
+                              } else {
+                                _startRecording();
+                              }
+                            },
+                            child: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: !canSubmit
+                                    ? _Ui.soft(context)
+                                    : hasTextOrImage
+                                        ? _Ui.text(context)
+                                        : _Ui.soft(context),
+                                shape: BoxShape.circle,
+                              ),
+                              child: _isSubmitting
+                                  ? Padding(
+                                      padding: const EdgeInsets.all(10),
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.bg(context)),
+                                    )
+                                  : Icon(
+                                      hasTextOrImage ? Icons.send_rounded : Icons.mic_rounded,
+                                      color: !canSubmit
+                                          ? _Ui.grey(context)
+                                          : hasTextOrImage
+                                              ? _Ui.bg(context)
+                                              : _Ui.text(context),
+                                      size: 19,
+                                    ),
+                            ),
                           ),
-                          child: _isSubmitting
-                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : Icon(
-                                  hasTextOrImage ? Icons.send_rounded : Icons.mic_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                        ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-          ],
+              ],
+            ),
+          ),
         ),
+      ),
+    );
+  }
+
+  // Bouton circulaire soft 36 (comme les pilules du strip HUB)
+  Widget _inputCircle(IconData icon, VoidCallback onTap, {bool active = false}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: active ? _Ui.text(context) : _Ui.soft(context),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 17, color: active ? _Ui.bg(context) : _Ui.text(context)),
       ),
     );
   }
@@ -1594,22 +1633,24 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     return Container(
       height: 250,
       decoration: BoxDecoration(
-        color: ThixPolicy.card,
-        border: Border(top: BorderSide(color: ThixPolicy.border)),
+        color: _Ui.bg(context),
+        border: Border(top: BorderSide(color: _Ui.line(context))),
       ),
       child: DefaultTabController(
-        length: 4, // 🆕 Ajout de l'onglet "Objets"
+        length: 4,
         child: Column(
           children: [
             TabBar(
-              labelColor: ThixPolicy.primary,
-              unselectedLabelColor: ThixPolicy.textSecondary,
-              indicatorColor: ThixPolicy.primary,
-              labelStyle: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold),
+              labelColor: _Ui.text(context),
+              unselectedLabelColor: _Ui.grey(context),
+              indicatorColor: _Ui.text(context),
+              indicatorWeight: 2.5,
+              labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+              unselectedLabelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
               tabs: const [
                 Tab(text: 'Émojis'),
                 Tab(text: 'Réactions'),
-                Tab(text: 'Objets'), // 🆕
+                Tab(text: 'Objets'),
                 Tab(text: 'Drapeaux'),
               ],
             ),
@@ -1618,7 +1659,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
                 children: [
                   _buildStickerGrid(_emojis),
                   _buildStickerGrid(_reactions),
-                  _buildStickerGrid(_objects), // 🆕
+                  _buildStickerGrid(_objects),
                   _buildStickerGrid(_flags),
                 ],
               ),
@@ -1640,32 +1681,31 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
       itemCount: items.length,
       itemBuilder: (context, index) => InkWell(
         onTap: () => _insertSticker(items[index]),
-        borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-        child: Center(
-          child: Text(items[index], style: const TextStyle(fontSize: 24)),
-        ),
+        borderRadius: BorderRadius.circular(10),
+        child: Center(child: Text(items[index], style: const TextStyle(fontSize: 24))),
       ),
     );
   }
 }
 
 // ============================================================================
-// BULLE DE COMMENTAIRE AVEC MENU 3 POINTS (AMÉLIORÉ)
+// BULLE DE COMMENTAIRE — charte HUB (stateful : texte repliable, double-tap)
 // ============================================================================
-class _CommentBubble extends ConsumerWidget {
+class _CommentBubble extends ConsumerStatefulWidget {
   final Comment comment;
   final String? currentUserId;
   final bool isReply;
   final int depth;
   final bool isLastReply;
+  final String? reaction; // 🆕
   final VoidCallback onLongPress;
   final VoidCallback onMenuTap;
   final VoidCallback onLike;
   final VoidCallback onReply;
-  final VoidCallback onReact; // 🆕
+  final VoidCallback onReact;
 
   const _CommentBubble({
-    Key? key,
+    super.key,
     required this.comment,
     required this.currentUserId,
     required this.isReply,
@@ -1675,14 +1715,62 @@ class _CommentBubble extends ConsumerWidget {
     required this.onMenuTap,
     required this.onLike,
     required this.onReply,
-    required this.onReact, // 🆕
-  }) : super(key: key);
+    required this.onReact,
+    this.reaction,
+  });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CommentBubble> createState() => _CommentBubbleState();
+}
+
+class _CommentBubbleState extends ConsumerState<_CommentBubble> {
+  bool _textExpanded = false;
+
+  // 🆕 Viewer image plein écran avec zoom
+  void _openImage(String url) {
+    showDialog(
+      context: context,
+      builder: (_) => Dialog(
+        fullscreen: true,
+        backgroundColor: Colors.black,
+        insetPadding: EdgeInsets.zero,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: InteractiveViewer(
+                maxScale: 5,
+                child: Center(
+                  child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain),
+                ),
+              ),
+            ),
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 8,
+              right: 12,
+              child: GestureDetector(
+                onTap: () => Navigator.pop(context),
+                child: Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                  ),
+                  child: const Icon(Icons.close_rounded, color: Colors.white, size: 20),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final comment = widget.comment;
     final hasAudio = comment.audioUrl != null && comment.audioUrl!.isNotEmpty;
     final hasImage = comment.imageUrl != null && comment.imageUrl!.isNotEmpty;
-    final hasMention = _CommentValidators.hasMention(comment.content); // 🆕 Détection de mention
 
     final authorProfile = ref.watch(userProfileProvider(comment.userId)).valueOrNull;
     CertificationTier? tier;
@@ -1697,56 +1785,37 @@ class _CommentBubble extends ConsumerWidget {
       isLegacyVerified = authorProfile['is_verified'] == true;
     }
 
-    // 🎨 Couleur de la barre latérale selon la profondeur
-    final Color depthColor = depth == 0
-        ? ThixPolicy.primary
-        : depth == 1
-            ? ThixPolicy.gold
-            : depth == 2
-                ? ThixPolicy.success
-                : ThixPolicy.domainMedia;
+    // 🆕 Texte long repliable
+    final content = comment.content;
+    final isLong = content.length > _CommentValidators.collapseThreshold;
+    final display = (!isLong || _textExpanded) ? content : '${content.substring(0, _CommentValidators.collapseThreshold)}…';
 
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (isReply)
+          if (widget.isReply)
             SizedBox(
               width: 40,
               child: Stack(
                 children: [
-                  // 🎨 Barre de connexion verticale améliorée
                   Positioned(
                     left: 20,
                     top: 0,
-                    bottom: isLastReply ? null : 0,
-                    height: isLastReply ? 24 : null,
+                    bottom: widget.isLastReply ? null : 0,
+                    height: widget.isLastReply ? 24 : null,
                     child: Container(
-                      width: 3,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            depthColor.withOpacity(0.5),
-                            depthColor.withOpacity(0.2),
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+                      width: 2,
+                      decoration: BoxDecoration(color: _Ui.line(context), borderRadius: BorderRadius.circular(2)),
                     ),
                   ),
-                  // 🎨 Barre de connexion horizontale
                   Positioned(
                     left: 20,
                     top: 24,
                     child: Container(
                       width: 16,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: depthColor.withOpacity(0.4),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+                      height: 2,
+                      decoration: BoxDecoration(color: _Ui.line(context), borderRadius: BorderRadius.circular(2)),
                     ),
                   ),
                 ],
@@ -1754,199 +1823,188 @@ class _CommentBubble extends ConsumerWidget {
             ),
           Expanded(
             child: Padding(
-              padding: EdgeInsets.only(left: isReply ? 0 : 12, right: 12, bottom: 4),
+              padding: EdgeInsets.only(left: widget.isReply ? 0 : 12, right: 12, bottom: 4),
               child: GestureDetector(
-                onLongPress: onLongPress,
+                onLongPress: widget.onLongPress,
+                onDoubleTap: () {
+                  if (!comment.isLiked) widget.onLike(); // 🆕 double-tap = like
+                },
                 child: Container(
                   decoration: BoxDecoration(
-                    color: ThixPolicy.card,
-                    borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                    border: Border.all(color: ThixPolicy.border.withOpacity(0.5)),
-                    boxShadow: ThixPolicy.shadowSoft(opacity: 0.03),
+                    color: _Ui.bg(context),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: _Ui.line(context)),
                   ),
-                  child: Stack(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 📌 Badge épinglé
+                      // 📌 Badge épinglé (ligne dédiée, plus de chevauchement)
                       if (comment.isPinned)
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [ThixPolicy.gold, Color(0xFFFFA500)],
-                              ),
-                              borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: ThixPolicy.gold.withOpacity(0.3),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.push_pin_rounded, size: 12, color: Colors.white),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Épinglé',
-                                  style: ThixPolicy.microStyle.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: ThixPolicy.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 16, top: 10),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.push_pin_rounded, size: 12, color: _kGold),
+                              const SizedBox(width: 4),
+                              Text('Épinglé', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _kGold, letterSpacing: 0.4)),
+                            ],
                           ),
                         ),
-
-                      // 🎨 Barre latérale colorée pour la profondeur
-                      Positioned(
-                        left: 0,
-                        top: 8,
-                        bottom: 8,
-                        child: Container(
-                          width: 4,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                depthColor,
-                                depthColor.withOpacity(0.6),
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(2),
+                      ListTile(
+                        contentPadding: const EdgeInsets.only(left: 16, right: 8, top: 4),
+                        leading: Container(
+                          width: widget.isReply ? 30 : 34,
+                          height: widget.isReply ? 30 : 34,
+                          padding: const EdgeInsets.all(1.5),
+                          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: _Ui.line(context))),
+                          child: ClipOval(
+                            child: comment.userAvatar != null && comment.userAvatar!.isNotEmpty
+                                ? CachedNetworkImage(
+                                    imageUrl: comment.userAvatar!,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, __) => Container(color: _Ui.soft(context)),
+                                    errorWidget: (_, __, ___) => Container(color: _Ui.soft(context), child: Icon(Icons.person, size: 14, color: _Ui.grey(context))),
+                                  )
+                                : Container(color: _Ui.soft(context), child: Icon(Icons.person, size: 14, color: _Ui.grey(context))),
                           ),
+                        ),
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _CommentValidators.sanitize(comment.userName),
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (isCertified)
+                              CertificationNameBadge(
+                                tier: tier,
+                                status: status,
+                                showLabel: false,
+                                iconSize: 13,
+                                padding: const EdgeInsets.only(left: 4),
+                              )
+                            else if (isLegacyVerified)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 4),
+                                child: Icon(Icons.verified_rounded, color: _kGold, size: 13),
+                              ),
+                            const SizedBox(width: 6),
+                            Text(
+                              timeago.format(comment.createdAt, locale: 'fr'),
+                              style: TextStyle(fontSize: 10.5, color: _Ui.grey(context)),
+                            ),
+                          ],
+                        ),
+                        trailing: IconButton(
+                          icon: Icon(Icons.more_vert_rounded, size: 20, color: _Ui.grey(context)),
+                          onPressed: widget.onMenuTap,
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                         ),
                       ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          ListTile(
-                            contentPadding: const EdgeInsets.only(left: 16, right: 8, top: 4),
-                            leading: CircleAvatar(
-                              radius: isReply ? 14 : 16,
-                              backgroundColor: ThixPolicy.surfaceSoft,
-                              backgroundImage: comment.userAvatar != null && comment.userAvatar!.isNotEmpty
-                                  ? CachedNetworkImageProvider(comment.userAvatar!)
-                                  : null,
-                              child: comment.userAvatar == null || comment.userAvatar!.isEmpty
-                                  ? Icon(Icons.person, size: isReply ? 14 : 16, color: ThixPolicy.textMuted)
-                                  : null,
-                            ),
-                            title: Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    _CommentValidators.sanitize(comment.userName),
-                                    style: ThixPolicy.labelStyle.copyWith(
-                                      fontWeight: ThixPolicy.bold,
-                                      color: ThixPolicy.textMain,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (isCertified)
-                                  CertificationNameBadge(
-                                    tier: tier,
-                                    status: status,
-                                    showLabel: false,
-                                    iconSize: 13,
-                                    padding: const EdgeInsets.only(left: 4),
-                                  )
-                                else if (isLegacyVerified)
-                                  const Padding(
-                                    padding: EdgeInsets.only(left: 4),
-                                    child: Icon(Icons.verified_rounded, color: ThixPolicy.gold, size: 13),
-                                  ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  timeago.format(comment.createdAt, locale: 'fr'),
-                                  style: ThixPolicy.microStyle.copyWith(color: ThixPolicy.textMuted),
-                                ),
-                              ],
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.more_vert_rounded, size: 20, color: ThixPolicy.textSecondary),
-                              onPressed: onMenuTap,
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                            ),
-                          ),
-                          if (comment.content.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                              child: RichText(
+                      if (content.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              RichText(
                                 text: TextSpan(
-                                  style: ThixPolicy.bodyStyle.copyWith(fontSize: 13.5, height: 1.4, color: ThixPolicy.textMain),
-                                  children: _buildContentWithMentions(comment.content), // 🆕 Mentions stylisées
+                                  style: TextStyle(fontSize: 13.5, height: 1.4, color: _Ui.text(context)),
+                                  children: _buildContentWithMentions(display),
                                 ),
                               ),
-                            ),
-                          if (hasImage)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 16, right: 16, top: 8),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-                                child: CachedNetworkImage(
-                                  imageUrl: comment.imageUrl!,
-                                  height: 160,
-                                  width: double.infinity,
-                                  fit: BoxFit.cover,
-                                  placeholder: (_, __) => Container(
-                                    height: 160,
-                                    color: ThixPolicy.surfaceSoft,
-                                    child: const Center(
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: ThixPolicy.primary),
+                              if (isLong)
+                                GestureDetector(
+                                  onTap: () => setState(() => _textExpanded = !_textExpanded),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      _textExpanded ? 'Réduire' : 'Voir plus',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _Ui.grey(context)),
                                     ),
                                   ),
-                                  errorWidget: (_, __, ___) => Container(
-                                    height: 160,
-                                    color: ThixPolicy.surfaceSoft,
-                                    child: const Icon(Icons.broken_image_outlined, color: ThixPolicy.textMuted),
-                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (hasImage)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 16, right: 16, top: 8),
+                          child: GestureDetector(
+                            onTap: () => _openImage(comment.imageUrl!),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: CachedNetworkImage(
+                                imageUrl: comment.imageUrl!,
+                                height: 160,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                                placeholder: (_, __) => Container(
+                                  height: 160,
+                                  color: _Ui.soft(context),
+                                  child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.text(context))),
+                                ),
+                                errorWidget: (_, __, ___) => Container(
+                                  height: 160,
+                                  color: _Ui.soft(context),
+                                  child: Icon(Icons.broken_image_outlined, color: _Ui.grey(context)),
                                 ),
                               ),
                             ),
-                          if (hasAudio)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 4),
-                              child: _CommentAudioPlayer(audioUrl: comment.audioUrl!, isLocal: false),
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            child: Row(
-                              children: [
-                                _actionButton(
-                                  icon: comment.isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                  iconColor: comment.isLiked ? ThixPolicy.danger : ThixPolicy.textSecondary,
-                                  label: comment.likesCount > 0 ? '${comment.likesCount}' : '',
-                                  onTap: onLike,
-                                ),
-                                const SizedBox(width: 8),
-                                _actionButton(
-                                  icon: Icons.add_reaction_rounded, // 🆕 Bouton réactions
-                                  iconColor: ThixPolicy.textSecondary,
-                                  label: '',
-                                  onTap: onReact,
-                                ),
-                                const SizedBox(width: 8),
-                                _actionButton(
-                                  icon: Icons.reply_rounded,
-                                  iconColor: ThixPolicy.textSecondary,
-                                  label: 'Répondre',
-                                  onTap: onReply,
-                                ),
-                              ],
-                            ),
                           ),
-                        ],
+                        ),
+                      if (hasAudio)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 4),
+                          child: _CommentAudioPlayer(audioUrl: comment.audioUrl!, isLocal: false),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        child: Row(
+                          children: [
+                            _actionButton(
+                              icon: comment.isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                              iconColor: comment.isLiked ? _Ui.live : _Ui.grey(context),
+                              label: comment.likesCount > 0 ? '${comment.likesCount}' : '',
+                              onTap: widget.onLike,
+                            ),
+                            const SizedBox(width: 8),
+                            _actionButton(
+                              icon: Icons.add_reaction_rounded,
+                              iconColor: _Ui.grey(context),
+                              label: '',
+                              onTap: widget.onReact,
+                            ),
+                            // 🆕 Chip réaction locale
+                            if (widget.reaction != null) ...[
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                onTap: widget.onReact,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: _Ui.soft(context),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: _Ui.line(context)),
+                                  ),
+                                  child: Text(widget.reaction!, style: const TextStyle(fontSize: 13)),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 8),
+                            _actionButton(
+                              icon: Icons.reply_rounded,
+                              iconColor: _Ui.grey(context),
+                              label: 'Répondre',
+                              onTap: widget.onReply,
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -1959,7 +2017,6 @@ class _CommentBubble extends ConsumerWidget {
     );
   }
 
-  // 🆕 Construire le texte avec mentions stylisées
   List<TextSpan> _buildContentWithMentions(String content) {
     final spans = <TextSpan>[];
     final regex = RegExp(r'(@\w+)');
@@ -1967,33 +2024,25 @@ class _CommentBubble extends ConsumerWidget {
 
     int lastEnd = 0;
     for (final match in matches) {
-      // Texte avant la mention
       if (match.start > lastEnd) {
         spans.add(TextSpan(text: content.substring(lastEnd, match.start)));
       }
-      // La mention stylisée
       spans.add(TextSpan(
         text: match.group(0),
-        style: TextStyle(
-          color: ThixPolicy.primary,
-          fontWeight: ThixPolicy.bold,
-          decoration: TextDecoration.underline,
-        ),
+        style: const TextStyle(fontWeight: FontWeight.w800, decoration: TextDecoration.underline),
       ));
       lastEnd = match.end;
     }
-    // Texte restant
     if (lastEnd < content.length) {
       spans.add(TextSpan(text: content.substring(lastEnd)));
     }
-
     return spans;
   }
 
   Widget _actionButton({required IconData icon, required Color iconColor, required String label, required VoidCallback onTap}) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(ThixPolicy.rLg),
+      borderRadius: BorderRadius.circular(999),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Row(
@@ -2002,7 +2051,7 @@ class _CommentBubble extends ConsumerWidget {
             Icon(icon, size: 16, color: iconColor),
             if (label.isNotEmpty) ...[
               const SizedBox(width: 4),
-              Text(label, style: ThixPolicy.captionStyle.copyWith(fontWeight: ThixPolicy.semiBold, color: iconColor)),
+              Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: iconColor)),
             ],
           ],
         ),
@@ -2012,7 +2061,7 @@ class _CommentBubble extends ConsumerWidget {
 }
 
 // ============================================================================
-// LECTEUR AUDIO DE COMMENTAIRE
+// LECTEUR AUDIO — charte HUB (cercle noir, waveform neutre, subscriptions nettoyées)
 // ============================================================================
 class _CommentAudioPlayer extends StatefulWidget {
   final String audioUrl;
@@ -2029,35 +2078,35 @@ class _CommentAudioPlayerState extends State<_CommentAudioPlayer> {
   bool _isPlaying = false;
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
+  StreamSubscription? _s1, _s2, _s3;
 
   final List<double> _wavePattern = [0.4, 0.7, 0.5, 0.9, 0.6, 0.4, 0.8, 1.0, 0.5, 0.3, 0.7, 0.8, 0.4, 0.6];
 
   @override
   void initState() {
     super.initState();
-    if (widget.isLocal) {
-      if (kIsWeb) {
-        _audioPlayer.setSourceUrl(widget.audioUrl);
-      } else {
-        _audioPlayer.setSourceDeviceFile(widget.audioUrl);
-      }
+    if (widget.isLocal && !kIsWeb) {
+      _audioPlayer.setSourceDeviceFile(widget.audioUrl);
     } else {
       _audioPlayer.setSourceUrl(widget.audioUrl);
     }
 
-    _audioPlayer.onPlayerStateChanged.listen((state) {
+    _s1 = _audioPlayer.onPlayerStateChanged.listen((state) {
       if (mounted) setState(() => _isPlaying = state == PlayerState.playing);
     });
-    _audioPlayer.onDurationChanged.listen((d) {
+    _s2 = _audioPlayer.onDurationChanged.listen((d) {
       if (mounted) setState(() => _duration = d);
     });
-    _audioPlayer.onPositionChanged.listen((p) {
+    _s3 = _audioPlayer.onPositionChanged.listen((p) {
       if (mounted) setState(() => _position = p);
     });
   }
 
   @override
   void dispose() {
+    _s1?.cancel();
+    _s2?.cancel();
+    _s3?.cancel();
     _audioPlayer.dispose();
     super.dispose();
   }
@@ -2075,8 +2124,9 @@ class _CommentAudioPlayerState extends State<_CommentAudioPlayer> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: ThixPolicy.inkDeep,
-        borderRadius: BorderRadius.circular(ThixPolicy.rMd),
+        color: _Ui.soft(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _Ui.line(context)),
       ),
       child: Row(
         children: [
@@ -2092,12 +2142,8 @@ class _CommentAudioPlayerState extends State<_CommentAudioPlayer> {
             child: Container(
               width: 32,
               height: 32,
-              decoration: const BoxDecoration(color: ThixPolicy.gold, shape: BoxShape.circle),
-              child: Icon(
-                _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                color: ThixPolicy.inkDeep,
-                size: 20,
-              ),
+              decoration: BoxDecoration(color: _Ui.text(context), shape: BoxShape.circle),
+              child: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: _Ui.bg(context), size: 20),
             ),
           ),
           const SizedBox(width: 10),
@@ -2127,7 +2173,7 @@ class _CommentAudioPlayerState extends State<_CommentAudioPlayer> {
                           height: 24 * _wavePattern[index % _wavePattern.length],
                           margin: const EdgeInsets.only(right: spacing),
                           decoration: BoxDecoration(
-                            color: isPlayed ? ThixPolicy.gold : Colors.white30,
+                            color: isPlayed ? _Ui.text(context) : _Ui.line(context),
                             borderRadius: BorderRadius.circular(2),
                           ),
                         );
@@ -2141,7 +2187,7 @@ class _CommentAudioPlayerState extends State<_CommentAudioPlayer> {
           const SizedBox(width: 10),
           Text(
             _formatDuration(_duration.inSeconds > 0 && !_isPlaying && _position.inSeconds == 0 ? _duration : _position),
-            style: ThixPolicy.microStyle.copyWith(color: Colors.white, fontWeight: ThixPolicy.bold),
+            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _Ui.grey(context)),
           ),
         ],
       ),
