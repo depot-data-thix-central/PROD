@@ -259,7 +259,7 @@ class HubExternalApisService {
           'year': (e['year'] as num?)?.toInt() ?? 0,
           'title': '${e['text'] ?? ''}',
           'description': '${e['extract'] ?? ''}',
-          'image': (first is Map) ? first['thumbnail']?['source']?.toString() : null,
+          'image': (first is Map) ? (first['thumbnail']?['source'])?.toString() : null,
           'pages': pages.take(2).map((p) =>
               'https://fr.wikipedia.org/wiki/${p['normalizedtitle'] ?? p['title']}').toList(),
         };
