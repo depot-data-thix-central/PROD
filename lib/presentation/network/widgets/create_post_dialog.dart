@@ -1,17 +1,17 @@
 // lib/presentation/network/widgets/create_post_dialog.dart
 // ============================================================================
-// CRÉATION DE POST — PLEIN ÉCRAN (enterprise) v10
-// • 🎬 Vidéos : envoi vers Cloudflare R2 (bucket logique "videos")
-// • 🖼️ Images : envoi vers R2 (bucket logique "post_images")
-// • 🎙️ Audio : envoi vers R2 (bucket logique "audio_uploads")
+// CRÉATION DE POST — PLEIN ÉCRAN v11 « charte THIX HUB »
+// • 🎨 Design aligné sur network_pro_home : palette neutre _Ui, verre dépoli,
+//   pilules noires (bg text / fg bg), inputs soft, toasts pill, dialogs neutres.
+// • 🎬 Vidéos → R2 ("videos") · 🖼️ Images → R2 ("post_images") · 🎙️ Audio → R2
 // • 🧹 Cleanup R2 + fallback legacy Supabase Storage
-// • 📝 Erreurs complètes (non tronquées) + log complet
-// • 🔓 v10 : AUCUNE restriction par offre (photos, vidéos, couleurs,
-//          sondages, challenges, audio) — tous les comptes ont le même accès
+// • 📝 Erreurs complètes (non tronquées)
+// • 🔓 Aucune restriction par offre — logique v10 inchangée
 // ============================================================================
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -32,12 +32,29 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:thix_id/models/network_post.dart';
 import 'package:thix_id/features/network/data/network_service_provider.dart';
 import 'package:thix_id/features/network/presentation/providers/feed_provider.dart';
-import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/services/storage_service.dart';
 
 // ============================================================================
-// 🌍 TRADUCTIONS INTÉGRÉES : FR / EN / SW / AR
+// 🎨 PALETTE NEUTRE — copie exacte de network_pro_home (_Ui) + accents du HUB
+// ============================================================================
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
+}
+
+// Accents sémantiques déjà présents dans le HUB (online, soleil, pluie, live).
+const Color _kGreen = Color(0xFF22C55E);
+const Color _kGold = Color(0xFFF59E0B);
+const Color _kBlue = Color(0xFF3B82F6);
+
+// ============================================================================
+// 🌍 TRADUCTIONS INTÉGRÉES : FR / EN / SW / AR (inchangées)
 // ============================================================================
 const Map<String, Map<String, String>> _kCp = {
   'fr': {
@@ -391,7 +408,7 @@ const Map<String, Map<String, String>> _kCp = {
 };
 
 // ============================================================================
-// VALIDATIONS CENTRALISÉES
+// VALIDATIONS CENTRALISÉES (inchangées)
 // ============================================================================
 class _PostValidators {
   _PostValidators._();
@@ -411,8 +428,7 @@ class _PostValidators {
     return sanitized.length > maxLength ? sanitized.substring(0, maxLength) : sanitized;
   }
 
-  static bool validateFileSize(int bytes, {int maxSizeMB = 50}) =>
-      bytes <= maxSizeMB * 1024 * 1024;
+  static bool validateFileSize(int bytes, {int maxSizeMB = 50}) => bytes <= maxSizeMB * 1024 * 1024;
 
   static bool validateFileExtension(String filename, Set<String> allowed) {
     final ext = filename.split('.').last.toLowerCase();
@@ -440,7 +456,7 @@ class _PostValidators {
 }
 
 // ============================================================================
-// COMPRESSION
+// COMPRESSION (inchangée)
 // ============================================================================
 Future<Uint8List> _compressImageBytes(Uint8List bytes) async {
   if (kIsWeb) return bytes;
@@ -462,7 +478,7 @@ class _MediaItem {
 }
 
 // ============================================================================
-// 🏷️ BADGES SPÉCIAUX PREMIUM (10)
+// 🏷️ BADGES (couleurs sémantiques alignées sur les accents du HUB)
 // ============================================================================
 class _PostBadge {
   final String key;
@@ -474,20 +490,20 @@ class _PostBadge {
 }
 
 const List<_PostBadge> kPostBadges = [
-  _PostBadge('urgent', 'cp_badge_urgent', Icons.priority_high_rounded, Color(0xFFE53935), pulse: true),
+  _PostBadge('urgent', 'cp_badge_urgent', Icons.priority_high_rounded, _Ui.live, pulse: true),
   _PostBadge('flash', 'cp_badge_flash', Icons.bolt_rounded, Color(0xFFF57C00)),
   _PostBadge('important', 'cp_badge_important', Icons.error_outline_rounded, Color(0xFFF9A825)),
-  _PostBadge('info', 'cp_badge_info', Icons.info_outline_rounded, Color(0xFF1E88E5)),
-  _PostBadge('new', 'cp_badge_new', Icons.fiber_new_rounded, Color(0xFF43A047)),
+  _PostBadge('info', 'cp_badge_info', Icons.info_outline_rounded, _kBlue),
+  _PostBadge('new', 'cp_badge_new', Icons.fiber_new_rounded, _kGreen),
   _PostBadge('alert', 'cp_badge_alert', Icons.warning_amber_rounded, Color(0xFFD84315)),
-  _PostBadge('official', 'cp_badge_official', Icons.verified_rounded, ThixPolicy.gold),
+  _PostBadge('official', 'cp_badge_official', Icons.verified_rounded, _kGold),
   _PostBadge('event', 'cp_badge_event', Icons.celebration_rounded, Color(0xFF8E24AA)),
   _PostBadge('promo', 'cp_badge_promo', Icons.local_offer_rounded, Color(0xFF00897B)),
   _PostBadge('reminder', 'cp_badge_reminder', Icons.alarm_rounded, Color(0xFF3949AB)),
 ];
 
 // ============================================================================
-// SUGGESTIONS : TOKEN ACTIF (@ ou #)
+// SUGGESTIONS : TOKEN ACTIF (@ ou #) — inchangé
 // ============================================================================
 enum _TokenType { mention, hashtag }
 
@@ -517,17 +533,14 @@ class CreatePostDialog {
     return Navigator.of(context).push<NetworkPost>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => CreatePostPage(
-          communityId: communityId,
-          onPostCreated: onPostCreated,
-        ),
+        builder: (_) => CreatePostPage(communityId: communityId, onPostCreated: onPostCreated),
       ),
     );
   }
 }
 
 // ============================================================================
-// PAGE PLEIN ÉCRAN
+// PAGE PLEIN ÉCRAN — charte HUB
 // ============================================================================
 class CreatePostPage extends ConsumerStatefulWidget {
   final String? communityId;
@@ -542,10 +555,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   final _contentController = TextEditingController();
   final _contentFocusNode = FocusNode();
 
-  final List<TextEditingController> _pollOptionControllers = [
-    TextEditingController(),
-    TextEditingController(),
-  ];
+  final List<TextEditingController> _pollOptionControllers = [TextEditingController(), TextEditingController()];
   int _pollDurationDays = 1;
   bool _pollMultiple = false;
 
@@ -560,11 +570,11 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   final List<Color> _bgColors = const [
     Colors.transparent,
     Color(0xFF00A4FF),
-    ThixPolicy.danger,
-    ThixPolicy.success,
-    ThixPolicy.gold,
+    _Ui.live,
+    _kGreen,
+    _kGold,
     Color(0xFF8B5CF6),
-    ThixPolicy.textMain,
+    Color(0xFF111111),
   ];
 
   final List<_MediaItem> _images = [];
@@ -598,13 +608,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   late AnimationController _pulseController;
   late Animation<double> _pulseAnim;
 
-  final List<Color> _textColors = const [
-    ThixPolicy.textMain,
-    ThixPolicy.primary,
-    ThixPolicy.gold,
-    ThixPolicy.danger,
-    ThixPolicy.success,
-  ];
+  final List<Color> _textColors = const [Color(0xFF111111), _kBlue, _kGold, _Ui.live, _kGreen];
 
   static const int _maxCharsForBgColor = 150;
   int _previousTextLength = 0;
@@ -648,11 +652,10 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   String get _displayName => _authorName ?? _t('cp_me');
 
-  // ── v10 : mêmes droits pour TOUS les comptes ──────────────────────────
+  // ── Mêmes droits pour TOUS les comptes (v10, inchangé) ──
   static const int _maxTextLength = 5000;
   static const int _maxAudioDuration = 120;
   static const int _maxPollOptions = 8;
-
   static const int _maxImageSizeMB = 10;
   static const int _maxVideoSizeMB = 50;
   static const int _maxAudioSizeMB = 20;
@@ -663,6 +666,17 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   static const Duration _videoUploadTimeout = Duration(minutes: 5);
   static const Duration _suggestTimeout = Duration(seconds: 8);
 
+  // 🍞 Toast flottant pill — identique à _toast du HUB.
+  void _toast(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: error ? _Ui.live : const Color(0xFF111111),
+      shape: const StadiumBorder(),
+      content: Text(message, style: const TextStyle(color: Colors.white)),
+    ));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -672,9 +686,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     _fadeAnimation = CurvedAnimation(parent: _animationController, curve: Curves.easeOut);
     _animationController.forward();
     _pulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 850));
-    _pulseAnim = Tween<double>(begin: 1.0, end: 0.90)
-        .chain(CurveTween(curve: Curves.easeInOut))
-        .animate(_pulseController);
+    _pulseAnim = Tween<double>(begin: 1.0, end: 0.90).chain(CurveTween(curve: Curves.easeInOut)).animate(_pulseController);
     _pulseController.repeat(reverse: true);
 
     if (_draftText != null && _draftText!.trim().isNotEmpty) {
@@ -684,9 +696,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         if (b.key == _draftBadgeKey) _selectedBadge = b;
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t('cp_draft_restored'))));
-        }
+        if (mounted) _toast(_t('cp_draft_restored'));
       });
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -696,7 +706,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     _loadDefaultMentions();
   }
 
-  /// Charge uniquement le profil (nom, avatar, offre affichée). Aucune limite appliquée.
   Future<void> _loadUserLimits() async {
     try {
       final uid = Supabase.instance.client.auth.currentUser?.id;
@@ -704,17 +713,14 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         if (mounted) setState(() => _isLoadingLimits = false);
         return;
       }
-
       final profile = await Supabase.instance.client
           .from('profiles')
           .select('certification_tier, display_name, full_name, avatar_url')
           .eq('id', uid)
           .maybeSingle();
-
       final tier = (profile?['certification_tier']?.toString().toLowerCase()) ?? 'gratuit';
       final name = profile?['display_name']?.toString() ?? profile?['full_name']?.toString();
       final avatar = profile?['avatar_url']?.toString();
-
       if (mounted) {
         setState(() {
           _userTier = tier;
@@ -750,9 +756,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   bool get _hasBgColor => _selectedBgColor != Colors.transparent;
   bool get _canHaveBgColor => _postTypeMode == 0 &&
-      _images.isEmpty &&
-      _videos.isEmpty &&
-      _audioBytes == null &&
+      _images.isEmpty && _videos.isEmpty && _audioBytes == null &&
       _contentController.text.length <= _maxCharsForBgColor;
 
   String _colorToHex(Color c) {
@@ -765,6 +769,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     _draftBadgeKey = null;
   }
 
+  // 🪟 Dialogue neutre HUB (bg, radius 20, pilule noire de confirmation).
   Future<bool> _attemptClose() async {
     if (_isUploading || _isRecording) return false;
     final hasContent = _contentController.text.trim().isNotEmpty ||
@@ -778,22 +783,29 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     final keep = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Text(_t('cp_draft_title'), style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
-        content: Text(_t('cp_draft_body'), style: ThixPolicy.bodyStyle.copyWith(height: 1.4)),
+        backgroundColor: _Ui.bg(ctx),
+        surfaceTintColor: _Ui.bg(ctx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(ctx))),
+        title: Text(_t('cp_draft_title'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
+        content: Text(_t('cp_draft_body'), style: TextStyle(fontSize: 13, height: 1.4, color: _Ui.grey(ctx))),
         actions: [
           TextButton(
             onPressed: () {
               _clearDraft();
               Navigator.pop(ctx, true);
             },
-            child: Text(_t('cp_draft_discard'), style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.danger)),
+            child: Text(_t('cp_draft_discard'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.live)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm))),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _Ui.text(ctx),
+              foregroundColor: _Ui.bg(ctx),
+              elevation: 0,
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(_t('cp_draft_keep'), style: ThixPolicy.labelStyle.copyWith(color: Colors.white, fontWeight: ThixPolicy.bold)),
+            child: Text(_t('cp_draft_keep'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -853,7 +865,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     if (token == null) return;
 
     setState(() => _loadingSuggestions = true);
-
     final instant = token.type == _TokenType.mention && token.query.isEmpty;
 
     _suggestDebounce = Timer(instant ? Duration.zero : const Duration(milliseconds: 250), () async {
@@ -942,9 +953,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         if (tag == null) continue;
         if (q.isEmpty || tag.startsWith(q.toLowerCase())) {
           final rawCount = m['count'] ?? m['posts_count'] ?? m['usage_count'];
-          final int count = (rawCount is num)
-              ? rawCount.toInt()
-              : (int.tryParse(rawCount?.toString() ?? '') ?? 1);
+          final int count = (rawCount is num) ? rawCount.toInt() : (int.tryParse(rawCount?.toString() ?? '') ?? 1);
           results[tag] = (results[tag] ?? 0) + count;
         }
       }
@@ -958,12 +967,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     }
 
     try {
-      final res = await db
-          .from('posts')
-          .select('content')
-          .order('created_at', ascending: false)
-          .limit(150)
-          .timeout(_suggestTimeout);
+      final res = await db.from('posts').select('content').order('created_at', ascending: false).limit(150).timeout(_suggestTimeout);
       final pattern = RegExp(r'#([A-Za-z0-9_]{2,30})');
       for (final row in res as List) {
         final content = (row as Map)['content']?.toString() ?? '';
@@ -1001,12 +1005,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     var data = user;
     if ((user['thix_chat'] ?? '').toString().isEmpty && id != null) {
       try {
-        final r = await Supabase.instance.client
-            .from('profiles')
-            .select('thix_chat')
-            .eq('id', id)
-            .maybeSingle()
-            .timeout(const Duration(seconds: 3));
+        final r = await Supabase.instance.client.from('profiles').select('thix_chat').eq('id', id).maybeSingle().timeout(const Duration(seconds: 3));
         if (r != null) data = {...user, 'thix_chat': r['thix_chat']};
       } catch (_) {}
     }
@@ -1020,8 +1019,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   }
 
   void _applyHashtag(_HashtagSuggestion tag) {
-    final replacement = '#${tag.tag} ';
-    _replaceToken(replacement);
+    _replaceToken('#${tag.tag} ');
     HapticFeedback.selectionClick();
   }
 
@@ -1067,12 +1065,18 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       final openSettings = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: ThixPolicy.card,
-          title: Text(_t('cp_perm_title'), style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold)),
-          content: Text(_t('cp_perm_denied'), style: ThixPolicy.bodyStyle.copyWith(height: 1.4)),
+          backgroundColor: _Ui.bg(ctx),
+          surfaceTintColor: _Ui.bg(ctx),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(ctx))),
+          title: Text(_t('cp_perm_title'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
+          content: Text(_t('cp_perm_denied'), style: TextStyle(fontSize: 13, height: 1.4, color: _Ui.grey(ctx))),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_t('common_cancel'))),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: Text(_t('cp_perm_open'))),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_t('common_cancel'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx)))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _Ui.text(ctx), foregroundColor: _Ui.bg(ctx), elevation: 0, shape: const StadiumBorder()),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(_t('cp_perm_open'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+            ),
           ],
         ),
       );
@@ -1086,29 +1090,32 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        surfaceTintColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
+        backgroundColor: _Ui.bg(dialogCtx),
+        surfaceTintColor: _Ui.bg(dialogCtx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(dialogCtx))),
         title: Row(
           children: [
-            const Icon(Icons.privacy_tip_outlined, color: ThixPolicy.textMain, size: 28),
+            Icon(Icons.privacy_tip_outlined, color: _Ui.text(dialogCtx), size: 24),
             const SizedBox(width: 10),
-            Flexible(child: Text(_t('cp_perm_title'), style: ThixPolicy.titleStyle.copyWith(fontWeight: ThixPolicy.bold))),
+            Flexible(child: Text(_t('cp_perm_title'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(dialogCtx)))),
           ],
         ),
-        content: Text(explanation, style: ThixPolicy.bodyStyle.copyWith(height: 1.4)),
+        content: Text(explanation, style: TextStyle(fontSize: 13, height: 1.4, color: _Ui.grey(dialogCtx))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogCtx, false), child: Text(_t('common_cancel'), style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.textSecondary))),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: Text(_t('common_cancel'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(dialogCtx))),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: ThixPolicy.card,
-              foregroundColor: ThixPolicy.textMain,
+              backgroundColor: _Ui.text(dialogCtx),
+              foregroundColor: _Ui.bg(dialogCtx),
               elevation: 0,
-              side: const BorderSide(color: ThixPolicy.textMain, width: 1),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm)),
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             ),
             onPressed: () => Navigator.pop(dialogCtx, true),
-            child: Text(_t('cp_quota_ok'), style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold)),
+            child: Text(_t('cp_quota_ok'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -1135,9 +1142,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   void _applyBold() => _wrapSelection('**', '**');
   void _applyItalic() => _wrapSelection('*', '*');
-  void _applyColor(Color color) {
-    _wrapSelection('{c:${_colorToHex(color)}}', '{c}');
-  }
+  void _applyColor(Color color) => _wrapSelection('{c:${_colorToHex(color)}}', '{c}');
 
   void _resetBgColorIfMediaAdded() {
     if (_hasBgColor) setState(() => _selectedBgColor = Colors.transparent);
@@ -1146,10 +1151,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   Future<void> _startRecording() async {
     if (_isUploading || _isRecording) return;
 
-    final hasPerm = await _checkPermissionWithDisclosure(
-      Permission.microphone,
-      _t('cp_perm_mic'),
-    );
+    final hasPerm = await _checkPermissionWithDisclosure(Permission.microphone, _t('cp_perm_mic'));
     if (!hasPerm) {
       if (mounted) setState(() => _errorMessage = _t('cp_err_mic'));
       return;
@@ -1178,7 +1180,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         setState(() => _recordDuration++);
         if (_recordDuration >= _maxAudioDuration) {
           _stopRecording();
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t('cp_rec_max', args: ['$_maxAudioDuration']))));
+          _toast(_t('cp_rec_max', args: ['$_maxAudioDuration']));
         }
       });
     } catch (e) {
@@ -1220,16 +1222,16 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         for (final f in result.files) {
           if (f.bytes == null) continue;
           if (!_PostValidators.validateFileSize(f.bytes!.length, maxSizeMB: _maxImageSizeMB)) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t('cp_err_size', args: [f.name, '$_maxImageSizeMB'])), backgroundColor: ThixPolicy.danger));
+            _toast(_t('cp_err_size', args: [f.name, '$_maxImageSizeMB']), error: true);
             continue;
           }
           if (!_PostValidators.validateFileExtension(f.name, _allowedImageExts)) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t('cp_err_img_fmt', args: [f.name])), backgroundColor: ThixPolicy.danger));
+            _toast(_t('cp_err_img_fmt', args: [f.name]), error: true);
             continue;
           }
           final mimeKey = _PostValidators.validateMime(f.bytes!);
           if (mimeKey != null) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${f.name}: ${_t(mimeKey)}'), backgroundColor: ThixPolicy.danger));
+            _toast('${f.name}: ${_t(mimeKey)}', error: true);
             continue;
           }
           _images.add(_MediaItem(f.bytes!, f.name));
@@ -1248,7 +1250,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
           final bytes = f.bytes;
           if (bytes == null || bytes.isEmpty) continue;
           if (!_PostValidators.validateFileSize(bytes.length, maxSizeMB: _maxVideoSizeMB)) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t('cp_err_size', args: [f.name, '$_maxVideoSizeMB'])), backgroundColor: ThixPolicy.danger));
+            _toast(_t('cp_err_size', args: [f.name, '$_maxVideoSizeMB']), error: true);
             continue;
           }
           _videos.add(_MediaItem(bytes, f.name, isVideo: true));
@@ -1259,10 +1261,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   Future<void> _pickCamera() async {
     if (_isUploading) return;
-    final hasPerm = await _checkPermissionWithDisclosure(
-      Permission.camera,
-      _t('cp_perm_cam'),
-    );
+    final hasPerm = await _checkPermissionWithDisclosure(Permission.camera, _t('cp_perm_cam'));
     if (!hasPerm) return;
     try {
       final ImagePicker picker = ImagePicker();
@@ -1270,7 +1269,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       if (photo != null) {
         final bytes = await photo.readAsBytes();
         if (!_PostValidators.validateFileSize(bytes.length, maxSizeMB: _maxImageSizeMB)) {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t('cp_err_photo_size', args: ['$_maxImageSizeMB'])), backgroundColor: ThixPolicy.danger));
+          if (mounted) _toast(_t('cp_err_photo_size', args: ['$_maxImageSizeMB']), error: true);
           return;
         }
         if (mounted) {
@@ -1296,47 +1295,32 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // 🎬 ENVOI VIDÉO → R2 (bucket logique "videos")
+  // 🎬 ENVOI VIDÉO → R2 (inchangé)
   // ════════════════════════════════════════════════════════════════════════
   String _videoMime(String ext) {
     switch (ext) {
-      case 'mov':
-        return 'video/quicktime';
-      case 'webm':
-        return 'video/webm';
-      case 'mkv':
-        return 'video/x-matroska';
-      case 'avi':
-        return 'video/x-msvideo';
-      case '3gp':
-        return 'video/3gpp';
-      case 'flv':
-        return 'video/x-flv';
-      case 'wmv':
-        return 'video/x-ms-wmv';
-      default:
-        return 'video/mp4';
+      case 'mov': return 'video/quicktime';
+      case 'webm': return 'video/webm';
+      case 'mkv': return 'video/x-matroska';
+      case 'avi': return 'video/x-msvideo';
+      case '3gp': return 'video/3gpp';
+      case 'flv': return 'video/x-flv';
+      case 'wmv': return 'video/x-ms-wmv';
+      default: return 'video/mp4';
     }
   }
 
-  /// ✅ Envoi vers Cloudflare R2 via StorageService (bucket logique "videos")
   Future<String?> _uploadVideo(_MediaItem item) async {
     final uid = Supabase.instance.client.auth.currentUser?.id ?? 'anon';
     final ext = item.name.contains('.') ? item.name.split('.').last.toLowerCase() : 'mp4';
     final path = '$uid/${DateTime.now().millisecondsSinceEpoch}_${math.Random().nextInt(99999)}.$ext';
-
     return await StorageService.instance
-        .upload(
-          bucket: 'videos',
-          path: path,
-          bytes: item.bytes,
-          contentType: _videoMime(ext),
-        )
+        .upload(bucket: 'videos', path: path, bytes: item.bytes, contentType: _videoMime(ext))
         .timeout(_videoUploadTimeout);
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // PUBLICATION
+  // PUBLICATION (logique inchangée, toasts charte HUB)
   // ════════════════════════════════════════════════════════════════════════
   Future<void> _publishPost() async {
     if (_isUploading || _isRecording) return;
@@ -1377,7 +1361,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     final ns = ref.read(networkServiceProvider);
 
     try {
-      // ── Audio ──
       if (_audioBytes != null) {
         try {
           final url = await ns.uploadAudioBytes(_audioBytes!).timeout(_uploadTimeout);
@@ -1388,7 +1371,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         }
       }
 
-      // ── Images ──
       for (final item in _images) {
         try {
           final compressed = await _compressImageBytes(item.bytes);
@@ -1402,7 +1384,6 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         }
       }
 
-      // ── Vidéos (via R2) ──
       for (final item in _videos) {
         try {
           final url = await _uploadVideo(item);
@@ -1522,28 +1503,22 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       _clearDraft();
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t('cp_ok_publish')), backgroundColor: ThixPolicy.success));
+      _toast(_t('cp_ok_publish'));
       Navigator.pop(context, newPost);
     } catch (e) {
       debugPrint('[Publish] Error: $e');
 
-      // ✅ Cleanup compatible R2 (pub-xxx.r2.dev) + fallback legacy Supabase Storage
       if (uploadedUrls.isNotEmpty) {
         for (final url in uploadedUrls) {
           try {
             final uri = Uri.parse(url);
             if (url.contains('r2.dev')) {
-              // URL publique R2 : https://pub-xxx.r2.dev/<bucket>/<path>
               final fullPath = uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
               final parts = fullPath.split('/');
               if (parts.length >= 2) {
-                await StorageService.instance.remove(
-                  bucket: parts.first,
-                  path: parts.skip(1).join('/'),
-                );
+                await StorageService.instance.remove(bucket: parts.first, path: parts.skip(1).join('/'));
               }
             } else if (url.contains('/storage/v1/object/public/')) {
-              // Legacy Supabase Storage URL
               final path = uri.path.replaceFirst('/storage/v1/object/public/', '');
               final bucket = path.split('/').first;
               final filePath = path.replaceFirst('$bucket/', '');
@@ -1557,12 +1532,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
       if (mounted) {
         setState(() {
-          // ✅ Affiche l'erreur COMPLÈTE (pas de split('\n').first)
-          final full = e
-              .toString()
-              .replaceFirst('Exception: ', '')
-              .replaceAll(RegExp(r'\s+'), ' ')
-              .trim();
+          final full = e.toString().replaceFirst('Exception: ', '').replaceAll(RegExp(r'\s+'), ' ').trim();
           debugPrint('[Publish][FULL ERROR] $full');
           _errorMessage = _t('cp_err_publish', args: [full]);
           _isUploading = false;
@@ -1572,12 +1542,12 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // UI HELPERS
+  // UI HELPERS — charte HUB
   // ════════════════════════════════════════════════════════════════════════
   Widget _segmentedType() {
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: ThixPolicy.surfaceSoft, borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
+      decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
           _segItem(_t('cp_tab_post'), 0, Icons.article_rounded),
@@ -1591,28 +1561,30 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   Widget _segItem(String label, int mode, IconData icon) {
     final sel = _postTypeMode == mode;
     return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _postTypeMode = mode),
-        borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() => _postTypeMode = mode);
+        },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: sel ? ThixPolicy.card : Colors.transparent,
-            borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-            boxShadow: sel ? ThixPolicy.shadowSoft(opacity: 0.08) : null,
+            color: sel ? _Ui.bg(context) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: sel ? _Ui.line(context) : Colors.transparent),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 15, color: sel ? ThixPolicy.primary : ThixPolicy.textMuted),
+              Icon(icon, size: 15, color: sel ? _Ui.text(context) : _Ui.grey(context)),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: ThixPolicy.labelStyle.copyWith(fontWeight: sel ? ThixPolicy.bold : ThixPolicy.medium, color: sel ? ThixPolicy.primary : ThixPolicy.textMuted),
-                ),
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, fontWeight: sel ? FontWeight.w800 : FontWeight.w500,
+                        color: sel ? _Ui.text(context) : _Ui.grey(context))),
               ),
             ],
           ),
@@ -1624,31 +1596,38 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
   Widget _formatBtn({required Widget child, required VoidCallback onTap, required String tooltip}) {
     return Tooltip(
       message: tooltip,
-      child: InkWell(
+      child: GestureDetector(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(ThixPolicy.rXs),
         child: Container(
           width: 32,
           height: 32,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: ThixPolicy.card, borderRadius: BorderRadius.circular(ThixPolicy.rXs), border: Border.all(color: ThixPolicy.border)),
+          decoration: BoxDecoration(
+            color: _Ui.bg(context),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: _Ui.line(context)),
+          ),
           child: child,
         ),
       ),
     );
   }
 
-  Widget _mediaBtn(IconData icon, VoidCallback onTap, Color color, String tooltip) {
+  // 🎛️ Bouton média circulaire — comme les pilules du strip HUB (soft / 40).
+  Widget _mediaBtn(IconData icon, VoidCallback onTap, String tooltip, {bool active = false}) {
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        onTap: (_isUploading || _isRecording) ? null : onTap,
-        borderRadius: BorderRadius.circular(ThixPolicy.rXl),
+      child: GestureDetector(
+        onTap: (_isUploading || _isRecording && !active) ? null : onTap,
         child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(color: ThixPolicy.card, shape: BoxShape.circle, border: Border.all(color: color.withOpacity(0.28), width: 1.3)),
-          child: Icon(icon, size: 19, color: color),
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: active ? _Ui.live.withValues(alpha: 0.10) : _Ui.soft(context),
+            shape: BoxShape.circle,
+            border: active ? Border.all(color: _Ui.live.withValues(alpha: 0.35)) : null,
+          ),
+          child: Icon(icon, size: 18, color: active ? _Ui.live : _Ui.text(context)),
         ),
       ),
     );
@@ -1660,9 +1639,9 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       children: [
         Row(
           children: [
-            const Icon(Icons.local_offer_outlined, size: 14, color: ThixPolicy.textMuted),
+            Icon(Icons.local_offer_outlined, size: 14, color: _Ui.grey(context)),
             const SizedBox(width: 6),
-            Text(_t('cp_badges'), style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textMuted, fontWeight: ThixPolicy.semiBold)),
+            Text(_t('cp_badges'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _Ui.grey(context))),
           ],
         ),
         const SizedBox(height: 6),
@@ -1684,10 +1663,10 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                       decoration: BoxDecoration(
-                        color: _selectedBadge?.key == b.key ? b.color.withOpacity(0.14) : ThixPolicy.card,
-                        borderRadius: BorderRadius.circular(ThixPolicy.rXl),
+                        color: _selectedBadge?.key == b.key ? b.color.withValues(alpha: 0.12) : _Ui.bg(context),
+                        borderRadius: BorderRadius.circular(999),
                         border: Border.all(
-                          color: _selectedBadge?.key == b.key ? b.color : b.color.withOpacity(0.35),
+                          color: _selectedBadge?.key == b.key ? b.color : _Ui.line(context),
                           width: _selectedBadge?.key == b.key ? 1.8 : 1.2,
                         ),
                       ),
@@ -1696,10 +1675,8 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                         children: [
                           Icon(b.icon, size: 13, color: b.color),
                           const SizedBox(width: 5),
-                          Text(
-                            _t(b.labelKey),
-                            style: ThixPolicy.labelStyle.copyWith(color: b.color, fontWeight: FontWeight.w900, letterSpacing: 0.5, fontSize: 11),
-                          ),
+                          Text(_t(b.labelKey),
+                              style: TextStyle(color: b.color, fontWeight: FontWeight.w900, letterSpacing: 0.5, fontSize: 11)),
                         ],
                       ),
                     ),
@@ -1717,19 +1694,15 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: b.color,
-        borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-        border: Border.all(color: Colors.white.withOpacity(0.9), width: 1.4),
-        boxShadow: ThixPolicy.shadowSoft(opacity: 0.25),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.4),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(b.icon, size: 14, color: Colors.white),
           const SizedBox(width: 6),
-          Text(
-            _t(b.labelKey),
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.9),
-          ),
+          Text(_t(b.labelKey), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.9)),
         ],
       ),
     );
@@ -1738,11 +1711,11 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 
   Widget _counterRing(int len, int max) {
     final frac = (len / max).clamp(0.0, 1.0);
-    final color = len >= max ? ThixPolicy.danger : (frac > 0.85 ? ThixPolicy.gold : ThixPolicy.primary);
+    final color = len >= max ? _Ui.live : (frac > 0.85 ? _kGold : _Ui.text(context));
     return SizedBox(
       width: 20,
       height: 20,
-      child: CircularProgressIndicator(value: frac, strokeWidth: 2.4, backgroundColor: ThixPolicy.border, color: color),
+      child: CircularProgressIndicator(value: frac, strokeWidth: 2.4, backgroundColor: _Ui.line(context), color: color),
     );
   }
 
@@ -1758,19 +1731,18 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
         margin: const EdgeInsets.only(top: 8),
         constraints: const BoxConstraints(maxHeight: 280),
         decoration: BoxDecoration(
-          color: ThixPolicy.card,
-          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-          border: Border.all(color: ThixPolicy.border),
-          boxShadow: ThixPolicy.shadowSoft(opacity: 0.08),
+          color: _Ui.bg(context),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _Ui.line(context)),
         ),
         child: ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 4),
           children: [
             if (_loadingSuggestions && isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: ThixPolicy.primary))),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.text(context)))),
               ),
             if (isMention)
               for (final u in _mentionSuggestions)
@@ -1778,17 +1750,18 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                   dense: true,
                   leading: CircleAvatar(
                     radius: 18,
-                    backgroundColor: ThixPolicy.surfaceSoft,
+                    backgroundColor: _Ui.soft(context),
                     backgroundImage: (u['avatar_url']?.toString() ?? '').isNotEmpty ? NetworkImage(u['avatar_url'].toString()) : null,
-                    child: (u['avatar_url']?.toString() ?? '').isEmpty ? const Icon(Icons.person, size: 18, color: ThixPolicy.textMuted) : null,
+                    child: (u['avatar_url']?.toString() ?? '').isEmpty ? Icon(Icons.person, size: 18, color: _Ui.grey(context)) : null,
                   ),
                   title: Text(
                     u['display_name']?.toString() ?? u['full_name']?.toString() ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.semiBold),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(context)),
                   ),
-                  subtitle: Text('@${_handleOf(u)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textMuted)),
+                  subtitle: Text('@${_handleOf(u)}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
                   onTap: () => _applyMention(u),
                 ),
             if (!isMention)
@@ -1797,11 +1770,11 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                   dense: true,
                   leading: Container(
                     padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(color: ThixPolicy.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                    child: const Icon(Icons.tag_rounded, size: 16, color: ThixPolicy.primary),
+                    decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(8)),
+                    child: Icon(Icons.tag_rounded, size: 16, color: _Ui.text(context)),
                   ),
-                  title: Text('#${h.tag}', style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.semiBold)),
-                  subtitle: Text(_plural('cp_posts', h.count), style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textMuted)),
+                  title: Text('#${h.tag}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+                  subtitle: Text(_plural('cp_posts', h.count), style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
                   onTap: () => _applyHashtag(h),
                 ),
           ],
@@ -1816,16 +1789,22 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
     final hasBg = _canHaveBgColor && _hasBgColor;
     final mbUnit = _t('cp_unit_mb');
 
-    return WillPopScope(
-      onWillPop: _attemptClose,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final ok = await _attemptClose();
+        if (ok && mounted) Navigator.pop(context);
+      },
       child: Scaffold(
-        backgroundColor: ThixPolicy.surfaceSoft,
+        backgroundColor: _Ui.bg(context),
         appBar: AppBar(
-          backgroundColor: ThixPolicy.card,
+          backgroundColor: _Ui.bg(context),
           elevation: 0,
           scrolledUnderElevation: 0,
+          shape: Border(bottom: BorderSide(color: _Ui.line(context))),
           leading: IconButton(
-            icon: const Icon(Icons.close_rounded, color: ThixPolicy.textMain),
+            icon: Icon(Icons.close_rounded, color: _Ui.text(context)),
             onPressed: _isUploading
                 ? null
                 : () async {
@@ -1834,7 +1813,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
           ),
           title: Text(
             _postTypeMode == 1 ? _t('cp_title_poll') : _postTypeMode == 2 ? _t('cp_title_challenge') : _t('cp_title_post'),
-            style: ThixPolicy.h3Style.copyWith(fontWeight: ThixPolicy.bold, fontSize: 17, color: ThixPolicy.textMain),
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _Ui.text(context)),
           ),
           actions: [
             Padding(
@@ -1842,20 +1821,22 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
               child: TextButton(
                 onPressed: (_isUploading || _isRecording) ? null : _publishPost,
                 style: TextButton.styleFrom(
-                  backgroundColor: ThixPolicy.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: _Ui.text(context),
+                  foregroundColor: _Ui.bg(context),
+                  disabledBackgroundColor: _Ui.soft(context),
+                  disabledForegroundColor: _Ui.grey(context),
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rXl)),
+                  shape: const StadiumBorder(),
                 ),
                 child: _isUploading
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : Text(_t('cp_publish'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.bg(context)))
+                    : Text(_t('cp_publish'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
               ),
             ),
           ],
         ),
         body: _isLoadingLimits
-            ? const Center(child: CircularProgressIndicator(color: ThixPolicy.primary))
+            ? Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: _Ui.text(context)))
             : FadeTransition(
                 opacity: _fadeAnimation,
                 child: Column(
@@ -1866,46 +1847,63 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // ── Auteur + visibilité (pilule soft comme le strip HUB) ──
                             Row(
                               children: [
-                                CircleAvatar(
-                                  radius: 22,
-                                  backgroundColor: ThixPolicy.surfaceSoft,
-                                  backgroundImage: (_authorAvatar ?? '').isNotEmpty ? CachedNetworkImageProvider(_authorAvatar!) : null,
-                                  child: (_authorAvatar ?? '').isEmpty ? const Icon(Icons.person, color: ThixPolicy.textMuted) : null,
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: _Ui.line(context))),
+                                  child: ClipOval(
+                                    child: (_authorAvatar ?? '').isNotEmpty
+                                        ? CachedNetworkImage(
+                                            imageUrl: _authorAvatar!,
+                                            fit: BoxFit.cover,
+                                            placeholder: (_, __) => Container(color: _Ui.soft(context)),
+                                            errorWidget: (_, __, ___) => Container(color: _Ui.soft(context), child: Icon(Icons.person_rounded, size: 20, color: _Ui.grey(context))),
+                                          )
+                                        : Container(color: _Ui.soft(context), child: Icon(Icons.person_rounded, size: 20, color: _Ui.grey(context))),
+                                  ),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(_displayName, style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold)),
+                                      Text(_displayName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _Ui.text(context))),
                                       const SizedBox(height: 2),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(color: ThixPolicy.gold.withOpacity(0.12), borderRadius: BorderRadius.circular(6)),
-                                        child: Text(_userTier.toUpperCase(), style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w900, color: ThixPolicy.gold, letterSpacing: 0.6)),
+                                        decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(6)),
+                                        child: Text(_userTier.toUpperCase(),
+                                            style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w900, color: _Ui.grey(context), letterSpacing: 0.6)),
                                       ),
                                     ],
                                   ),
                                 ),
                                 PopupMenuButton<bool>(
                                   tooltip: _t('cp_visibility'),
+                                  color: _Ui.bg(context),
+                                  surfaceTintColor: _Ui.bg(context),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: _Ui.line(context))),
                                   onSelected: (v) => setState(() => _isPublic = v),
                                   itemBuilder: (_) => [
-                                    PopupMenuItem(value: true, child: Row(children: [const Icon(Icons.public_rounded, size: 18), const SizedBox(width: 8), Text(_t('cp_public'))])),
-                                    PopupMenuItem(value: false, child: Row(children: [const Icon(Icons.group_rounded, size: 18), const SizedBox(width: 8), Text(_t('cp_contacts'))])),
+                                    PopupMenuItem(value: true, child: Row(children: [Icon(Icons.public_rounded, size: 18, color: _Ui.text(context)), const SizedBox(width: 8), Text(_t('cp_public'), style: TextStyle(fontSize: 13, color: _Ui.text(context)))])),
+                                    PopupMenuItem(value: false, child: Row(children: [Icon(Icons.group_rounded, size: 18, color: _Ui.text(context)), const SizedBox(width: 8), Text(_t('cp_contacts'), style: TextStyle(fontSize: 13, color: _Ui.text(context)))])),
                                   ],
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                    decoration: BoxDecoration(color: ThixPolicy.surfaceSoft, borderRadius: BorderRadius.circular(ThixPolicy.rSm), border: Border.all(color: ThixPolicy.border)),
+                                    height: 34,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(999)),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(_isPublic ? Icons.public_rounded : Icons.group_rounded, size: 15, color: ThixPolicy.textSecondary),
+                                        Icon(_isPublic ? Icons.public_rounded : Icons.group_rounded, size: 15, color: _Ui.text(context)),
                                         const SizedBox(width: 6),
-                                        Text(_isPublic ? _t('cp_public') : _t('cp_contacts_short'), style: ThixPolicy.captionStyle.copyWith(fontWeight: ThixPolicy.bold)),
-                                        const Icon(Icons.arrow_drop_down_rounded, size: 18, color: ThixPolicy.textMuted),
+                                        Text(_isPublic ? _t('cp_public') : _t('cp_contacts_short'),
+                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context))),
+                                        Icon(Icons.arrow_drop_down_rounded, size: 18, color: _Ui.grey(context)),
                                       ],
                                     ),
                                   ),
@@ -1926,38 +1924,40 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                               Container(
                                 margin: const EdgeInsets.only(bottom: 12),
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                decoration: BoxDecoration(color: ThixPolicy.danger.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(ThixPolicy.rSm), border: Border.all(color: ThixPolicy.danger.withOpacity(0.15))),
+                                decoration: BoxDecoration(
+                                  color: _Ui.live.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: _Ui.live.withValues(alpha: 0.25)),
+                                ),
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Icon(Icons.error_outline_rounded, size: 16, color: ThixPolicy.danger),
+                                    const Icon(Icons.error_outline_rounded, size: 16, color: _Ui.live),
                                     const SizedBox(width: 8),
                                     Expanded(
-                                      child: SelectableText(
-                                        _errorMessage!,
-                                        style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.danger),
-                                      ),
+                                      child: SelectableText(_errorMessage!, style: const TextStyle(fontSize: 13, color: _Ui.live)),
                                     ),
                                   ],
                                 ),
                               ),
 
+                            // ── Barre de formatage (soft, boutons blancs bordés) ──
                             if (_postTypeMode != 2 && !_hasBgColor) ...[
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                decoration: BoxDecoration(color: ThixPolicy.surfaceSoft, borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
+                                decoration: BoxDecoration(color: _Ui.soft(context), borderRadius: BorderRadius.circular(14)),
                                 child: Row(
                                   children: [
-                                    _formatBtn(child: Text('B', style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold)), onTap: _applyBold, tooltip: _t('cp_bold')),
+                                    _formatBtn(child: Text('B', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))), onTap: _applyBold, tooltip: _t('cp_bold')),
                                     const SizedBox(width: 8),
-                                    _formatBtn(child: Text('I', style: ThixPolicy.labelStyle.copyWith(fontStyle: FontStyle.italic, fontWeight: ThixPolicy.bold)), onTap: _applyItalic, tooltip: _t('cp_italic')),
-                                    Container(width: 1, height: 18, color: ThixPolicy.border, margin: const EdgeInsets.symmetric(horizontal: 10)),
+                                    _formatBtn(child: Text('I', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, fontWeight: FontWeight.w800, color: _Ui.text(context))), onTap: _applyItalic, tooltip: _t('cp_italic')),
+                                    Container(width: 1, height: 18, color: _Ui.line(context), margin: const EdgeInsets.symmetric(horizontal: 10)),
                                     for (final color in _textColors)
                                       Padding(
                                         padding: const EdgeInsetsDirectional.only(end: 7),
                                         child: GestureDetector(
                                           onTap: () => _applyColor(color),
-                                          child: Container(width: 18, height: 18, decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: ThixPolicy.card, width: 2))),
+                                          child: Container(width: 18, height: 18, decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: _Ui.bg(context), width: 2))),
                                         ),
                                       ),
                                   ],
@@ -1966,12 +1966,13 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                               const SizedBox(height: 12),
                             ],
 
+                            // ── Éditeur (blanc bordé, hint gris — comme composer) ──
                             Container(
                               width: double.infinity,
                               decoration: BoxDecoration(
-                                color: hasBg ? _selectedBgColor : ThixPolicy.card,
-                                borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-                                border: Border.all(color: hasBg ? Colors.transparent : ThixPolicy.border),
+                                color: hasBg ? _selectedBgColor : _Ui.bg(context),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: hasBg ? Colors.transparent : _Ui.line(context)),
                               ),
                               padding: hasBg ? const EdgeInsets.symmetric(horizontal: 20, vertical: 40) : const EdgeInsets.all(15),
                               alignment: hasBg ? Alignment.center : AlignmentDirectional.topStart,
@@ -1990,15 +1991,16 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                     minLines: _postTypeMode == 2 ? 2 : (hasBg ? null : 6),
                                     maxLines: hasBg ? null : 14,
                                     textAlign: hasBg ? TextAlign.center : TextAlign.start,
-                                    style: ThixPolicy.bodyStyle.copyWith(
-                                      color: hasBg ? Colors.white : ThixPolicy.textMain,
+                                    cursorColor: hasBg ? Colors.white : _Ui.text(context),
+                                    style: TextStyle(
+                                      color: hasBg ? Colors.white : _Ui.text(context),
                                       fontSize: hasBg ? 22 : 15,
-                                      fontWeight: hasBg ? ThixPolicy.bold : ThixPolicy.regular,
+                                      fontWeight: hasBg ? FontWeight.w700 : FontWeight.w400,
                                       height: 1.45,
                                     ),
                                     decoration: InputDecoration(
                                       hintText: _postTypeMode == 1 ? _t('cp_hint_poll') : _postTypeMode == 2 ? _t('cp_hint_challenge') : _t('cp_hint_post'),
-                                      hintStyle: ThixPolicy.bodyStyle.copyWith(color: hasBg ? Colors.white70 : ThixPolicy.textSecondary),
+                                      hintStyle: TextStyle(fontSize: 14, color: hasBg ? Colors.white70 : _Ui.grey(context)),
                                       border: InputBorder.none,
                                       isCollapsed: true,
                                       counterText: "",
@@ -2029,21 +2031,26 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                 ),
                               ),
 
+                            // ── Enregistrement (pilule live comme « X Live » du HUB) ──
                             if (_isRecording)
                               Container(
                                 margin: const EdgeInsets.only(top: 12),
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                decoration: BoxDecoration(color: ThixPolicy.danger.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(ThixPolicy.rMd), border: Border.all(color: ThixPolicy.danger.withOpacity(0.2))),
+                                decoration: BoxDecoration(
+                                  color: _Ui.live.withValues(alpha: 0.10),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: _Ui.live.withValues(alpha: 0.35)),
+                                ),
                                 child: Row(
                                   children: [
-                                    const Icon(Icons.mic, color: ThixPolicy.danger, size: 20),
+                                    const Icon(Icons.mic, color: _Ui.live, size: 20),
                                     const SizedBox(width: 12),
                                     Text(
                                       _t('cp_recording', args: ['${_recordDuration ~/ 60}:${(_recordDuration % 60).toString().padLeft(2, '0')}']),
-                                      style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.danger, fontWeight: ThixPolicy.bold),
+                                      style: const TextStyle(fontSize: 13, color: _Ui.live, fontWeight: FontWeight.w800),
                                     ),
                                     const Spacer(),
-                                    GestureDetector(onTap: _stopRecording, child: const Icon(Icons.stop_circle_rounded, color: ThixPolicy.danger, size: 30)),
+                                    GestureDetector(onTap: _stopRecording, child: const Icon(Icons.stop_circle_rounded, color: _Ui.live, size: 30)),
                                   ],
                                 ),
                               )
@@ -2051,12 +2058,12 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                               Container(
                                 margin: const EdgeInsets.only(top: 12),
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                decoration: BoxDecoration(color: ThixPolicy.card, borderRadius: BorderRadius.circular(ThixPolicy.rMd), border: Border.all(color: ThixPolicy.border)),
+                                decoration: BoxDecoration(color: _Ui.bg(context), borderRadius: BorderRadius.circular(16), border: Border.all(color: _Ui.line(context))),
                                 child: Row(
                                   children: [
                                     Expanded(child: _InlineAudioPlayer(audioPath: _localAudioPath!)),
                                     IconButton(
-                                      icon: const Icon(Icons.delete_outline_rounded, color: ThixPolicy.textSecondary, size: 20),
+                                      icon: Icon(Icons.delete_outline_rounded, color: _Ui.grey(context), size: 20),
                                       onPressed: () => setState(() {
                                         _audioBytes = null;
                                         _localAudioPath = null;
@@ -2079,17 +2086,18 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                         margin: const EdgeInsetsDirectional.only(end: 9),
                                         width: 30,
                                         height: 30,
-                                        decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: sel ? ThixPolicy.textMain : ThixPolicy.borderStrong, width: sel ? 2.2 : 1.3)),
-                                        child: c == Colors.transparent ? const Icon(Icons.format_color_reset_rounded, size: 15, color: Colors.black45) : null,
+                                        decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: sel ? _Ui.text(context) : _Ui.line(context), width: sel ? 2.2 : 1.3)),
+                                        child: c == Colors.transparent ? Icon(Icons.format_color_reset_rounded, size: 15, color: _Ui.grey(context)) : null,
                                       ),
                                     );
                                   }).toList(),
                                 ),
                               ),
 
+                            // ── Sondage ──
                             if (_postTypeMode == 1) ...[
                               const SizedBox(height: 16),
-                              Text(_t('cp_poll_options'), style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold)),
+                              Text(_t('cp_poll_options'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))),
                               const SizedBox(height: 8),
                               ..._pollOptionControllers.asMap().entries.map((e) {
                                 return Padding(
@@ -2100,20 +2108,22 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                         child: TextField(
                                           controller: e.value,
                                           maxLength: _maxPollOptionLength,
-                                          style: ThixPolicy.bodyStyle.copyWith(fontSize: 13.5),
+                                          cursorColor: _Ui.text(context),
+                                          style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
                                           decoration: InputDecoration(
                                             hintText: _t('cp_poll_option', args: ['${e.key + 1}']),
+                                            hintStyle: TextStyle(fontSize: 13, color: _Ui.grey(context)),
                                             filled: true,
-                                            fillColor: ThixPolicy.card,
-                                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm), borderSide: BorderSide.none),
-                                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                            fillColor: _Ui.soft(context),
+                                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+                                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                                             counterText: '',
                                           ),
                                         ),
                                       ),
                                       if (e.key > 1)
                                         IconButton(
-                                          icon: const Icon(Icons.remove_circle_outline, color: ThixPolicy.danger, size: 20),
+                                          icon: const Icon(Icons.remove_circle_outline, color: _Ui.live, size: 20),
                                           onPressed: () {
                                             setState(() {
                                               _pollOptionControllers[e.key].dispose();
@@ -2128,23 +2138,26 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                               if (_pollOptionControllers.length < _maxPollOptions)
                                 TextButton.icon(
                                   onPressed: () => setState(() => _pollOptionControllers.add(TextEditingController())),
-                                  icon: const Icon(Icons.add_circle_outline, size: 17),
-                                  label: Text(_t('cp_poll_add'), style: ThixPolicy.labelStyle),
+                                  icon: Icon(Icons.add_circle_outline, size: 17, color: _Ui.text(context)),
+                                  label: Text(_t('cp_poll_add'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(context))),
                                 ),
                               const SizedBox(height: 10),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                                decoration: BoxDecoration(color: ThixPolicy.card, borderRadius: BorderRadius.circular(ThixPolicy.rSm), border: Border.all(color: ThixPolicy.border)),
+                                decoration: BoxDecoration(color: _Ui.bg(context), borderRadius: BorderRadius.circular(14), border: Border.all(color: _Ui.line(context))),
                                 child: SwitchListTile(
                                   contentPadding: EdgeInsets.zero,
-                                  title: Text(_t('cp_poll_multiple'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                                  title: Text(_t('cp_poll_multiple'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(context))),
                                   value: _pollMultiple,
-                                  activeColor: ThixPolicy.primary,
+                                  activeColor: _Ui.bg(context),
+                                  activeTrackColor: _Ui.text(context),
+                                  inactiveTrackColor: _Ui.line(context),
+                                  inactiveThumbColor: _Ui.grey(context),
                                   onChanged: (v) => setState(() => _pollMultiple = v),
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              Text(_t('cp_poll_duration'), style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold)),
+                              Text(_t('cp_poll_duration'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))),
                               const SizedBox(height: 6),
                               Row(
                                 children: [
@@ -2152,20 +2165,23 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                     Expanded(
                                       child: Padding(
                                         padding: const EdgeInsetsDirectional.only(end: 8),
-                                        child: InkWell(
+                                        child: GestureDetector(
                                           onTap: () => setState(() => _pollDurationDays = d),
-                                          borderRadius: BorderRadius.circular(ThixPolicy.rSm),
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(vertical: 10),
                                             decoration: BoxDecoration(
-                                              color: _pollDurationDays == d ? ThixPolicy.primary : ThixPolicy.card,
-                                              borderRadius: BorderRadius.circular(ThixPolicy.rSm),
-                                              border: Border.all(color: _pollDurationDays == d ? ThixPolicy.primary : ThixPolicy.border),
+                                              color: _pollDurationDays == d ? _Ui.text(context) : _Ui.bg(context),
+                                              borderRadius: BorderRadius.circular(999),
+                                              border: Border.all(color: _pollDurationDays == d ? _Ui.text(context) : _Ui.line(context)),
                                             ),
                                             child: Text(
                                               d == 7 ? _t('cp_poll_week') : _t(d == 1 ? 'cp_poll_day' : 'cp_poll_days', args: ['$d']),
                                               textAlign: TextAlign.center,
-                                              style: ThixPolicy.labelStyle.copyWith(color: _pollDurationDays == d ? Colors.white : ThixPolicy.textMain, fontWeight: ThixPolicy.semiBold),
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                color: _pollDurationDays == d ? _Ui.bg(context) : _Ui.text(context),
+                                                fontWeight: _pollDurationDays == d ? FontWeight.w800 : FontWeight.w600,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -2176,21 +2192,24 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                               ),
                             ],
 
+                            // ── Challenge ──
                             if (_postTypeMode == 2) ...[
                               const SizedBox(height: 16),
-                              Text(_t('cp_ch_desc'), style: ThixPolicy.labelStyle.copyWith(fontWeight: ThixPolicy.bold)),
+                              Text(_t('cp_ch_desc'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))),
                               const SizedBox(height: 8),
                               TextField(
                                 controller: _challengeDescController,
                                 minLines: 3,
                                 maxLines: 5,
                                 maxLength: 2000,
-                                style: ThixPolicy.bodyStyle.copyWith(fontSize: 13.5),
+                                cursorColor: _Ui.text(context),
+                                style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
                                 decoration: InputDecoration(
                                   hintText: _t('cp_ch_desc_hint'),
+                                  hintStyle: TextStyle(fontSize: 13, color: _Ui.grey(context)),
                                   filled: true,
-                                  fillColor: ThixPolicy.card,
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd), borderSide: BorderSide.none),
+                                  fillColor: _Ui.soft(context),
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                                   contentPadding: const EdgeInsets.all(14),
                                   counterText: '',
                                 ),
@@ -2199,13 +2218,15 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                               TextField(
                                 controller: _challengeRewardController,
                                 maxLength: 500,
-                                style: ThixPolicy.bodyStyle.copyWith(fontSize: 13.5),
+                                cursorColor: _Ui.text(context),
+                                style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
                                 decoration: InputDecoration(
                                   hintText: _t('cp_ch_reward'),
+                                  hintStyle: TextStyle(fontSize: 13, color: _Ui.grey(context)),
                                   filled: true,
-                                  fillColor: ThixPolicy.card,
-                                  prefixIcon: const Icon(Icons.card_giftcard_rounded, size: 18, color: ThixPolicy.gold),
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd), borderSide: BorderSide.none),
+                                  fillColor: _Ui.soft(context),
+                                  prefixIcon: Icon(Icons.card_giftcard_rounded, size: 18, color: _Ui.grey(context)),
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
                                   counterText: '',
                                 ),
@@ -2216,21 +2237,22 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                 keyboardType: TextInputType.number,
                                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                                 maxLength: 6,
-                                style: ThixPolicy.bodyStyle.copyWith(fontSize: 13.5),
+                                cursorColor: _Ui.text(context),
+                                style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
                                 decoration: InputDecoration(
                                   hintText: _t('cp_ch_max'),
+                                  hintStyle: TextStyle(fontSize: 13, color: _Ui.grey(context)),
                                   filled: true,
-                                  fillColor: ThixPolicy.card,
-                                  prefixIcon: const Icon(Icons.groups_rounded, size: 18, color: ThixPolicy.primary),
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd), borderSide: BorderSide.none),
+                                  fillColor: _Ui.soft(context),
+                                  prefixIcon: Icon(Icons.groups_rounded, size: 18, color: _Ui.grey(context)),
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
                                   counterText: '',
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              TextButton.icon(
-                                style: TextButton.styleFrom(backgroundColor: ThixPolicy.card, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm))),
-                                onPressed: () async {
+                              GestureDetector(
+                                onTap: () async {
                                   final picked = await showDatePicker(
                                     context: context,
                                     initialDate: _challengeEndDate ?? DateTime.now().add(const Duration(days: 7)),
@@ -2247,15 +2269,27 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                     });
                                   }
                                 },
-                                icon: const Icon(Icons.calendar_today_rounded, size: 15, color: ThixPolicy.primary),
-                                label: Text(
-                                  _challengeEndDate == null
-                                      ? _t('cp_ch_pick')
-                                      : _t('cp_ch_end', args: [
-                                          '${_challengeEndDate!.day}/${_challengeEndDate!.month}/${_challengeEndDate!.year}',
-                                          '${_challengeEndDate!.hour.toString().padLeft(2, '0')}:${_challengeEndDate!.minute.toString().padLeft(2, '0')}'
-                                        ]),
-                                  style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.primary, fontWeight: ThixPolicy.semiBold),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                  decoration: BoxDecoration(color: _Ui.bg(context), borderRadius: BorderRadius.circular(999), border: Border.all(color: _Ui.line(context))),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.calendar_today_rounded, size: 15, color: _Ui.text(context)),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          _challengeEndDate == null
+                                              ? _t('cp_ch_pick')
+                                              : _t('cp_ch_end', args: [
+                                                  '${_challengeEndDate!.day}/${_challengeEndDate!.month}/${_challengeEndDate!.year}',
+                                                  '${_challengeEndDate!.hour.toString().padLeft(2, '0')}:${_challengeEndDate!.minute.toString().padLeft(2, '0')}'
+                                                ]),
+                                          style: TextStyle(fontSize: 13, color: _Ui.text(context), fontWeight: FontWeight.w700),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                               if (_challengeEndDate != null)
@@ -2263,11 +2297,12 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                   padding: const EdgeInsets.only(top: 8),
                                   child: Text(
                                     _t('cp_ch_countdown', args: ['${_challengeEndDate!.difference(DateTime.now()).inDays}']),
-                                    style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.gold, fontWeight: ThixPolicy.bold),
+                                    style: TextStyle(fontSize: 11, color: _Ui.grey(context), fontWeight: FontWeight.w700),
                                   ),
                                 ),
                             ],
 
+                            // ── Médias joints ──
                             if (_images.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 14),
@@ -2278,7 +2313,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                     for (int i = 0; i < _images.length; i++)
                                       Stack(
                                         children: [
-                                          ClipRRect(borderRadius: BorderRadius.circular(ThixPolicy.rSm), child: Image.memory(_images[i].bytes, width: 92, height: 92, fit: BoxFit.cover)),
+                                          ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(_images[i].bytes, width: 92, height: 92, fit: BoxFit.cover)),
                                           Positioned(
                                             left: 4,
                                             bottom: 4,
@@ -2311,7 +2346,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                                     for (int i = 0; i < _videos.length; i++)
                                       Stack(
                                         children: [
-                                          Container(width: 92, height: 92, decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(ThixPolicy.rSm)), child: const Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30))),
+                                          Container(width: 92, height: 92, decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(12)), child: const Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30))),
                                           Positioned(
                                             left: 4,
                                             bottom: 4,
@@ -2340,45 +2375,59 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
                       ),
                     ),
 
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                      decoration: BoxDecoration(color: ThixPolicy.card, border: Border(top: BorderSide(color: ThixPolicy.border.withOpacity(0.6)))),
-                      child: SafeArea(
-                        top: false,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
+                    // ── Barre d'action en VERRE DÉPOLI (identique à _buildBottomNav) ──
+                    ClipRect(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                          decoration: BoxDecoration(
+                            color: _Ui.bg(context).withValues(alpha: 0.82),
+                            border: Border(top: BorderSide(color: _Ui.line(context))),
+                          ),
+                          child: SafeArea(
+                            top: false,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                _mediaBtn(Icons.photo_rounded, _pickImages, ThixPolicy.success, _t('cp_photos')),
-                                _mediaBtn(Icons.videocam_rounded, _pickVideos, ThixPolicy.danger, _t('cp_videos')),
-                                _mediaBtn(Icons.photo_camera_rounded, _pickCamera, ThixPolicy.primary, _t('cp_camera')),
-                                _mediaBtn(_isRecording ? Icons.stop_circle_rounded : Icons.mic_rounded, _isRecording ? _stopRecording : _startRecording, ThixPolicy.gold, _t('cp_audio')),
-                                const Spacer(),
-                                _counterRing(textLen, _maxTextLength),
-                                const SizedBox(width: 6),
-                                Text('$textLen/$_maxTextLength', style: ThixPolicy.captionStyle.copyWith(fontWeight: ThixPolicy.bold, color: textLen >= _maxTextLength ? ThixPolicy.danger : ThixPolicy.textMuted)),
+                                Row(
+                                  children: [
+                                    _mediaBtn(Icons.photo_rounded, _pickImages, _t('cp_photos')),
+                                    const SizedBox(width: 8),
+                                    _mediaBtn(Icons.videocam_rounded, _pickVideos, _t('cp_videos')),
+                                    const SizedBox(width: 8),
+                                    _mediaBtn(Icons.photo_camera_rounded, _pickCamera, _t('cp_camera')),
+                                    const SizedBox(width: 8),
+                                    _mediaBtn(_isRecording ? Icons.stop_circle_rounded : Icons.mic_rounded, _isRecording ? _stopRecording : _startRecording, _t('cp_audio'), active: _isRecording),
+                                    const Spacer(),
+                                    _counterRing(textLen, _maxTextLength),
+                                    const SizedBox(width: 6),
+                                    Text('$textLen/$_maxTextLength',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: textLen >= _maxTextLength ? _Ui.live : _Ui.grey(context))),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 50,
+                                  child: ElevatedButton(
+                                    onPressed: (_isUploading || _isRecording) ? null : _publishPost,
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: _Ui.text(context),
+                                      foregroundColor: _Ui.bg(context),
+                                      disabledBackgroundColor: _Ui.soft(context),
+                                      disabledForegroundColor: _Ui.grey(context),
+                                      shape: const StadiumBorder(),
+                                      elevation: 0,
+                                    ),
+                                    child: _isUploading
+                                        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.bg(context)))
+                                        : Text(_t('cp_publish'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                                  ),
+                                ),
                               ],
                             ),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 50,
-                              child: ElevatedButton(
-                                onPressed: (_isUploading || _isRecording) ? null : _publishPost,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: ThixPolicy.primary,
-                                  foregroundColor: Colors.white,
-                                  disabledBackgroundColor: ThixPolicy.surfaceStrong,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rXl)),
-                                  elevation: 0,
-                                ),
-                                child: _isUploading
-                                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                    : Text(_t('cp_publish'), style: ThixPolicy.buttonText),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -2391,7 +2440,7 @@ class _CreatePostPageState extends ConsumerState<CreatePostPage> with TickerProv
 }
 
 // ============================================================================
-// LECTEUR AUDIO INLINE
+// LECTEUR AUDIO INLINE — charte HUB (cercle noir, slider neutre)
 // ============================================================================
 class _InlineAudioPlayer extends StatefulWidget {
   final String audioPath;
@@ -2457,12 +2506,23 @@ class _InlineAudioPlayerState extends State<_InlineAudioPlayer> {
               _player.resume();
             }
           },
-          child: Container(width: 32, height: 32, decoration: const BoxDecoration(color: ThixPolicy.primary, shape: BoxShape.circle), child: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 20)),
+          child: Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(color: _Ui.text(context), shape: BoxShape.circle),
+            child: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: _Ui.bg(context), size: 20),
+          ),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: SliderTheme(
-            data: const SliderThemeData(trackHeight: 2, thumbShape: RoundSliderThumbShape(enabledThumbRadius: 6), activeTrackColor: ThixPolicy.primary, inactiveTrackColor: ThixPolicy.border, thumbColor: ThixPolicy.primary),
+            data: SliderThemeData(
+              trackHeight: 2,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              activeTrackColor: _Ui.text(context),
+              inactiveTrackColor: _Ui.line(context),
+              thumbColor: _Ui.text(context),
+            ),
             child: Slider(
               min: 0,
               max: _duration.inMilliseconds.toDouble() > 0 ? _duration.inMilliseconds.toDouble() : 1.0,
@@ -2472,7 +2532,10 @@ class _InlineAudioPlayerState extends State<_InlineAudioPlayer> {
           ),
         ),
         const SizedBox(width: 8),
-        Text(_formatDuration(_duration.inSeconds > 0 && !_isPlaying && _position.inSeconds == 0 ? _duration : _position), style: ThixPolicy.captionStyle.copyWith(fontWeight: ThixPolicy.bold, color: ThixPolicy.textMain)),
+        Text(
+          _formatDuration(_duration.inSeconds > 0 && !_isPlaying && _position.inSeconds == 0 ? _duration : _position),
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _Ui.text(context)),
+        ),
       ],
     );
   }
