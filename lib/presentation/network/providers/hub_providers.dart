@@ -11,7 +11,8 @@ final hubExternalApisServiceProvider = Provider<HubExternalApisService>((ref) {
   return HubExternalApisService();
 });
 
-final hubMatchesProvider = FutureProvider.autoDispose<List<HubMatch>>((ref) async {
+final hubMatchesProvider =
+    FutureProvider.autoDispose<List<HubMatch>>((ref) async {
   try {
     return await ref.watch(hubExternalApisServiceProvider).fetchTodayMatches();
   } catch (_) {
@@ -19,15 +20,19 @@ final hubMatchesProvider = FutureProvider.autoDispose<List<HubMatch>>((ref) asyn
   }
 });
 
-final hubExchangeProvider = FutureProvider.autoDispose.family<HubExchangeRate?, String>((ref, base) async {
+final hubExchangeProvider =
+    FutureProvider.autoDispose.family<HubExchangeRate?, String>((ref, base) async {
   try {
-    return await ref.watch(hubExternalApisServiceProvider).fetchExchange(base: base);
+    return await ref
+        .watch(hubExternalApisServiceProvider)
+        .fetchExchange(base: base);
   } catch (_) {
     return null;
   }
 });
 
-final hubEarthquakesProvider = FutureProvider.autoDispose<List<HubEarthquake>>((ref) async {
+final hubEarthquakesProvider =
+    FutureProvider.autoDispose<List<HubEarthquake>>((ref) async {
   try {
     return await ref.watch(hubExternalApisServiceProvider).fetchEarthquakes();
   } catch (_) {
@@ -35,7 +40,9 @@ final hubEarthquakesProvider = FutureProvider.autoDispose<List<HubEarthquake>>((
   }
 });
 
-final hubEconomyProvider = FutureProvider.autoDispose.family<List<HubEconomyIndicator>, String>((ref, code) async {
+final hubEconomyProvider =
+    FutureProvider.autoDispose.family<List<HubEconomyIndicator>, String>(
+        (ref, code) async {
   try {
     return await ref.watch(hubExternalApisServiceProvider).fetchEconomy(code);
   } catch (_) {
@@ -43,7 +50,8 @@ final hubEconomyProvider = FutureProvider.autoDispose.family<List<HubEconomyIndi
   }
 });
 
-final hubEphemerisProvider = FutureProvider.autoDispose<HubEphemeris?>((ref) async {
+final hubEphemerisProvider =
+    FutureProvider.autoDispose<HubEphemeris?>((ref) async {
   try {
     return await ref.watch(hubExternalApisServiceProvider).fetchEphemeris();
   } catch (_) {
@@ -51,7 +59,8 @@ final hubEphemerisProvider = FutureProvider.autoDispose<HubEphemeris?>((ref) asy
   }
 });
 
-final hubNasaApodProvider = FutureProvider.autoDispose<HubNasaApod?>((ref) async {
+final hubNasaApodProvider =
+    FutureProvider.autoDispose<HubNasaApod?>((ref) async {
   try {
     return await ref.watch(hubExternalApisServiceProvider).fetchNasaApod();
   } catch (_) {
@@ -59,49 +68,62 @@ final hubNasaApodProvider = FutureProvider.autoDispose<HubNasaApod?>((ref) async
   }
 });
 
-final hubTrendingMediaProvider = FutureProvider.autoDispose<List<HubMediaItem>>((ref) async {
+final hubTrendingMediaProvider =
+    FutureProvider.autoDispose<List<HubMediaItem>>((ref) async {
   try {
-    return await ref.watch(hubExternalApisServiceProvider).fetchTrendingMedia();
+    return await ref
+        .watch(hubExternalApisServiceProvider)
+        .fetchTrendingMedia();
   } catch (_) {
     return const [];
   }
 });
 
-final hubRecipeProvider = FutureProvider.autoDispose<HubExternalCard?>((ref) async {
+final hubRecipeProvider =
+    FutureProvider.autoDispose<HubExternalCard?>((ref) async {
   try {
-    return await ref.watch(hubExternalApisServiceProvider).fetchRecipeOfTheDay();
+    return await ref
+        .watch(hubExternalApisServiceProvider)
+        .fetchRecipeOfTheDay();
   } catch (_) {
     return null;
   }
 });
 
-final hubUserLocationProvider = FutureProvider<({double lat, double lng, String city})>((ref) async {
+final hubUserLocationProvider =
+    FutureProvider<({double lat, double lng, String city})>((ref) async {
   try {
-    final loc = await ref.watch(hubExternalApisServiceProvider).fetchIpLocation();
+    final loc =
+        await ref.watch(hubExternalApisServiceProvider).fetchIpLocation();
     if (loc != null) return (lat: loc.lat, lng: loc.lng, city: loc.city);
   } catch (_) {}
   return (lat: -4.325, lng: 15.322, city: 'Kinshasa');
 });
 
-final hubExternalSnapshotProvider = FutureProvider.autoDispose<HubExternalSnapshot>((ref) async {
+final hubExternalSnapshotProvider =
+    FutureProvider.autoDispose<HubExternalSnapshot>((ref) async {
   final svc = ref.watch(hubExternalApisServiceProvider);
   final loc = await ref.watch(hubUserLocationProvider.future);
   try {
     return await svc.fetchSnapshot(userLat: loc.lat, userLng: loc.lng);
   } catch (_) {
-    return const HubExternalSnapshot();
+    return HubExternalSnapshot(fetchedAt: DateTime.now());
   }
 });
 
-final hubOpportunitiesProvider = FutureProvider.autoDispose<List<HubOpportunity>>((ref) async {
+final hubOpportunitiesProvider =
+    FutureProvider.autoDispose<List<HubOpportunity>>((ref) async {
   try {
-    return await ref.watch(hubExternalApisServiceProvider).fetchOpportunities();
+    return await ref
+        .watch(hubExternalApisServiceProvider)
+        .fetchOpportunities();
   } catch (_) {
     return const [];
   }
 });
 
-final hubUrgentOpportunitiesProvider = Provider.autoDispose<List<HubOpportunity>>((ref) {
+final hubUrgentOpportunitiesProvider =
+    Provider.autoDispose<List<HubOpportunity>>((ref) {
   final all = ref.watch(hubOpportunitiesProvider).valueOrNull ?? [];
   return all.where((o) => o.isUrgent).toList();
 });
@@ -116,7 +138,8 @@ class MixVaultStats {
   const MixVaultStats(this.total, this.sealed, this.public, this.ko);
 }
 
-final mixVaultStatsProvider = FutureProvider.autoDispose<MixVaultStats?>((ref) async {
+final mixVaultStatsProvider =
+    FutureProvider.autoDispose<MixVaultStats?>((ref) async {
   try {
     final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
     if (uid.isEmpty) return null;
@@ -126,7 +149,10 @@ final mixVaultStatsProvider = FutureProvider.autoDispose<MixVaultStats?>((ref) a
     double bytes = 0;
     for (final d in docs) {
       final s = '${d['status'] ?? ''}'.toLowerCase();
-      if (s.contains('sealed') || s.contains('sign') || s.contains('scell') || s == 'verified') sealed++;
+      if (s.contains('sealed') ||
+          s.contains('sign') ||
+          s.contains('scell') ||
+          s == 'verified') sealed++;
       if (d['is_public'] == true) public++;
       bytes += ((d['size_bytes'] as num?) ?? 0).toDouble();
     }
@@ -144,23 +170,27 @@ final mixWalletProvider = FutureProvider.autoDispose((ref) async {
   }
 });
 
-final mixAuthoritiesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+final mixAuthoritiesProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
   try {
     final service = AuthoritiesService();
     final authorities = await service.getActiveAuthorities();
-    return authorities.map((a) => {
-      'id': a.id,
-      'name': a.name,
-      'title': a.title,
-      'image_url': a.imageUrl,
-      'country': a.country,
+    return authorities.map((a) {
+      return <String, dynamic>{
+        'id': a.id,
+        'name': a.name,
+        'title': a.title,
+        'image_url': a.imageUrl,
+        // 'country': a.country, // ❌ Authority n'a pas ce champ
+      };
     }).toList();
   } catch (_) {
     return const [];
   }
 });
 
-final mixThidiaVideosProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+final mixThidiaVideosProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
   try {
     final res = await Supabase.instance.client
         .from('media_content')
