@@ -1,14 +1,16 @@
 // lib/presentation/auth/personal_registration_page.dart
 //
-// THIX HUB — Inscription v7 (production)
-// Étape 1 : Google OU Email (SANS cases à cocher)
+// ============================================================================
+// THIX HUB — Inscription v8 « charte THIX HUB »
+// Étape 1 : Google OU Email (sans cases à cocher)
 // Étape 2 : Email + code OTP (si méthode Email)
-// Étape 3 : Nom, date de naissance, pays, THIX Chat, mot de passe + conditions → Enregistrer
+// Étape 3 : Nom, date de naissance, pays, THIX Chat, mot de passe + conditions
 // Étape 4 : Confirmation (THIX ID)
-//
-// v7.1 :
-//  - retour Google : oauthReturnPath ramène le routeur sur l'inscription (étape 3)
-//  - logo Google sur le bouton de l'étape 1
+// ============================================================================
+// ✅ Sécurité inchangée : anti-bot, throttles, honeypot, HIBP, draft_step2,
+//    oauthReturnPath, registrationFinalStepActive, validateurs stricts
+// ✅ Design aligné : palette _Ui, pilules noires, inputs soft, logo THIX peint
+// ============================================================================
 
 import 'dart:async';
 import 'dart:convert';
@@ -27,7 +29,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode;
 import 'package:zxcvbn/zxcvbn.dart';
 import 'package:thix_id/auth/auth_controller.dart' as legacy_auth show AuthController;
-import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/features/auth/presentation/providers/auth_controller.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/nav.dart';
@@ -41,11 +42,28 @@ import 'package:thix_id/services/supabase_safe_write.dart';
 bool registrationFinalStepActive = false;
 
 /// Chemin de retour après OAuth (lu par le routeur pour /login-callback).
-/// Renseigné quand Google est lancé depuis l'inscription ; remis à null par le routeur.
 String? oauthReturnPath;
 
 // ============================================================================
-// CONSTANTS
+// 🎨 PALETTE NEUTRE (identique login_page)
+// ============================================================================
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
+}
+
+const Color _kGreen = Color(0xFF22C55E);
+const Color _kGold = Color(0xFFF59E0B);
+const Color _kBlue = Color(0xFF3B82F6);
+const Color _kViolet = Color(0xFF7C4DFF);
+
+// ============================================================================
+// CONSTANTS — inchangées
 // ============================================================================
 const int _kMinPasswordLength = 8;
 const int _kMaxPasswordLength = 128;
@@ -63,7 +81,6 @@ const int _kPasswordDebounceMs = 400;
 const int _kMinPasswordScore = 3;
 const int _kResendCooldownDuration = 60;
 
-// Anti-bot
 const int _kMinStep1Seconds = 1;
 const int _kMinStep2Seconds = 2;
 const int _kMinStep3Seconds = 5;
@@ -92,7 +109,7 @@ const Set<String> _kDisposableDomains = {
 };
 
 // ============================================================================
-// i18n — clé l10n d'abord, sinon repli [EN, FR]
+// i18n — inchangé
 // ============================================================================
 const Map<String, List<String>> _kRegFb = {
   'common_or': ['or', 'ou'],
@@ -270,7 +287,7 @@ String _fmtWait(BuildContext ctx, int seconds) {
 }
 
 // ============================================================================
-// ANTI-ABUS (compteurs persistés : ne PAS les remettre à zéro sur "retour")
+// ANTI-ABUS — inchangé
 // ============================================================================
 class _Throttle {
   _Throttle._();
@@ -313,7 +330,7 @@ class _Throttle {
 }
 
 // ============================================================================
-// VALIDATORS
+// VALIDATORS — inchangés
 // ============================================================================
 class _RegValidators {
   _RegValidators._();
@@ -338,9 +355,6 @@ class _RegValidators {
     return s;
   }
 
-  /// Le mot de passe n'est JAMAIS modifié à l'inscription. Le login (SupabaseAuthManager)
-  /// nettoie <…>, javascript:, onxxx= et les espaces de bord : on refuse donc ces cas ici,
-  /// sinon le mot de passe saisi à la connexion serait différent de celui enregistré.
   static bool isSafePassword(String p) =>
       p.length <= _kMaxPasswordLength &&
       p == p.trim() &&
@@ -373,8 +387,6 @@ class _RegValidators {
     return s.startsWith('@') ? s : '@$s';
   }
 
-  /// Mot de passe temporaire pour l'inscription par OTP : aléatoire, jamais affiché.
-  /// Remplacé par le vrai mot de passe à l'étape 3.
   static String randomTempPassword() {
     final r = Random.secure();
     final bytes = List<int>.generate(36, (_) => r.nextInt(256));
@@ -402,7 +414,7 @@ class _RegValidators {
 }
 
 // ============================================================================
-// ERREURS (traduction auto FR/EN)
+// ERREURS — inchangé
 // ============================================================================
 String _translateAuthError(BuildContext ctx, Object e) {
   final msg = e.toString().toLowerCase();
@@ -443,16 +455,14 @@ String _translateAuthError(BuildContext ctx, Object e) {
 }
 
 // ============================================================================
-// PASSWORD POLICY
+// PASSWORD POLICY — inchangé (HIBP k-anonymity)
 // ============================================================================
 enum PasswordErrorCode { tooShort, tooWeak, pwned, valid }
 
 class PasswordValidationResult {
   final PasswordErrorCode code;
   final int score;
-
   const PasswordValidationResult({required this.code, this.score = 0});
-
   bool get isValid => code == PasswordErrorCode.valid;
 }
 
@@ -467,15 +477,12 @@ class PasswordPolicy {
     if (password.length < minLength) {
       return const PasswordValidationResult(code: PasswordErrorCode.tooShort);
     }
-
     final userInputs = [email, fullName].where((s) => s.isNotEmpty).map((s) => s.toLowerCase()).toList();
     final result = Zxcvbn().evaluate(password, userInputs: userInputs);
     final score = (result.score ?? 0).toInt();
-
     if (score < _kMinPasswordScore) {
       return PasswordValidationResult(code: PasswordErrorCode.tooWeak, score: score);
     }
-
     if (await _isPasswordPwned(password)) {
       return PasswordValidationResult(code: PasswordErrorCode.pwned, score: score);
     }
@@ -488,7 +495,6 @@ class PasswordPolicy {
     return (result.score ?? 0).toInt();
   }
 
-  /// k-anonymity : seuls 5 caractères du hash SHA-1 quittent l'appareil.
   static Future<bool> _isPasswordPwned(String password) async {
     int attempt = 0;
     while (attempt <= _kHibpMaxRetries) {
@@ -496,16 +502,13 @@ class PasswordPolicy {
         final hash = sha1.convert(utf8.encode(password)).toString().toUpperCase();
         final prefix = hash.substring(0, 5);
         final suffix = hash.substring(5);
-
         final res = await http
             .get(
               Uri.parse('https://api.pwnedpasswords.com/range/$prefix'),
               headers: const {'User-Agent': 'THIX-HUB-App/1.0', 'Add-Padding': 'true'},
             )
             .timeout(const Duration(seconds: _kHibpTimeoutSeconds));
-
         if (res.statusCode != 200) return false;
-
         for (final line in res.body.split('\n')) {
           final parts = line.split(':');
           if (parts.length == 2 && parts[0].trim() == suffix) {
@@ -525,7 +528,69 @@ class PasswordPolicy {
 }
 
 // ============================================================================
-// LOGO GOOGLE (peint, sans asset)
+// 🖌️ LOGO THIX — peint (identique login_page)
+// ============================================================================
+class _ThixLogoPainter extends CustomPainter {
+  const _ThixLogoPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final fill = Paint()..color = const Color(0xFF0A0A0A);
+    final whiteFill = Paint()..color = Colors.white;
+    final whiteStroke = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.085
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * 0.24)),
+      fill,
+    );
+
+    final bar = Path()
+      ..moveTo(w * 0.18, h * 0.345)
+      ..lineTo(w * 0.27, h * 0.255)
+      ..lineTo(w * 0.72, h * 0.255)
+      ..lineTo(w * 0.655, h * 0.345)
+      ..close();
+    canvas.drawPath(bar, whiteFill);
+
+    final stem = Path()
+      ..moveTo(w * 0.505, h * 0.30)
+      ..lineTo(w * 0.415, h * 0.50)
+      ..quadraticBezierTo(w * 0.375, h * 0.60, w * 0.42, h * 0.665)
+      ..quadraticBezierTo(w * 0.47, h * 0.725, w * 0.575, h * 0.70)
+      ..quadraticBezierTo(w * 0.66, h * 0.68, w * 0.715, h * 0.60);
+    canvas.drawPath(stem, whiteStroke);
+
+    final tail = Path()
+      ..moveTo(w * 0.70, h * 0.575)
+      ..lineTo(w * 0.775, h * 0.82)
+      ..lineTo(w * 0.585, h * 0.685)
+      ..close();
+    canvas.drawPath(tail, whiteFill);
+
+    canvas.drawCircle(Offset(w * 0.795, h * 0.20), w * 0.052, whiteFill);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ThixLogo extends StatelessWidget {
+  final double size;
+  const _ThixLogo({this.size = 84});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: const _ThixLogoPainter());
+}
+
+// ============================================================================
+// 🖌️ LOGO GOOGLE — peint
 // ============================================================================
 class _GoogleLogoPainter extends CustomPainter {
   const _GoogleLogoPainter();
@@ -552,12 +617,11 @@ class _GoogleLogoPainter extends CustomPainter {
       );
     }
 
-    segment(const Color(0xFFEA4335), 195, 120); // rouge (haut gauche)
-    segment(const Color(0xFF4285F4), 315, 85); // bleu (droite)
-    segment(const Color(0xFF34A853), 40, 90); // vert (bas)
-    segment(const Color(0xFFFBBC05), 130, 65); // jaune (gauche)
+    segment(const Color(0xFFEA4335), 195, 120);
+    segment(const Color(0xFF4285F4), 315, 85);
+    segment(const Color(0xFF34A853), 40, 90);
+    segment(const Color(0xFFFBBC05), 130, 65);
 
-    // Barre horizontale bleue du « G »
     canvas.drawRect(
       Rect.fromLTWH(center.dx, center.dy - stroke / 2, radius + stroke / 2, stroke),
       Paint()..color = const Color(0xFF4285F4),
@@ -574,15 +638,12 @@ class _GoogleLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-        child: CustomPaint(
-          size: Size.square(size),
-          painter: const _GoogleLogoPainter(),
-        ),
+        child: CustomPaint(size: Size.square(size), painter: const _GoogleLogoPainter()),
       );
 }
 
 // ============================================================================
-// DESIGN COMPONENTS
+// DESIGN COMPONENTS — charte HUB
 // ============================================================================
 class _PremiumField extends StatefulWidget {
   final String label;
@@ -631,7 +692,7 @@ class _PremiumFieldState extends State<_PremiumField> {
   late bool _obscured = widget.isPassword;
 
   OutlineInputBorder _border(Color c, [double w = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(ThixPolicy.inputRadius),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: c, width: w),
       );
 
@@ -640,8 +701,8 @@ class _PremiumFieldState extends State<_PremiumField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.label, style: ThixPolicy.labelStyle),
-        const SizedBox(height: ThixPolicy.s8),
+        Text(widget.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.grey(context))),
+        const SizedBox(height: 6),
         Semantics(
           label: widget.label,
           textField: true,
@@ -658,16 +719,18 @@ class _PremiumFieldState extends State<_PremiumField> {
             textInputAction: widget.textInputAction,
             enableSuggestions: !widget.isPassword,
             autocorrect: !widget.isPassword,
-            style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.medium),
+            cursorColor: _Ui.text(context),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: _Ui.text(context)),
             decoration: InputDecoration(
               counterText: '',
               hintText: widget.hint,
               errorText: widget.errorText,
               errorMaxLines: 3,
+              errorStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _Ui.live),
               helperText: widget.helperText,
-              helperStyle: widget.helperStyle,
-              hintStyle: ThixPolicy.bodySmallStyle.copyWith(color: ThixPolicy.textSecondary.withOpacity(0.7)),
-              prefixIcon: Icon(widget.icon, size: 20, color: ThixPolicy.textSecondary),
+              helperStyle: widget.helperStyle ?? TextStyle(fontSize: 11, color: _Ui.grey(context)),
+              hintStyle: TextStyle(fontSize: 13.5, color: _Ui.grey(context)),
+              prefixIcon: Icon(widget.icon, size: 19, color: _Ui.grey(context)),
               suffixIcon: widget.trailing ??
                   (widget.isPassword
                       ? Semantics(
@@ -677,8 +740,8 @@ class _PremiumFieldState extends State<_PremiumField> {
                             splashRadius: 20,
                             icon: Icon(
                               _obscured ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-                              size: 20,
-                              color: ThixPolicy.textSecondary,
+                              size: 19,
+                              color: _Ui.grey(context),
                             ),
                             onPressed: () {
                               HapticFeedback.selectionClick();
@@ -688,13 +751,13 @@ class _PremiumFieldState extends State<_PremiumField> {
                         )
                       : null),
               filled: true,
-              fillColor: widget.readOnly && widget.onTap == null ? ThixPolicy.surfaceSoft : Colors.white,
-              contentPadding: ThixPolicy.inputPadding,
-              border: _border(ThixPolicy.border),
-              enabledBorder: _border(ThixPolicy.border),
-              focusedBorder: _border(ThixPolicy.primary, 1.6),
-              errorBorder: _border(ThixPolicy.danger, 1.4),
-              focusedErrorBorder: _border(ThixPolicy.danger, 1.6),
+              fillColor: widget.readOnly && widget.onTap == null ? _Ui.soft(context) : _Ui.soft(context),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              border: _border(Colors.transparent),
+              enabledBorder: _border(_Ui.line(context)),
+              focusedBorder: _border(_Ui.text(context), 1.5),
+              errorBorder: _border(_Ui.live, 1.4),
+              focusedErrorBorder: _border(_Ui.live, 1.6),
             ),
           ),
         ),
@@ -719,7 +782,7 @@ class _PremiumDropdown extends StatelessWidget {
   });
 
   OutlineInputBorder _border(Color c, [double w = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(ThixPolicy.inputRadius),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: c, width: w),
       );
 
@@ -728,27 +791,27 @@ class _PremiumDropdown extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: ThixPolicy.labelStyle),
-        const SizedBox(height: ThixPolicy.s8),
+        Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.grey(context))),
+        const SizedBox(height: 6),
         Semantics(
           label: label,
           child: DropdownButtonFormField<String>(
             value: value,
             isExpanded: true,
-            icon: const Icon(Icons.expand_more_rounded, size: 20, color: ThixPolicy.textSecondary),
-            style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.medium, color: ThixPolicy.textMain),
-            dropdownColor: Colors.white,
+            icon: Icon(Icons.expand_more_rounded, size: 20, color: _Ui.grey(context)),
+            dropdownColor: _Ui.bg(context),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: _Ui.text(context)),
             decoration: InputDecoration(
-              prefixIcon: Icon(icon, size: 20, color: ThixPolicy.textSecondary),
+              prefixIcon: Icon(icon, size: 19, color: _Ui.grey(context)),
               filled: true,
-              fillColor: Colors.white,
-              contentPadding: ThixPolicy.inputPadding,
-              border: _border(ThixPolicy.border),
-              enabledBorder: _border(ThixPolicy.border),
-              focusedBorder: _border(ThixPolicy.primary, 1.6),
+              fillColor: _Ui.soft(context),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              border: _border(Colors.transparent),
+              enabledBorder: _border(_Ui.line(context)),
+              focusedBorder: _border(_Ui.text(context), 1.5),
             ),
-            hint: Text(_tx(context, 'common_select'), style: ThixPolicy.bodySmallStyle),
-            items: items.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
+            hint: Text(_tx(context, 'common_select'), style: TextStyle(fontSize: 13.5, color: _Ui.grey(context))),
+            items: items.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis, style: TextStyle(color: _Ui.text(context))))).toList(),
             onChanged: (v) {
               HapticFeedback.selectionClick();
               onChanged(v);
@@ -771,49 +834,39 @@ class _OtpNoticeBanner extends StatelessWidget {
       container: true,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(ThixPolicy.s16),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: ThixPolicy.primary.withOpacity(0.06),
-          borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-          border: Border.all(color: ThixPolicy.primary.withOpacity(0.30)),
+          color: _kBlue.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _kBlue.withValues(alpha: 0.25)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: ThixPolicy.primary.withOpacity(0.12), shape: BoxShape.circle),
-              child: const Icon(Icons.mark_email_unread_rounded, size: 20, color: ThixPolicy.primary),
+              decoration: BoxDecoration(color: _kBlue.withValues(alpha: 0.12), shape: BoxShape.circle),
+              child: const Icon(Icons.mark_email_unread_rounded, size: 18, color: _kBlue),
             ),
-            const SizedBox(width: ThixPolicy.s12),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _tx(context, 'reg_otp_notice_title'),
-                    style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.bold, color: ThixPolicy.primaryDeep),
-                  ),
+                  Text(_tx(context, 'reg_otp_notice_title'),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))),
                   const SizedBox(height: 4),
-                  Text(
-                    _tx(context, 'reg_otp_notice_body', args: [email]),
-                    style: ThixPolicy.bodySmallStyle.copyWith(color: ThixPolicy.textMain, height: 1.4),
-                  ),
+                  Text(_tx(context, 'reg_otp_notice_body', args: [email]),
+                      style: TextStyle(fontSize: 12, color: _Ui.grey(context), height: 1.4)),
                   const SizedBox(height: 8),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.report_gmailerrorred_rounded, size: 16, color: ThixPolicy.warning),
+                      const Icon(Icons.report_gmailerrorred_rounded, size: 15, color: _kGold),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Text(
-                          _tx(context, 'reg_otp_notice_spam'),
-                          style: ThixPolicy.bodySmallStyle.copyWith(
-                            color: ThixPolicy.textMain,
-                            fontWeight: ThixPolicy.semiBold,
-                            height: 1.4,
-                          ),
-                        ),
+                        child: Text(_tx(context, 'reg_otp_notice_spam'),
+                            style: TextStyle(fontSize: 11.5, color: _Ui.text(context), fontWeight: FontWeight.w700, height: 1.4)),
                       ),
                     ],
                   ),
@@ -832,15 +885,13 @@ class _OtpNoticeBanner extends StatelessWidget {
 // ============================================================================
 class PersonalRegistrationPage extends ConsumerStatefulWidget {
   final int? initialStep;
-
   const PersonalRegistrationPage({super.key, this.initialStep});
 
   @override
   ConsumerState<PersonalRegistrationPage> createState() => _PersonalRegistrationPageState();
 }
 
-class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationPage>
-    with WidgetsBindingObserver {
+class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationPage> with WidgetsBindingObserver {
   final _nameC = TextEditingController();
   final _dobC = TextEditingController();
   final _emailC = TextEditingController();
@@ -857,7 +908,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
   String _thixIdGenerated = '';
   String _otpEmail = '';
   bool _otpSent = false;
-  String _otpMode = 'signup'; // 'signup' (nouveau compte) | 'email' (compte confirmé à finir)
+  String _otpMode = 'signup';
 
   String? _passwordError;
   bool _passwordValidating = false;
@@ -896,14 +947,12 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
 
   SupabaseClient get _sb => Supabase.instance.client;
 
-  // ── CYCLE DE VIE ──────────────────────────────────────────────────────────
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     registrationFinalStepActive = false;
 
-    // Étape de départ : 1..3 (l'étape 4 ne se reprend jamais), et pas d'étape 3 sans session
     int start = widget.initialStep ?? 1;
     if (start < 1) start = 1;
     if (start > 3) start = 3;
@@ -923,8 +972,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     WidgetsBinding.instance.removeObserver(this);
     _isNavigatingAway = true;
     registrationFinalStepActive = false;
-    // oauthReturnPath n'est PAS remis à null ici : le routeur peut recréer la page
-    // pendant le retour de Google et doit encore lire cette valeur.
     _authSub?.cancel();
     _nameC.dispose();
     _dobC.dispose();
@@ -940,7 +987,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     super.dispose();
   }
 
-  /// Retour de Google annulé : on débloque l'écran si aucune session n'arrive.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _googleWaiting) {
@@ -960,7 +1006,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     _stepEnteredAt = DateTime.now();
   }
 
-  // ── FEEDBACK ──────────────────────────────────────────────────────────────
+  // ── FEEDBACK ────────────────────────────────────────────────────
   void _snack(String message, Color bg, IconData icon, {int seconds = 4}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -969,24 +1015,24 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
         content: Row(children: [
           Icon(icon, color: Colors.white, size: 18),
           const SizedBox(width: 8),
-          Expanded(child: Text(message, style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.onBrand))),
+          Expanded(child: Text(message, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))),
         ]),
         backgroundColor: bg,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: const StadiumBorder(),
         duration: Duration(seconds: seconds),
       ),
     );
   }
 
-  void _showSuccess(String m) => _snack(m, ThixPolicy.success, Icons.check_circle_rounded);
-  void _showInfo(String m) => _snack(m, ThixPolicy.primary, Icons.info_outline_rounded);
+  void _showSuccess(String m) => _snack(m, _kGreen, Icons.check_circle_rounded);
+  void _showInfo(String m) => _snack(m, const Color(0xFF111111), Icons.info_outline_rounded);
   void _showError(String m) {
     HapticFeedback.lightImpact();
-    _snack(m, ThixPolicy.danger, Icons.error_outline_rounded);
+    _snack(m, _Ui.live, Icons.error_outline_rounded);
   }
 
-  // ── ANTI-BOT ──────────────────────────────────────────────────────────────
+  // ── ANTI-BOT ────────────────────────────────────────────────────
   bool get _looksLikeBot => _honeyC.text.trim().isNotEmpty;
 
   Future<bool> _notBlocked(String key) async {
@@ -1005,10 +1051,9 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     return false;
   }
 
-  // ── SESSION / COMPTE EXISTANT ─────────────────────────────────────────────
+  // ── SESSION / COMPTE EXISTANT ───────────────────────────────────
   bool _isGoogleUser(User u) => u.appMetadata['provider']?.toString() == 'google';
 
-  /// true = compte complet · false = inscription à finir · null = inconnu (réseau)
   Future<bool?> _isFinalized(String uid) async {
     try {
       final p = await _sb.from('profiles').select('registration_status').eq('id', uid).maybeSingle();
@@ -1035,7 +1080,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
   }
 
   Future<void> _refreshControllers() async {
-    // 1) contrôleur lu par le routeur  2) contrôleur Riverpod
     try {
       await legacy_auth.AuthController.instance.refreshCurrentUser();
     } catch (_) {}
@@ -1044,7 +1088,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     } catch (_) {}
   }
 
-  /// Compte déjà complet : on va DIRECTEMENT dans l'application.
   Future<void> _goToApp() async {
     _isNavigatingAway = true;
     registrationFinalStepActive = false;
@@ -1068,7 +1111,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     }
   }
 
-  /// Session présente à l'ouverture de la page (redirect ?step=3, retour Google, app relancée…).
   Future<void> _bootstrapSession() async {
     final user = _sb.auth.currentUser;
     if (user == null) {
@@ -1078,7 +1120,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     await _resumeWithSession(user, notice: true);
   }
 
-  /// Session détectée (Google, OTP, reprise) : compte complet → app ; sinon → étape 3.
   Future<void> _resumeWithSession(User user, {bool notice = false}) async {
     if (_handlingSession || _isNavigatingAway) return;
     _handlingSession = true;
@@ -1093,7 +1134,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
           setState(() => _googleWaiting = false);
           _showError(_tx(context, 'reg_error_network'));
         }
-        return; // on n'écrit rien tant qu'on ne connaît pas l'état du compte
+        return;
       }
 
       try {
@@ -1125,7 +1166,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     if (!mounted || _isNavigatingAway) return;
 
     if (s.event == AuthChangeEvent.signedOut) {
-      // Session perdue pendant l'étape 3 (expiration…) : retour au login
       if (_step >= 3 && !_busy && !registrationFinalStepActive) {
         _isNavigatingAway = true;
         context.go(AppRoutes.login);
@@ -1139,7 +1179,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     }
   }
 
-  // ── REDIRECT WEB (conserve le sous-dossier GitHub Pages) ──────────────────
   String _webRedirectBase() {
     final base = Uri.base;
     var path = base.path;
@@ -1153,7 +1192,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     return base.origin + path;
   }
 
-  // ── ÉTAPE 1 : CHOIX DE MÉTHODE ────────────────────────────────────────────
+  // ── ÉTAPE 1 : CHOIX DE MÉTHODE ──────────────────────────────────
   Future<void> _chooseGoogle() async {
     if (_busy) return;
     if (_looksLikeBot) {
@@ -1175,7 +1214,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     HapticFeedback.mediumImpact();
     setState(() => _busy = true);
     try {
-      // Au retour de Google, le routeur ramène ici (et non sur le login)
       oauthReturnPath = AppRoutes.personalReg;
 
       await _sb.auth.signInWithOAuth(
@@ -1213,10 +1251,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     _enterStep(2);
   }
 
-  // ── ÉTAPE 2 : EMAIL + OTP ─────────────────────────────────────────────────
-
-  /// 'none' | 'unconfirmed' | 'incomplete' | 'complete' | 'unknown'
-  /// Nécessite la fonction SQL email_registration_state ; sinon 'unknown' (flux normal).
+  // ── ÉTAPE 2 : EMAIL + OTP ───────────────────────────────────────
   Future<String> _emailState(String email) async {
     try {
       final r = await _sb
@@ -1238,7 +1273,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
 
   Future<void> _sendOtp() async {
     if (_busy || _resendCooldown > 0) return;
-
     if (_looksLikeBot) {
       _showError(_tx(context, 'reg_error_wait_a_moment'));
       return;
@@ -1247,7 +1281,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     if (!await _notBlocked('reg_otp_send')) return;
 
     final email = _RegValidators.sanitize(_emailC.text.trim().toLowerCase(), maxLength: _kMaxEmailLength);
-
     if (!_RegValidators.isValidEmail(email)) {
       _showError(_tx(context, 'reg_error_email_invalid'));
       return;
@@ -1263,7 +1296,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     try {
       await _Throttle.hit('reg_otp_send', _kMaxSendAttempts, _kSendLockSeconds);
 
-      // Détection du compte (seulement au premier envoi ; au renvoi on garde le mode)
       var mode = _otpSent ? _otpMode : 'signup';
       if (!_otpSent) {
         final state = await _emailState(email);
@@ -1276,7 +1308,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
       }
 
       if (mode == 'email') {
-        // Compte confirmé mais inscription non terminée : code de connexion par email
         try {
           await _sb.auth.signInWithOtp(email: email, shouldCreateUser: false);
         } catch (e) {
@@ -1303,7 +1334,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
             if (mounted) _accountExistsGoLogin();
             return;
           }
-          // otpSent / accountExistsNewOtpSent = succès (le code a été envoyé)
           if (!msg.contains('otpsent') && !msg.contains('otp_sent')) {
             if (mounted) _showError(_translateAuthError(context, e));
             return;
@@ -1327,7 +1357,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
 
   Future<void> _verifyOtp() async {
     if (_busy) return;
-
     if (_looksLikeBot) {
       _showError(_tx(context, 'reg_error_wait_a_moment'));
       return;
@@ -1392,7 +1421,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     });
   }
 
-  // ── VALIDATION TEMPS RÉEL ─────────────────────────────────────────────────
+  // ── VALIDATION TEMPS RÉEL ───────────────────────────────────────
   Future<void> _onChatChanged(String value) async {
     _chatDebounce?.cancel();
     final raw = _RegValidators.sanitize(value.trim().toLowerCase(), maxLength: _kMaxChatLength);
@@ -1513,10 +1542,9 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     });
   }
 
-  // ── ÉTAPE 3 : ENREGISTRER ─────────────────────────────────────────────────
+  // ── ÉTAPE 3 : ENREGISTRER ───────────────────────────────────────
   Future<void> _saveAndActivate() async {
     if (_busy) return;
-
     if (_looksLikeBot) {
       _showError(_tx(context, 'reg_error_wait_a_moment'));
       return;
@@ -1533,10 +1561,9 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     final email = (user.email ?? _emailC.text).trim().toLowerCase();
     final name = _RegValidators.sanitize(_nameC.text.trim(), maxLength: _kMaxNameLength);
     final dob = _RegValidators.sanitize(_dobC.text.trim(), maxLength: 20);
-    final pass = _passwordC.text; // jamais sanitisé
+    final pass = _passwordC.text;
     final confirm = _confirmC.text;
 
-    // ── Validations ──
     if (name.length < _kMinNameLength || name.length > _kMaxNameLength) {
       _showError(_tx(context, 'reg_error_name_invalid'));
       return;
@@ -1555,9 +1582,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
       return;
     }
     final today = DateTime.now();
-    final age = today.year -
-        parsed.year -
-        ((today.month < parsed.month || (today.month == parsed.month && today.day < parsed.day)) ? 1 : 0);
+    final age = today.year - parsed.year - ((today.month < parsed.month || (today.month == parsed.month && today.day < parsed.day)) ? 1 : 0);
     if (age < _kMinAgeYears || age > _kMaxAgeYears) {
       _showError(age < _kMinAgeYears ? _tx(context, 'reg_error_underage') : _tx(context, 'reg_error_dob_invalid'));
       return;
@@ -1624,7 +1649,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     var stage = 'S0';
     var success = false;
     try {
-      // S1 — jamais rétrograder un compte déjà complet
       stage = 'S1';
       final done = await _isFinalized(user.id);
       if (done == true) {
@@ -1632,7 +1656,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
         return;
       }
 
-      // S2 — mot de passe + métadonnées (nom, conditions acceptées)
       stage = 'S2';
       final nowIso = DateTime.now().toUtc().toIso8601String();
       try {
@@ -1651,11 +1674,9 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
         );
       } on AuthException catch (e) {
         final m = '${e.code} ${e.message}'.toLowerCase();
-        // Même mot de passe qu'avant (nouvelle tentative) : ce n'est pas une erreur
         if (!m.contains('same_password') && !m.contains('different from the old')) rethrow;
       }
 
-      // S3 — profil (colonne display_name, comme SupabaseAuthManager)
       stage = 'S3';
       await _writeProfile({
         'id': user.id,
@@ -1669,15 +1690,13 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
         'updated_at': nowIso,
       });
 
-      // S4 — email déjà vérifié (OTP ou Google)
       stage = 'S4';
       try {
         await _sb.rpc('mark_email_verified');
       } catch (_) {}
 
-      // S5 — THIX ID + THIX Chat officiels
       stage = 'S5';
-      registrationFinalStepActive = true; // le routeur ne doit pas sauter l'étape 4
+      registrationFinalStepActive = true;
       final result = await _sb.rpc(
         'finalize_registration',
         params: {
@@ -1703,7 +1722,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
         throw Exception(err.isNotEmpty ? err : 'thix_id_failed');
       }
 
-      // S6 — le routeur ET Riverpod doivent connaître le nouveau statut
       stage = 'S6';
       await _refreshControllers();
 
@@ -1741,12 +1759,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
       initialDate: adult,
       firstDate: DateTime(now.year - _kMaxAgeYears),
       lastDate: adult,
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: Theme.of(context).colorScheme.copyWith(primary: ThixPolicy.primary),
-        ),
-        child: child!,
-      ),
     );
     if (picked != null) {
       setState(() {
@@ -1756,10 +1768,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     }
   }
 
-  // ── NAVIGATION ────────────────────────────────────────────────────────────
-
-  /// Déconnexion fiable (listener coupé avant, navigation GoRouter garantie).
-  /// Les compteurs anti-abus ne sont PAS remis à zéro ici (sinon contournement).
+  // ── NAVIGATION ──────────────────────────────────────────────────
   Future<void> _signOutQuietly() async {
     await _authSub?.cancel();
     _authSub = null;
@@ -1795,7 +1804,6 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     }
   }
 
-  /// Étape 3 → étape 1 : on se déconnecte proprement et on repart de zéro.
   Future<void> _restartFromStep1() async {
     setState(() => _busy = true);
     try {
@@ -1844,7 +1852,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
 
   Future<void> _goToDashboard() async {
     HapticFeedback.mediumImpact();
-    await _refreshControllers(); // le routeur doit voir "active/completed" avant de naviguer
+    await _refreshControllers();
     registrationFinalStepActive = false;
     if (!mounted) return;
     context.go(AppRoutes.userDashboard);
@@ -1855,17 +1863,16 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => PolicyViewerPage(slug: slug)));
   }
 
-  // ── BUILD ─────────────────────────────────────────────────────────────────
+  // ── BUILD ───────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     final isLoading = ref.watch(authControllerProvider).isLoading || _busy;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _Ui.bg(context),
       body: SafeArea(
         child: Stack(
           children: [
-            // Champ piège hors écran : ignoré des lecteurs d'écran et du focus clavier
             Positioned(
               left: -3000,
               top: 0,
@@ -1894,17 +1901,16 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
                     children: [
                       _buildTopBar(),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(ThixPolicy.s24, ThixPolicy.s8, ThixPolicy.s24, ThixPolicy.s24),
+                        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(ThixPolicy.s24),
+                              padding: const EdgeInsets.all(24),
                               decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(ThixPolicy.rXl),
-                                border: Border.all(color: ThixPolicy.border.withOpacity(0.7)),
-                                boxShadow: ThixPolicy.shadowSoft(),
+                                color: _Ui.bg(context),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: _Ui.line(context)),
                               ),
                               child: AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 300),
@@ -1916,23 +1922,30 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
                                 ),
                               ),
                             ),
-                            const SizedBox(height: ThixPolicy.s20),
+                            const SizedBox(height: 20),
                             _buildMainButton(isLoading),
-                            const SizedBox(height: ThixPolicy.s8),
+                            const SizedBox(height: 8),
                             if (_step < 4)
                               Semantics(
                                 button: true,
                                 label: _step == 1 ? _tx(context, 'reg_change_account') : _tx(context, 'reg_previous_step'),
                                 child: TextButton(
                                   onPressed: _busy || _isNavigatingAway ? null : _goBack,
-                                  style: TextButton.styleFrom(foregroundColor: ThixPolicy.textSecondary),
+                                  style: TextButton.styleFrom(foregroundColor: _Ui.grey(context), shape: const StadiumBorder()),
                                   child: Text(
                                     _step == 1 ? _tx(context, 'reg_change_account') : _tx(context, 'reg_previous_step'),
-                                    style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.semiBold),
+                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.grey(context)),
                                   ),
                                 ),
                               ),
-                            const SizedBox(height: ThixPolicy.s24),
+                            const SizedBox(height: 24),
+                            Center(
+                              child: Text(
+                                'THIX ID · v3.6',
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _Ui.grey(context), letterSpacing: 0.6),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
                           ],
                         ),
                       ),
@@ -1949,33 +1962,21 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
 
   Widget _buildTopBar() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(ThixPolicy.s24, ThixPolicy.s20, ThixPolicy.s24, ThixPolicy.s12),
+      padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
       child: Column(
         children: [
           Semantics(
             header: true,
-            label: 'THIX HUB',
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: const BoxDecoration(color: ThixPolicy.gold, shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  'THIX HUB',
-                  style: ThixPolicy.h2Style.copyWith(
-                    color: ThixPolicy.primaryDeep,
-                    fontWeight: ThixPolicy.bold,
-                    letterSpacing: 2,
-                  ),
-                ),
+            label: 'THIX',
+            child: Column(
+              children: const [
+                _ThixLogo(size: 64),
+                SizedBox(height: 12),
+                Text('THIX', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: -0.5, color: _Ui.live)),
               ],
             ),
           ),
-          const SizedBox(height: ThixPolicy.s16),
+          const SizedBox(height: 20),
           Semantics(
             label: _tx(context, 'reg_step_of', args: ['$_step']),
             child: Row(
@@ -1987,7 +1988,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
                     height: 4,
                     margin: EdgeInsets.only(right: i == 3 ? 0 : 6),
                     decoration: BoxDecoration(
-                      color: done ? ThixPolicy.primary : ThixPolicy.border,
+                      color: done ? _Ui.text(context) : _Ui.line(context),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -2000,7 +2001,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
             alignment: Alignment.centerRight,
             child: Text(
               _tx(context, 'reg_step_of', args: ['$_step']),
-              style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textSecondary),
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _Ui.grey(context)),
             ),
           ),
         ],
@@ -2105,6 +2106,8 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
         return const SizedBox.shrink();
     }
 
+    final ctaFg = isLoading || _isNavigatingAway ? _Ui.grey(context) : _Ui.bg(context);
+
     return Semantics(
       button: true,
       label: label,
@@ -2114,44 +2117,41 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
         child: ElevatedButton(
           onPressed: isLoading || _isNavigatingAway ? null : onPressed,
           style: ElevatedButton.styleFrom(
-            backgroundColor: ThixPolicy.primary,
-            foregroundColor: ThixPolicy.onBrand,
-            disabledBackgroundColor: ThixPolicy.primary.withOpacity(0.35),
+            backgroundColor: _Ui.text(context),
+            foregroundColor: _Ui.bg(context),
+            disabledBackgroundColor: _Ui.soft(context),
+            disabledForegroundColor: _Ui.grey(context),
             elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
+            shape: const StadiumBorder(),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (isLoading) ...[
-                const SizedBox(
+                SizedBox(
                   width: 20,
                   height: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    valueColor: AlwaysStoppedAnimation<Color>(ctaFg),
                   ),
                 ),
-                const SizedBox(width: ThixPolicy.s12),
+                const SizedBox(width: 12),
               ] else if (_step != 4) ...[
-                Icon(icon, size: 20),
-                const SizedBox(width: ThixPolicy.s8),
+                Icon(icon, size: 18, color: ctaFg),
+                const SizedBox(width: 8),
               ],
               Flexible(
                 child: Text(
                   label,
                   overflow: TextOverflow.ellipsis,
-                  style: ThixPolicy.bodyStyle.copyWith(
-                    fontWeight: ThixPolicy.bold,
-                    color: ThixPolicy.onBrand,
-                    letterSpacing: 0.3,
-                  ),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: ctaFg, letterSpacing: 0.3),
                 ),
               ),
               if (!isLoading && _step == 4)
-                const Padding(
-                  padding: EdgeInsets.only(left: ThixPolicy.s8),
-                  child: Icon(Icons.arrow_forward_rounded, size: 20),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Icon(Icons.arrow_forward_rounded, size: 18, color: ctaFg),
                 ),
             ],
           ),
@@ -2162,7 +2162,7 @@ class _PersonalRegistrationPageState extends ConsumerState<PersonalRegistrationP
 }
 
 // ============================================================================
-// ÉTAPE 1 — Choix de méthode (SANS cases à cocher) + LOGO GOOGLE
+// ÉTAPE 1 — Choix de méthode
 // ============================================================================
 class _Step1Method extends StatelessWidget {
   final bool waiting;
@@ -2180,12 +2180,11 @@ class _Step1Method extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(_tx(context, 'reg_step1_title'), style: ThixPolicy.h2Style.copyWith(color: ThixPolicy.primaryDeep)),
-        const SizedBox(height: ThixPolicy.s6),
-        Text(_tx(context, 'reg_choose_method'), style: ThixPolicy.bodySmallStyle),
-        const SizedBox(height: ThixPolicy.s24),
+        Text(_tx(context, 'reg_step1_title'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _Ui.text(context))),
+        const SizedBox(height: 6),
+        Text(_tx(context, 'reg_choose_method'), style: TextStyle(fontSize: 13, color: _Ui.grey(context))),
+        const SizedBox(height: 24),
 
-        // ── Bouton Google (avec logo Google) ──
         Semantics(
           button: true,
           label: _tx(context, 'reg_google_continue'),
@@ -2195,10 +2194,10 @@ class _Step1Method extends StatelessWidget {
             child: OutlinedButton(
               onPressed: !waiting ? onChooseGoogle : null,
               style: OutlinedButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: ThixPolicy.textMain,
-                side: BorderSide(color: ThixPolicy.border),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
+                backgroundColor: _Ui.bg(context),
+                foregroundColor: _Ui.text(context),
+                side: BorderSide(color: _Ui.line(context)),
+                shape: const StadiumBorder(),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2209,10 +2208,7 @@ class _Step1Method extends StatelessWidget {
                     child: Text(
                       _tx(context, 'reg_google_continue'),
                       overflow: TextOverflow.ellipsis,
-                      style: ThixPolicy.bodyStyle.copyWith(
-                        color: ThixPolicy.textMain,
-                        fontWeight: ThixPolicy.semiBold,
-                      ),
+                      style: TextStyle(fontSize: 14, color: _Ui.text(context), fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
@@ -2223,26 +2219,25 @@ class _Step1Method extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           _tx(context, 'reg_google_hint'),
-          style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textSecondary),
+          style: TextStyle(fontSize: 11.5, color: _Ui.grey(context)),
           textAlign: TextAlign.center,
         ),
-        const SizedBox(height: ThixPolicy.s20),
+        const SizedBox(height: 20),
         Row(
           children: [
-            const Expanded(child: Divider(color: ThixPolicy.border)),
+            Expanded(child: Divider(color: _Ui.line(context))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
                 _tx(context, 'common_or'),
-                style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textSecondary, fontWeight: ThixPolicy.semiBold),
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _Ui.grey(context), letterSpacing: 1.0),
               ),
             ),
-            const Expanded(child: Divider(color: ThixPolicy.border)),
+            Expanded(child: Divider(color: _Ui.line(context))),
           ],
         ),
-        const SizedBox(height: ThixPolicy.s20),
+        const SizedBox(height: 20),
 
-        // ── Bouton Email ──
         Semantics(
           button: true,
           label: _tx(context, 'reg_email_continue'),
@@ -2251,18 +2246,19 @@ class _Step1Method extends StatelessWidget {
             height: 54,
             child: OutlinedButton.icon(
               onPressed: !waiting ? onChooseEmail : null,
-              icon: const Icon(Icons.email_outlined, size: 22),
+              icon: Icon(Icons.email_outlined, size: 20, color: _Ui.text(context)),
               label: Flexible(
                 child: Text(
                   _tx(context, 'reg_email_continue'),
                   overflow: TextOverflow.ellipsis,
-                  style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.semiBold),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _Ui.text(context)),
                 ),
               ),
               style: OutlinedButton.styleFrom(
-                foregroundColor: ThixPolicy.textMain,
-                side: BorderSide(color: ThixPolicy.border),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
+                backgroundColor: _Ui.bg(context),
+                foregroundColor: _Ui.text(context),
+                side: BorderSide(color: _Ui.line(context)),
+                shape: const StadiumBorder(),
               ),
             ),
           ),
@@ -2270,26 +2266,30 @@ class _Step1Method extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           _tx(context, 'reg_email_hint'),
-          style: ThixPolicy.captionStyle.copyWith(color: ThixPolicy.textSecondary),
+          style: TextStyle(fontSize: 11.5, color: _Ui.grey(context)),
           textAlign: TextAlign.center,
         ),
         if (waiting) ...[
-          const SizedBox(height: ThixPolicy.s20),
+          const SizedBox(height: 20),
           Container(
-            padding: const EdgeInsets.all(ThixPolicy.s12),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: ThixPolicy.primary.withOpacity(0.06),
-              borderRadius: BorderRadius.circular(ThixPolicy.rMd),
-              border: Border.all(color: ThixPolicy.primary.withOpacity(0.30)),
+              color: _Ui.soft(context),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: _Ui.line(context)),
             ),
             child: Row(
               children: [
-                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                const SizedBox(width: ThixPolicy.s12),
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.text(context)),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     _tx(context, 'reg_google_waiting'),
-                    style: ThixPolicy.bodySmallStyle.copyWith(color: ThixPolicy.textMain),
+                    style: TextStyle(fontSize: 12.5, color: _Ui.text(context), fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -2340,37 +2340,59 @@ class _ConsentCheckboxRowState extends State<_ConsentCheckboxRow> {
       label: widget.semanticsLabel,
       checked: widget.value,
       child: InkWell(
-        borderRadius: BorderRadius.circular(ThixPolicy.rSm),
+        borderRadius: BorderRadius.circular(10),
         onTap: () {
           HapticFeedback.selectionClick();
           widget.onChanged(!widget.value);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Checkbox(
-                value: widget.value,
-                onChanged: widget.onChanged,
-                activeColor: ThixPolicy.primary,
-                visualDensity: VisualDensity.compact,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+              GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  widget.onChanged(!widget.value);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 20,
+                  height: 20,
+                  margin: const EdgeInsets.only(top: 2),
+                  decoration: BoxDecoration(
+                    color: widget.value ? _Ui.text(context) : _Ui.bg(context),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: widget.value ? _Ui.text(context) : _Ui.line(context),
+                      width: 1.5,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.check_rounded,
+                    size: 14,
+                    color: widget.value ? _Ui.bg(context) : Colors.transparent,
+                  ),
+                ),
               ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(top: 2),
                   child: RichText(
                     text: TextSpan(
-                      style: ThixPolicy.bodySmallStyle.copyWith(color: ThixPolicy.textMain),
+                      style: TextStyle(fontSize: 12.5, color: _Ui.text(context), height: 1.4),
                       children: [
                         TextSpan(text: '${widget.prefixText} '),
                         TextSpan(
                           text: widget.linkText,
-                          style: ThixPolicy.bodySmallStyle.copyWith(
-                            color: ThixPolicy.primary,
-                            fontWeight: ThixPolicy.semiBold,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: _Ui.text(context),
+                            fontWeight: FontWeight.w800,
                             decoration: TextDecoration.underline,
+                            decorationThickness: 1.2,
                           ),
                           recognizer: _tap,
                         ),
@@ -2418,10 +2440,10 @@ class _Step2Email extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(_tx(context, 'reg_step2_email_title'), style: ThixPolicy.h2Style.copyWith(color: ThixPolicy.primaryDeep)),
-        const SizedBox(height: ThixPolicy.s6),
-        Text(_tx(context, 'reg_step2_email_subtitle'), style: ThixPolicy.bodySmallStyle),
-        const SizedBox(height: ThixPolicy.s24),
+        Text(_tx(context, 'reg_step2_email_title'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _Ui.text(context))),
+        const SizedBox(height: 6),
+        Text(_tx(context, 'reg_step2_email_subtitle'), style: TextStyle(fontSize: 13, color: _Ui.grey(context))),
+        const SizedBox(height: 24),
         _PremiumField(
           label: _tx(context, 'reg_email_label'),
           hint: _tx(context, 'reg_email_hint'),
@@ -2434,9 +2456,9 @@ class _Step2Email extends StatelessWidget {
           readOnly: isOtpSent,
         ),
         if (isOtpSent) ...[
-          const SizedBox(height: ThixPolicy.s20),
+          const SizedBox(height: 20),
           _OtpNoticeBanner(email: otpEmail),
-          const SizedBox(height: ThixPolicy.s20),
+          const SizedBox(height: 20),
           _PremiumField(
             label: _tx(context, 'reg_otp_label'),
             hint: '00000000',
@@ -2447,7 +2469,7 @@ class _Step2Email extends StatelessWidget {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             autofillHints: const [AutofillHints.oneTimeCode],
           ),
-          const SizedBox(height: ThixPolicy.s16),
+          const SizedBox(height: 16),
           Semantics(
             button: true,
             label: _tx(context, 'reg_resend_code'),
@@ -2456,20 +2478,21 @@ class _Step2Email extends StatelessWidget {
               height: 50,
               child: OutlinedButton.icon(
                 onPressed: canResend ? onSendOtp : null,
-                icon: const Icon(Icons.refresh_rounded, size: 20),
+                icon: Icon(Icons.refresh_rounded, size: 18, color: _Ui.text(context)),
                 label: Flexible(
                   child: Text(
                     !canResend && resendCountdown > 0
                         ? '${_tx(context, 'reg_resend_in')} $resendCountdown${_tx(context, 'reg_seconds_short')}'
                         : _tx(context, 'reg_resend_code'),
                     overflow: TextOverflow.ellipsis,
-                    style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.semiBold),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _Ui.text(context)),
                   ),
                 ),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: ThixPolicy.primary,
-                  side: BorderSide(color: ThixPolicy.primary, width: 1.4),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
+                  backgroundColor: _Ui.bg(context),
+                  foregroundColor: _Ui.text(context),
+                  side: BorderSide(color: _Ui.line(context)),
+                  shape: const StadiumBorder(),
                 ),
               ),
             ),
@@ -2542,15 +2565,15 @@ class _Step3Profile extends StatelessWidget {
     switch (score) {
       case 0:
       case 1:
-        return ThixPolicy.danger;
+        return _Ui.live;
       case 2:
-        return ThixPolicy.warning;
+        return _kGold;
       case 3:
         return Colors.amber.shade700;
       case 4:
-        return ThixPolicy.success;
+        return _kGreen;
       default:
-        return ThixPolicy.border;
+        return _Ui.line(context);
     }
   }
 
@@ -2578,18 +2601,18 @@ class _Step3Profile extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(_tx(context, 'reg_step3_title'), style: ThixPolicy.h2Style.copyWith(color: ThixPolicy.primaryDeep)),
-        const SizedBox(height: ThixPolicy.s6),
-        Text(_tx(context, 'reg_step3_subtitle'), style: ThixPolicy.bodySmallStyle),
-        const SizedBox(height: ThixPolicy.s24),
+        Text(_tx(context, 'reg_step3_title'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _Ui.text(context))),
+        const SizedBox(height: 6),
+        Text(_tx(context, 'reg_step3_subtitle'), style: TextStyle(fontSize: 13, color: _Ui.grey(context))),
+        const SizedBox(height: 24),
         _PremiumField(
           label: useGoogle ? _tx(context, 'reg_email_detected') : _tx(context, 'reg_email_label'),
           icon: Icons.email_outlined,
           controller: emailC,
           readOnly: true,
-          trailing: const Icon(Icons.verified_rounded, color: ThixPolicy.success, size: 20),
+          trailing: const Icon(Icons.verified_rounded, color: _kGreen, size: 20),
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         _PremiumField(
           label: _tx(context, 'reg_full_name_label'),
           hint: _tx(context, 'reg_full_name_hint'),
@@ -2599,7 +2622,7 @@ class _Step3Profile extends StatelessWidget {
           autofillHints: const [AutofillHints.name],
           textInputAction: TextInputAction.next,
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         _PremiumField(
           label: _tx(context, 'reg_dob_label'),
           hint: 'AAAA-MM-JJ',
@@ -2607,9 +2630,9 @@ class _Step3Profile extends StatelessWidget {
           controller: dobC,
           readOnly: true,
           onTap: onPickDob,
-          trailing: const Icon(Icons.expand_more_rounded, color: ThixPolicy.textSecondary),
+          trailing: Icon(Icons.expand_more_rounded, color: _Ui.grey(context)),
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         _PremiumDropdown(
           label: _tx(context, 'reg_country_label'),
           icon: Icons.public_rounded,
@@ -2617,7 +2640,7 @@ class _Step3Profile extends StatelessWidget {
           items: countries,
           onChanged: onCountryChanged,
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         _PremiumField(
           label: _tx(context, 'reg_thix_chat_label'),
           hint: _tx(context, 'reg_thix_chat_hint'),
@@ -2626,18 +2649,18 @@ class _Step3Profile extends StatelessWidget {
           onChanged: onChatChanged,
           errorText: chatError,
           helperText: chatSuccess,
-          helperStyle: ThixPolicy.bodySmallStyle.copyWith(color: ThixPolicy.success, fontWeight: ThixPolicy.semiBold),
+          helperStyle: TextStyle(fontSize: 11, color: _kGreen, fontWeight: FontWeight.w700),
           maxLength: _kMaxChatLength,
           trailing: chatValidating
-              ? const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+              ? Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.text(context))),
                 )
               : (chatSuccess != null
-                  ? const Icon(Icons.check_circle_rounded, color: ThixPolicy.success, size: 20)
+                  ? const Icon(Icons.check_circle_rounded, color: _kGreen, size: 20)
                   : null),
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         _PremiumField(
           label: _tx(context, 'reg_password_label'),
           hint: _tx(context, 'reg_password_hint'),
@@ -2650,14 +2673,14 @@ class _Step3Profile extends StatelessWidget {
           autofillHints: const [AutofillHints.newPassword],
           textInputAction: TextInputAction.next,
           trailing: passwordValidating
-              ? const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+              ? Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _Ui.text(context))),
                 )
               : null,
         ),
         if (passwordScore >= 0 && passwordC.text.isNotEmpty) ...[
-          const SizedBox(height: ThixPolicy.s8),
+          const SizedBox(height: 8),
           Row(
             children: List.generate(4, (i) {
               final active = i < bars;
@@ -2666,7 +2689,7 @@ class _Step3Profile extends StatelessWidget {
                   height: 4,
                   margin: EdgeInsets.only(right: i == 3 ? 0 : 4),
                   decoration: BoxDecoration(
-                    color: active ? _scoreColor(passwordScore) : ThixPolicy.border,
+                    color: active ? _scoreColor(passwordScore) : _Ui.line(context),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -2676,10 +2699,10 @@ class _Step3Profile extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             '${_tx(context, 'reg_strength_label')}: ${_scoreLabel(passwordScore, context)}',
-            style: ThixPolicy.captionStyle.copyWith(color: _scoreColor(passwordScore), fontWeight: ThixPolicy.medium),
+            style: TextStyle(fontSize: 11, color: _scoreColor(passwordScore), fontWeight: FontWeight.w700),
           ),
         ],
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         _PremiumField(
           label: _tx(context, 'reg_confirm_password_label'),
           hint: _tx(context, 'reg_confirm_password_hint'),
@@ -2689,9 +2712,9 @@ class _Step3Profile extends StatelessWidget {
           maxLength: _kMaxPasswordLength,
           autofillHints: const [AutofillHints.newPassword],
         ),
-        const SizedBox(height: ThixPolicy.s20),
-        const Divider(color: ThixPolicy.border, height: 1),
-        const SizedBox(height: ThixPolicy.s12),
+        const SizedBox(height: 20),
+        Divider(color: _Ui.line(context), height: 1),
+        const SizedBox(height: 12),
         _ConsentCheckboxRow(
           value: acceptedTerms,
           onChanged: onAcceptedTermsChanged,
@@ -2700,7 +2723,7 @@ class _Step3Profile extends StatelessWidget {
           onLinkTap: onOpenTerms,
           semanticsLabel: _tx(context, 'settings_terms'),
         ),
-        const SizedBox(height: ThixPolicy.s6),
+        const SizedBox(height: 6),
         _ConsentCheckboxRow(
           value: acceptedPrivacy,
           onChanged: onAcceptedPrivacyChanged,
@@ -2743,65 +2766,73 @@ class _Step4Final extends StatelessWidget {
       children: [
         Center(
           child: Container(
-            padding: const EdgeInsets.all(ThixPolicy.s16),
-            decoration: BoxDecoration(color: ThixPolicy.success.withOpacity(0.12), shape: BoxShape.circle),
-            child: const Icon(Icons.verified_rounded, color: ThixPolicy.success, size: 44),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: _kGreen.withValues(alpha: 0.12), shape: BoxShape.circle),
+            child: const Icon(Icons.verified_rounded, color: _kGreen, size: 44),
           ),
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         Text(
           _tx(context, 'reg_congrats'),
           textAlign: TextAlign.center,
-          style: ThixPolicy.h2Style.copyWith(color: ThixPolicy.primaryDeep, fontWeight: ThixPolicy.bold),
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _Ui.text(context)),
         ),
-        const SizedBox(height: ThixPolicy.s8),
+        const SizedBox(height: 8),
         Text(
           '${_tx(context, 'reg_welcome_message')} $name',
           textAlign: TextAlign.center,
-          style: ThixPolicy.bodyStyle.copyWith(color: ThixPolicy.textSecondary),
+          style: TextStyle(fontSize: 13, color: _Ui.grey(context)),
         ),
-        const SizedBox(height: ThixPolicy.s24),
+        const SizedBox(height: 24),
         Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320),
             child: RepaintBoundary(
               child: Container(
-                padding: const EdgeInsets.all(ThixPolicy.s20),
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: ThixPolicy.brandGradient,
-                  borderRadius: BorderRadius.circular(ThixPolicy.rLg),
-                  boxShadow: ThixPolicy.shadowCard(),
+                  color: const Color(0xFF0A0A0A),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFF1C1C1E)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _tx(context, 'reg_id_card_title'),
-                      style: ThixPolicy.microStyle.copyWith(
-                        color: Colors.white70,
-                        fontWeight: ThixPolicy.bold,
-                        letterSpacing: 1.5,
-                      ),
+                    Row(
+                      children: [
+                        const _ThixLogo(size: 36),
+                        const SizedBox(width: 10),
+                        Text(
+                          _tx(context, 'reg_id_card_title'),
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.5,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: ThixPolicy.s12),
+                    const SizedBox(height: 12),
                     Text(
                       _tx(context, 'reg_official_thix_id'),
-                      style: ThixPolicy.microStyle.copyWith(color: Colors.white70, letterSpacing: 1),
+                      style: const TextStyle(color: Colors.white60, letterSpacing: 1, fontSize: 10),
                     ),
                     const SizedBox(height: 4),
                     SelectableText(
                       thixId.isEmpty ? _tx(context, 'reg_generating') : thixId,
-                      style: ThixPolicy.h2Style.copyWith(
+                      style: const TextStyle(
                         color: Colors.white,
-                        fontWeight: ThixPolicy.bold,
+                        fontWeight: FontWeight.w900,
                         letterSpacing: 1,
+                        fontSize: 20,
                       ),
                     ),
                     if (thixChat.isNotEmpty) ...[
-                      const SizedBox(height: ThixPolicy.s8),
+                      const SizedBox(height: 8),
                       Text(
                         thixChat,
-                        style: ThixPolicy.bodyStyle.copyWith(color: Colors.white, fontWeight: ThixPolicy.semiBold),
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                     ],
                   ],
@@ -2810,29 +2841,30 @@ class _Step4Final extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: ThixPolicy.s16),
+        const SizedBox(height: 16),
         SizedBox(
           height: 48,
           child: OutlinedButton.icon(
             onPressed: thixId.isEmpty ? null : onCopyId,
-            icon: const Icon(Icons.copy_rounded, size: 18),
+            icon: Icon(Icons.copy_rounded, size: 18, color: _Ui.text(context)),
             label: Text(
               _tx(context, 'reg_copy_thix_id'),
-              style: ThixPolicy.bodyStyle.copyWith(fontWeight: ThixPolicy.semiBold),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(context)),
             ),
             style: OutlinedButton.styleFrom(
-              foregroundColor: ThixPolicy.primary,
-              side: BorderSide(color: ThixPolicy.primary, width: 1.4),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rMd)),
+              backgroundColor: _Ui.bg(context),
+              foregroundColor: _Ui.text(context),
+              side: BorderSide(color: _Ui.line(context)),
+              shape: const StadiumBorder(),
             ),
           ),
         ),
-        const SizedBox(height: ThixPolicy.s20),
+        const SizedBox(height: 20),
         Text(
           _tx(context, 'reg_summary'),
-          style: ThixPolicy.labelStyle.copyWith(color: ThixPolicy.primaryDeep, fontWeight: ThixPolicy.bold),
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context)),
         ),
-        const SizedBox(height: ThixPolicy.s8),
+        const SizedBox(height: 8),
         _SummaryRow(icon: Icons.person_outline_rounded, value: name),
         _SummaryRow(icon: Icons.email_outlined, value: email),
         _SummaryRow(icon: Icons.alternate_email_rounded, value: thixChat),
@@ -2856,13 +2888,13 @@ class _SummaryRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: ThixPolicy.textSecondary),
-          const SizedBox(width: ThixPolicy.s12),
+          Icon(icon, size: 17, color: _Ui.grey(context)),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               value,
               overflow: TextOverflow.ellipsis,
-              style: ThixPolicy.bodySmallStyle.copyWith(color: ThixPolicy.textMain),
+              style: TextStyle(fontSize: 13, color: _Ui.text(context), fontWeight: FontWeight.w500),
             ),
           ),
         ],
