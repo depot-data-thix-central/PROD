@@ -1,4 +1,4 @@
- // lib/services/hub_external_apis_service.dart
+// lib/services/hub_external_apis_service.dart
 // APIs externes gratuites (sans clé) + cache JSON brut avec stale-while-revalidate.
 import 'dart:async';
 import 'dart:convert';
@@ -829,10 +829,20 @@ SELECT ?countryLabel ?flag ?personLabel ?role ?image WHERE {
   // 🆕 MENU DU JOUR — TheMealDB randomselection (entrée / plat / dessert)
   // ---------------------------------------------------------------------------
   Future<List<HubExternalCard>> fetchMenuOfTheDay() async {
+    // ⚠️ Sets déclarés comme constantes locales AVANT le closure → évite
+    // le bug analyzer 3.4 sur les Set littéraux multi-lignes en argument.
+    const starters = <String>{'Starter', 'Side'};
+    const mains = <String>{
+      'Beef', 'Chicken', 'Pork', 'Seafood', 'Lamb',
+      'Pasta', 'Vegetarian', 'Vegan', 'Miscellaneous', 'Goat',
+    };
+    const desserts = <String>{'Dessert'};
+
     final raw = await _cachedJson('menu_v1', const Duration(hours: 12), () async {
       final b = await _getJson(Uri.parse(
           'https://www.themealdb.com/api/json/v1/1/randomselection.php'));
       final meals = ((b['meals'] as List?) ?? []).whereType<Map>().toList();
+
       Map? pick(Set<String> cats, Set<String> used) {
         for (final m in meals) {
           final id = '${m['idMeal']}';
@@ -843,16 +853,15 @@ SELECT ?countryLabel ?flag ?personLabel ?role ?image WHERE {
         }
         return null;
       }
+
       final used = <String>{};
       final candidates = <Map?>[
-        pick({'Starter', 'Side'}, used),
-        pick({
-          'Beef', 'Chicken', 'Pork', 'Seafood', 'Lamb',
-          'Pasta', 'Vegetarian', 'Vegan', 'Miscellaneous', 'Goat',
-        }, used),
-        pick({'Dessert'}, used),
+        pick(starters, used),
+        pick(mains, used),
+        pick(desserts, used),
       ];
       final picks = candidates.whereType<Map>().toList();
+
       return picks.map((m) => {
         'id': '${m['idMeal']}',
         'name': '${m['strMeal']}',
