@@ -23,7 +23,6 @@ import 'mix_people_bands.dart';
 import 'mix_service_cards.dart';
 import 'mix_extra_bands.dart';
 import 'mix_quick_sheet.dart';
-import '../../../providers/hub_providers.dart' as hub;
 
 typedef MixEntry = Widget Function(BuildContext);
 
