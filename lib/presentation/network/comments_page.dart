@@ -712,7 +712,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     final action = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: _Ui.bg(context),
-      surfaceTintColor: _Ui.bg(context),
+     
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: _Ui.line(context)),
@@ -1025,7 +1025,7 @@ class _CommentsPageState extends ConsumerState<CommentsPage> {
     final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: _Ui.bg(context),
-      surfaceTintColor: _Ui.bg(context),
+     
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: _Ui.line(context)),
@@ -1731,7 +1731,7 @@ class _CommentBubbleState extends ConsumerState<_CommentBubble> {
     showDialog(
       context: context,
       builder: (_) => Dialog(
-        fullscreen: true,
+       
         backgroundColor: Colors.black,
         insetPadding: EdgeInsets.zero,
         child: Stack(
