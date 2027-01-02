@@ -1,14 +1,20 @@
-// lib/presentation/network/widgets/mix/mix_extra_bands.dart
-// Cartes APIs externes + services pour le Smart Mix
-// Conforme charte HUB (couleurs _Ui, pas de transparence inutile)
-
+// lib/presentation/network/live/create_audio_space_sheet.dart
+// ============================================================================
+// CRÉATEUR DE SALON AUDIO — v2 « charte THIX HUB »
+// • 🎨 Palette neutre _Ui, pilules noires, dialogs radius 20, accent violet
+// • Logique métier inchangée (sanitization, validation, Supabase, routing)
+// ============================================================================
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:thix_id/services/hub_external_apis_service.dart';
-import 'package:thix_id/models/hub_external_data.dart';
+
+import 'package:thix_id/data/services/live/audio_space_service.dart';
+import 'package:thix_id/features/auth/presentation/providers/auth_controller.dart';
+import 'package:thix_id/l10n/app_localizations.dart';
+import 'package:thix_id/presentation/network/live/audio_space_room_screen.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// PALETTE NEUTRE (cohérente avec network_pro_home)
+// 🎨 PALETTE NEUTRE (identique au HUB)
 // ═══════════════════════════════════════════════════════════════════════════
 class _Ui {
   static const Color live = Color(0xFFE5484D);
@@ -20,763 +26,337 @@ class _Ui {
   static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
 }
 
-const Color _kGreen = Color(0xFF22C55E);
-const Color _kGold = Color(0xFFF59E0B);
-const Color _kBlue = Color(0xFF3B82F6);
+const Color _kAudioAccent = Color(0xFF7C4DFF);
 
-// ═══════════════════════════════════════════════════════════════════════════
-// PROVIDERS API EXTERNES (singleton)
-// ═══════════════════════════════════════════════════════════════════════════
-final _extSvcProvider = Provider((_) => HubExternalApisService());
+class CreateAudioSpaceSheet extends ConsumerStatefulWidget {
+  const CreateAudioSpaceSheet({super.key});
 
-final _weatherProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchWeather());
-final _prayerProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchPrayerTimes());
-final _sunProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchSunriseSunset());
-final _economyProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchEconomy('CD'));
-final _recipeProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchRecipeOfTheDay());
-final _ephemerisProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchEphemeris());
-final _earthquakesProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchEarthquakes());
-final _nasaApodProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchNasaApod());
-final _trendingMediaProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchTrendingMedia());
-final _matchesProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchTodayMatches());
-final _exchangeProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchExchange());
-final _opportunitiesProvider = FutureProvider.autoDispose((ref) => ref.read(_extSvcProvider).fetchOpportunities());
+  @override
+  ConsumerState<CreateAudioSpaceSheet> createState() => _CreateAudioSpaceSheetState();
+}
 
-// ═══════════════════════════════════════════════════════════════════════════
-// COQUILLE COMMUNE (header icône + titre + source + fermer)
-// ═══════════════════════════════════════════════════════════════════════════
-class _ApiShell extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String source;
-  final VoidCallback? onDismiss;
-  final VoidCallback? onTap;
-  final Widget child;
+class _CreateAudioSpaceSheetState extends ConsumerState<CreateAudioSpaceSheet> {
+  final _title = TextEditingController();
+  final _desc = TextEditingController();
+  String _topic = 'entrepreneuriat';
+  bool _verifiedOnly = false;
+  bool _recording = false;
+  bool _consent = false;
+  bool _busy = false;
+  String? _error;
 
-  const _ApiShell({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.source,
-    required this.child,
-    this.onDismiss,
-    this.onTap,
-  });
+  static const List<String> _topics = [
+    'entrepreneuriat',
+    'tech',
+    'education',
+    'sante',
+    'culture',
+  ];
+
+  String _tx(AppLocalizations l10n, String key, String fallback) {
+    final v = l10n.t(key);
+    return (v.isEmpty || v == key) ? fallback : v;
+  }
+
+  String _humanError(Object e) {
+    final msg = e.toString();
+    if (msg.contains('23505') || msg.contains('audio_spaces_channel_name_key')) {
+      return 'Un salon utilise déjà ce canal. Réessaie — un nouveau canal va être généré.';
+    }
+    if (msg.contains('JWT') || msg.contains('auth') || msg.contains('Session')) {
+      return 'Session expirée. Reconnecte-toi.';
+    }
+    return msg.replaceFirst('Exception: ', '').replaceFirst('PostgrestException', 'Erreur serveur');
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _desc.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final l10n = AppLocalizations.of(context);
+    final err = AudioSpaceSanitizer.validateTitle(_title.text);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    if (_recording && !_consent) {
+      setState(() => _error = _tx(l10n, 'audio_space_consent_required', 'Le consentement d\'enregistrement est obligatoire.'));
+      return;
+    }
+    final user = ref.read(authControllerProvider).value;
+    if (user == null) {
+      setState(() => _error = _tx(l10n, 'audio_space_auth_required', 'Connecte-toi avec ton THIX ID.'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final space = await ref.read(audioSpaceServiceProvider).createSpace(
+            title: _title.text,
+            description: _desc.text,
+            topic: _topic,
+            hostName: user.displayName,
+            hostAvatarUrl: user.photoUrl,
+            requireVerifiedSpeakers: _verifiedOnly,
+            recordingEnabled: _recording,
+            recordingConsent: _consent,
+          );
+      if (!mounted) return;
+      Navigator.pop(context);
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => AudioSpaceRoomScreen(space: space)),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = _humanError(e);
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: _Ui.bg(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _Ui.line(context)),
-        ),
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
+            // ─── POIGNÉE ───
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: _Ui.line(context),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+
+            // ─── TITRE ───
+            Text(
+              _tx(l10n, 'audio_space_create_title', 'Nouveau salon audio THIX'),
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: _Ui.text(context),
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // ─── INPUT TITRE ───
+            TextField(
+              controller: _title,
+              maxLength: 100,
+              cursorColor: _Ui.text(context),
+              inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[<>]'))],
+              style: TextStyle(fontSize: 14, color: _Ui.text(context)),
+              decoration: InputDecoration(
+                labelText: _tx(l10n, 'audio_space_title_label', 'Titre du salon'),
+                labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(context), fontWeight: FontWeight.w600),
+                filled: true,
+                fillColor: _Ui.soft(context),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: _Ui.text(context), width: 1.2),
+                ),
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            // ─── INPUT DESCRIPTION ───
+            TextField(
+              controller: _desc,
+              maxLength: 500,
+              maxLines: 3,
+              cursorColor: _Ui.text(context),
+              inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[<>]'))],
+              style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
+              decoration: InputDecoration(
+                labelText: _tx(l10n, 'audio_space_desc_label', 'Description'),
+                labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(context), fontWeight: FontWeight.w600),
+                filled: true,
+                fillColor: _Ui.soft(context),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: _Ui.text(context), width: 1.2),
+                ),
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // ─── LABEL TOPICS ───
+            Text(
+              'Thématique',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.grey(context)),
+            ),
+            const SizedBox(height: 8),
+
+            // ─── CHIPS THÉMATIQUES (pill style) ───
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _topics.map((t) {
+                final sel = _topic == t;
+                return GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _topic = t);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
+                      color: sel ? _Ui.text(context) : _Ui.soft(context),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: sel ? _Ui.text(context) : _Ui.line(context)),
                     ),
-                    child: Icon(icon, size: 16, color: color),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _Ui.text(context))),
-                        Text(source, style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
-                      ],
+                    child: Text(
+                      t,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                        color: sel ? _Ui.bg(context) : _Ui.text(context),
+                      ),
                     ),
                   ),
-                  if (onDismiss != null)
-                    GestureDetector(
-                      onTap: onDismiss,
-                      child: Icon(Icons.close, size: 18, color: _Ui.grey(context)),
-                    ),
-                ],
-              ),
+                );
+              }).toList(),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: child,
+            const SizedBox(height: 8),
+
+            // ─── SWITCH VÉRIFIÉS ───
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                _tx(l10n, 'audio_space_verified_only', 'Intervenants vérifiés uniquement'),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: _Ui.text(context)),
+              ),
+              value: _verifiedOnly,
+              activeColor: _Ui.text(context),
+              activeTrackColor: _Ui.text(context),
+              inactiveTrackColor: _Ui.line(context),
+              inactiveThumbColor: _Ui.grey(context),
+              onChanged: (v) => setState(() => _verifiedOnly = v),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE MÉTÉO
-// ═══════════════════════════════════════════════════════════════════════════
-class MixWeatherCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixWeatherCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_weatherProvider);
-    return _ApiShell(
-      icon: Icons.cloud_rounded,
-      color: _kBlue,
-      title: 'Météo',
-      source: 'Open-Meteo',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 60, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 60, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (w) => w == null
-            ? const SizedBox(height: 60, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${w.tempC.round()}°C', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: _Ui.text(context))),
-                        Text(w.location, style: TextStyle(fontSize: 12, color: _Ui.grey(context))),
-                        Text(w.description, style: TextStyle(fontSize: 12, color: _Ui.grey(context))),
-                      ],
-                    ),
-                  ),
-                  Icon(_weatherIcon(w.code), size: 48, color: _kBlue),
-                ],
+            // ─── SWITCH ENREGISTREMENT ───
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                _tx(l10n, 'audio_space_recording', 'Enregistrer le salon'),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: _Ui.text(context)),
               ),
-      ),
-    );
-  }
+              value: _recording,
+              activeColor: _Ui.text(context),
+              activeTrackColor: _Ui.text(context),
+              inactiveTrackColor: _Ui.line(context),
+              inactiveThumbColor: _Ui.grey(context),
+              onChanged: (v) => setState(() {
+                _recording = v;
+                if (!v) _consent = false;
+              }),
+            ),
 
-  IconData _weatherIcon(int code) {
-    if (code == 0) return Icons.wb_sunny_rounded;
-    if (code <= 3) return Icons.cloud_rounded;
-    if (code <= 48) return Icons.cloud_rounded;
-    if (code <= 67) return Icons.ac_unit_rounded;
-    if (code <= 77) return Icons.cloudy_snowing;
-    if (code <= 82) return Icons.grain_rounded;
-    if (code <= 99) return Icons.flash_on_rounded;
-    return Icons.cloud_rounded;
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE HEURES DE PRIÈRE
-// ═══════════════════════════════════════════════════════════════════════════
-class MixPrayerCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixPrayerCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_prayerProvider);
-    return _ApiShell(
-      icon: Icons.mosque_rounded,
-      color: _kGreen,
-      title: 'Heures de prière',
-      source: 'Aladhan',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 80, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 80, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (p) => p == null
-            ? const SizedBox(height: 80, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  _prayerItem('Fajr', p.fajr),
-                  _prayerItem('Dhuhr', p.dhuhr),
-                  _prayerItem('Asr', p.asr),
-                  _prayerItem('Maghrib', p.maghrib),
-                  _prayerItem('Isha', p.isha),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _prayerItem(String name, DateTime time) {
-    return Column(
-      children: [
-        Text(name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-        Text(
-          '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
-          style: const TextStyle(fontSize: 12, color: _kGreen),
-        ),
-      ],
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE SOLEIL (LEVER/COUCHER)
-// ═══════════════════════════════════════════════════════════════════════════
-class MixSunCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixSunCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_sunProvider);
-    return _ApiShell(
-      icon: Icons.wb_twilight_rounded,
-      color: _kGold,
-      title: 'Soleil du jour',
-      source: 'Sunrise-Sunset',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 60, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 60, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (s) => s == null
-            ? const SizedBox(height: 60, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  Column(
-                    children: [
-                      const Icon(Icons.wb_sunny_rounded, color: _kGold, size: 32),
-                      Text('Lever', style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
-                      Text(
-                        '${s.sunrise.hour.toString().padLeft(2, '0')}:${s.sunrise.minute.toString().padLeft(2, '0')}',
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                  Column(
-                    children: [
-                      Icon(Icons.nights_stay_rounded, color: _Ui.grey(context), size: 32),
-                      Text('Coucher', style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
-                      Text(
-                        '${s.sunset.hour.toString().padLeft(2, '0')}:${s.sunset.minute.toString().padLeft(2, '0')}',
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE ÉCONOMIE (RDC par défaut)
-// ═══════════════════════════════════════════════════════════════════════════
-class MixEconomyCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixEconomyCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_economyProvider);
-    return _ApiShell(
-      icon: Icons.trending_up_rounded,
-      color: _kBlue,
-      title: 'Économie · RDC',
-      source: 'World Bank',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 80, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 80, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (indicators) => indicators.isEmpty
-            ? const SizedBox(height: 80, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : Row(
-                children: indicators.map((ind) => Expanded(
-                  child: Column(
-                    children: [
-                      Text(ind.label, style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
-                      Text(ind.value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                    ],
-                  ),
-                )).toList(),
-              ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE RECETTE DU JOUR
-// ═══════════════════════════════════════════════════════════════════════════
-class MixRecipeCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixRecipeCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_recipeProvider);
-    return _ApiShell(
-      icon: Icons.restaurant_menu_rounded,
-      color: Color(0xFFD84315),
-      title: 'Menu du jour',
-      source: 'TheMealDB',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 100, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 100, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (r) => r == null
-            ? const SizedBox(height: 100, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : Row(
-                children: [
-                  if (r.imageUrl != null)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.network(r.imageUrl!, width: 80, height: 80, fit: BoxFit.cover),
-                    ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(r.title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _Ui.text(context))),
-                        const SizedBox(height: 4),
-                        Text(r.subtitle ?? '', style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE ÉPHÉMÉRIDE
-// ═══════════════════════════════════════════════════════════════════════════
-class MixEphemerisCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixEphemerisCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_ephemerisProvider);
-    return _ApiShell(
-      icon: Icons.history_edu_rounded,
-      color: Color(0xFF6B4423),
-      title: 'Éphéméride',
-      source: 'Wikipedia',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 100, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 100, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (e) => e == null || e.events.isEmpty
-            ? const SizedBox(height: 100, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${e.day}/${e.month}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(context))),
-                  const SizedBox(height: 8),
-                  ...e.events.take(3).map((ev) => Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text('${ev.year} · ${ev.title}', style: TextStyle(fontSize: 12, color: _Ui.text(context)), maxLines: 2, overflow: TextOverflow.ellipsis),
-                  )),
-                ],
-              ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE SÉISMES
-// ═══════════════════════════════════════════════════════════════════════════
-class MixEarthquakeCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixEarthquakeCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_earthquakesProvider);
-    return _ApiShell(
-      icon: Icons.landslide_rounded,
-      color: Color(0xFF8B4513),
-      title: 'Séismes récents',
-      source: 'USGS',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 100, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 100, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (quakes) => quakes.isEmpty
-            ? const SizedBox(height: 100, child: Center(child: Text('Aucun séisme', style: TextStyle(fontSize: 12))))
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: quakes.take(3).map((q) => Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _earthquakeColor(q.magnitude).withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text('${q.magnitude}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _earthquakeColor(q.magnitude))),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(q.place, style: TextStyle(fontSize: 12, color: _Ui.text(context)), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    ],
-                  ),
-                )).toList(),
-              ),
-      ),
-    );
-  }
-
-  Color _earthquakeColor(double mag) {
-    if (mag < 3) return _kGreen;
-    if (mag < 5) return _kGold;
-    if (mag < 7) return Color(0xFFFF6B35);
-    return _Ui.live;
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE NASA APOD
-// ═══════════════════════════════════════════════════════════════════════════
-class MixNasaApodCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixNasaApodCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_nasaApodProvider);
-    return _ApiShell(
-      icon: Icons.rocket_launch_rounded,
-      color: Color(0xFF1A1A2E),
-      title: 'Image du jour',
-      source: 'NASA',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 200, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 200, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (apod) => apod == null
-            ? const SizedBox(height: 200, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (apod.url != null)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.network(apod.url!, width: double.infinity, height: 180, fit: BoxFit.cover),
-                    ),
-                  const SizedBox(height: 8),
-                  Text(apod.title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _Ui.text(context))),
-                  const SizedBox(height: 4),
-                  Text(apod.explanation, style: TextStyle(fontSize: 11, color: _Ui.grey(context)), maxLines: 3, overflow: TextOverflow.ellipsis),
-                ],
-              ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE MÉDIAS TENDANCES
-// ═══════════════════════════════════════════════════════════════════════════
-class MixTrendingMediaStrip extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixTrendingMediaStrip({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_trendingMediaProvider);
-    return _ApiShell(
-      icon: Icons.movie_rounded,
-      color: Color(0xFFE91E63),
-      title: 'Tendances médias',
-      source: 'Jikan / Open Library',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 120, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 120, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (items) => items.isEmpty
-            ? const SizedBox(height: 120, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : SizedBox(
-                height: 120,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 10),
-                  itemBuilder: (_, i) {
-                    final m = items[i];
-                    return SizedBox(
-                      width: 90,
-                      child: Column(
-                        children: [
-                          if (m.imageUrl != null)
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.network(m.imageUrl!, width: 90, height: 80, fit: BoxFit.cover),
-                            ),
-                          const SizedBox(height: 6),
-                          Text(m.title, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _Ui.text(context)), maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
-                        ],
-                      ),
-                    );
-                  },
+            // ─── CHECKBOX CONSENTEMENT ───
+            if (_recording)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _consent,
+                activeColor: _kAudioAccent,
+                checkColor: Colors.white,
+                side: BorderSide(color: _Ui.grey(context)),
+                onChanged: (v) => setState(() => _consent = v ?? false),
+                title: Text(
+                  _tx(l10n, 'audio_space_consent', 'Je confirme le consentement d\'enregistrement'),
+                  style: TextStyle(fontSize: 12.5, color: _Ui.text(context)),
                 ),
               ),
-      ),
-    );
-  }
-}
 
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE MATCHS DU JOUR
-// ═══════════════════════════════════════════════════════════════════════════
-class MixMatchesStrip extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixMatchesStrip({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_matchesProvider);
-    return _ApiShell(
-      icon: Icons.sports_soccer_rounded,
-      color: _kGreen,
-      title: 'Matchs du jour',
-      source: 'TheSportsDB / ESPN',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 100, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 100, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (matches) => matches.isEmpty
-            ? const SizedBox(height: 100, child: Center(child: Text('Aucun match', style: TextStyle(fontSize: 12))))
-            : SizedBox(
-                height: 100,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: matches.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 10),
-                  itemBuilder: (_, i) {
-                    final m = matches[i];
-                    return SizedBox(
-                      width: 180,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(m.league, style: TextStyle(fontSize: 10, color: _Ui.grey(context)), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              if (m.homeLogo != null) Image.network(m.homeLogo!, width: 24, height: 24),
-                              const SizedBox(width: 6),
-                              Expanded(child: Text(m.homeTeam, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context)), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              if (m.awayLogo != null) Image.network(m.awayLogo!, width: 24, height: 24),
-                              const SizedBox(width: 6),
-                              Expanded(child: Text(m.awayTeam, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context)), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            m.isLive ? 'EN DIRECT' : '${m.kickoff.hour.toString().padLeft(2, '0')}:${m.kickoff.minute.toString().padLeft(2, '0')}',
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: m.isLive ? _Ui.live : _Ui.grey(context)),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE TAUX DE CHANGE
-// ═══════════════════════════════════════════════════════════════════════════
-class MixCurrencyCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixCurrencyCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_exchangeProvider);
-    return _ApiShell(
-      icon: Icons.currency_exchange_rounded,
-      color: _kGold,
-      title: 'Taux de change',
-      source: 'ExchangeRate-API',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 60, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 60, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (rates) => rates == null
-            ? const SizedBox(height: 60, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12))))
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _currencyItem('USD', rates.usdToCdf),
-                  _currencyItem('EUR', rates.usdToCdf * 0.92), // EUR ≈ 0.92 USD
-                  _currencyItem('GBP', rates.usdToCdf * 0.79), // GBP ≈ 0.79 USD
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _currencyItem(String code, double cdf) {
-    return Column(
-      children: [
-        Text(code, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-        Text('${cdf.round()} FC', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _kGold)),
-      ],
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE OPPORTUNITÉS
-// ═══════════════════════════════════════════════════════════════════════════
-class MixOpportunitiesCard extends ConsumerWidget {
-  final VoidCallback? onDismiss;
-  const MixOpportunitiesCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(_opportunitiesProvider);
-    return _ApiShell(
-      icon: Icons.work_rounded,
-      color: Color(0xFF9C27B0),
-      title: 'Opportunités',
-      source: 'Multi-sources',
-      onDismiss: onDismiss,
-      child: async.when(
-        loading: () => const SizedBox(height: 120, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-        error: (_, __) => const SizedBox(height: 120, child: Center(child: Text('Indisponible', style: TextStyle(fontSize: 12)))),
-        data: (opps) => opps.isEmpty
-            ? const SizedBox(height: 120, child: Center(child: Text('Aucune opportunité', style: TextStyle(fontSize: 12))))
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: opps.take(3).map((o) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+            // ─── ERREUR (pill rouge HUB) ───
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: _Ui.live.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: _Ui.live.withValues(alpha: 0.25)),
+                  ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Color(0xFF9C27B0).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(o.type, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF9C27B0))),
-                      ),
+                      const Icon(Icons.error_outline_rounded, size: 16, color: _Ui.live),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(o.title, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.text(context)), maxLines: 2, overflow: TextOverflow.ellipsis),
-                            Text(o.organization, style: TextStyle(fontSize: 10, color: _Ui.grey(context)), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          ],
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(fontSize: 12.5, color: _Ui.live, fontWeight: FontWeight.w600, height: 1.3),
                         ),
                       ),
                     ],
                   ),
-                )).toList(),
+                ),
               ),
-      ),
-    );
-  }
-}
 
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE SOS (SERVICE INTERNE)
-// ═══════════════════════════════════════════════════════════════════════════
-class MixSosCard extends StatelessWidget {
-  final VoidCallback? onDismiss;
-  const MixSosCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context) {
-    return _ApiShell(
-      icon: Icons.sos_rounded,
-      color: _Ui.live,
-      title: 'THIX SOS',
-      source: 'Service interne',
-      onDismiss: onDismiss,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: _Ui.live.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.emergency_rounded, color: _Ui.live, size: 32),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('En danger ?', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))),
-                  Text('Alerte géolocalisée à vos contacts', style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
-                ],
-              ),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _Ui.live, foregroundColor: Colors.white),
-              onPressed: () {}, // TODO: navigation
-              child: const Text('LANCER', style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CARTE SANTÉ (SERVICE INTERNE)
-// ═══════════════════════════════════════════════════════════════════════════
-class MixHealthCard extends StatelessWidget {
-  final VoidCallback? onDismiss;
-  const MixHealthCard({super.key, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context) {
-    return _ApiShell(
-      icon: Icons.favorite_rounded,
-      color: Color(0xFFE91E63),
-      title: 'THIX Santé',
-      source: 'Service interne',
-      onDismiss: onDismiss,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Color(0xFFE91E63).withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.local_hospital_rounded, color: Color(0xFFE91E63), size: 32),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Suivi médical', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _Ui.text(context))),
-                  Text('Consultations et rappels', style: TextStyle(fontSize: 11, color: _Ui.grey(context))),
-                ],
+            // ─── BOUTON PRINCIPAL — pilule noire (style HUB) ───
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton(
+                onPressed: _busy ? null : _submit,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _Ui.text(context),
+                  foregroundColor: _Ui.bg(context),
+                  disabledBackgroundColor: _Ui.soft(context),
+                  disabledForegroundColor: _Ui.grey(context),
+                  elevation: 0,
+                  shape: const StadiumBorder(),
+                ),
+                child: _busy
+                    ? SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.2, color: _Ui.bg(context)),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.graphic_eq_rounded, size: 18, color: _Ui.bg(context)),
+                          const SizedBox(width: 8),
+                          Text(
+                            _tx(l10n, 'audio_space_start', 'Démarrer'),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: _Ui.bg(context),
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ),
           ],
