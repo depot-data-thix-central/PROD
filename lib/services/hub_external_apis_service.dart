@@ -1,4 +1,4 @@
-// lib/services/hub_external_apis_service.dart
+ // lib/services/hub_external_apis_service.dart
 // APIs externes gratuites (sans clé) + cache JSON brut avec stale-while-revalidate.
 import 'dart:async';
 import 'dart:convert';
@@ -12,9 +12,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/hub_external_data.dart';
 
 /// Localisation IP enrichie (pays + fuseau IANA) — source unique pour tout le hub.
-typedef HubGeoSpot = ({
-  double lat, double lng, String countryCode, String country, String city, String timezone,
-});
+class HubGeoSpot {
+  final double lat, lng;
+  final String countryCode, country, city, timezone;
+  const HubGeoSpot({
+    required this.lat,
+    required this.lng,
+    required this.countryCode,
+    required this.country,
+    required this.city,
+    required this.timezone,
+  });
+}
+
+/// Compat ascendante : ancienne signature `fetchIpLocation()`.
+class HubIpLocation {
+  final double lat, lng;
+  final String country, city;
+  const HubIpLocation({
+    required this.lat,
+    required this.lng,
+    required this.country,
+    required this.city,
+  });
+}
 
 class HubExternalApisService {
   HubExternalApisService({http.Client? client}) : _http = client ?? http.Client();
@@ -115,8 +136,12 @@ class HubExternalApisService {
             timeout: const Duration(seconds: 5));
         final rates = (b['rates'] as Map?) ?? {};
         if (rates.isNotEmpty) {
-          return {'base': base, 'rates': rates.map((k, v) => MapEntry('$k', (v as num).toDouble())),
-                  'date': '${b['date']}', 'source': 'frankfurter'};
+          return {
+            'base': base,
+            'rates': rates.map((k, v) => MapEntry('$k', (v as num).toDouble())),
+            'date': '${b['date']}',
+            'source': 'frankfurter',
+          };
         }
       } catch (e) { debugPrint('[FX] Frankfurter: $e'); }
       try {
@@ -125,9 +150,12 @@ class HubExternalApisService {
             timeout: const Duration(seconds: 5));
         final rates = (b[base.toLowerCase()] as Map?) ?? {};
         if (rates.isNotEmpty) {
-          return {'base': base,
-                  'rates': rates.map((k, v) => MapEntry('$k'.toUpperCase(), (v as num).toDouble())),
-                  'date': '${b['date']}', 'source': 'fawazahmed0'};
+          return {
+            'base': base,
+            'rates': rates.map((k, v) => MapEntry('$k'.toUpperCase(), (v as num).toDouble())),
+            'date': '${b['date']}',
+            'source': 'fawazahmed0',
+          };
         }
       } catch (e) { debugPrint('[FX] fawazahmed0: $e'); }
       return null;
@@ -462,19 +490,27 @@ class HubExternalApisService {
     });
     if (raw == null) return null;
     try {
-      return (
-        lat: (raw['lat'] as num).toDouble(), lng: (raw['lng'] as num).toDouble(),
-        countryCode: '${raw['cc']}', country: '${raw['country']}',
-        city: '${raw['city']}', timezone: '${raw['tz']}',
+      return HubGeoSpot(
+        lat: (raw['lat'] as num).toDouble(),
+        lng: (raw['lng'] as num).toDouble(),
+        countryCode: '${raw['cc']}',
+        country: '${raw['country']}',
+        city: '${raw['city']}',
+        timezone: '${raw['tz']}',
       );
     } catch (_) { return null; }
   }
 
   /// Compat ascendante (ancienne signature).
-  Future<({double lat, double lng, String country, String city})?> fetchIpLocation() async {
+  Future<HubIpLocation?> fetchIpLocation() async {
     final g = await fetchGeo();
     if (g == null) return null;
-    return (lat: g.lat, lng: g.lng, country: g.country, city: g.city);
+    return HubIpLocation(
+      lat: g.lat,
+      lng: g.lng,
+      country: g.country,
+      city: g.city,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -644,18 +680,23 @@ class HubExternalApisService {
           'https://restcountries.com/v3.1/all?fields=name,cca2,flags,capital,population,region,languages,currencies,translations'),
           timeout: const Duration(seconds: 10));
       final list = (b['data'] as List?) ?? [];
-      return list.map((m) => {
-            'cca2': '${m['cca2'] ?? ''}',
-            'name': '${m['name']?['common'] ?? ''}',
-            'fr': '${m['translations']?['fra']?['common'] ?? m['name']?['common'] ?? ''}',
-            'flag': '${m['flags']?['png'] ?? ''}',
-            'capital': (m['capital'] is List && (m['capital'] as List).isNotEmpty)
-                ? '${m['capital'][0]}' : '—',
-            'pop': (m['population'] as num?)?.toInt() ?? 0,
-            'region': '${m['region'] ?? ''}',
-            'langs': (m['languages'] as Map?)?.values.map((e) => '$e').take(3).toList() ?? <String>[],
-            'curs': (m['currencies'] as Map?)?.values.map((e) => '${e['name']}').take(2).toList() ?? <String>[],
-          }).toList();
+      return list.map((m) {
+        final capitalField = m['capital'];
+        final capitalStr = (capitalField is List && capitalField.isNotEmpty)
+            ? '${capitalField.first}'
+            : '—';
+        return {
+          'cca2': '${m['cca2'] ?? ''}',
+          'name': '${m['name']?['common'] ?? ''}',
+          'fr': '${m['translations']?['fra']?['common'] ?? m['name']?['common'] ?? ''}',
+          'flag': '${m['flags']?['png'] ?? ''}',
+          'capital': capitalStr,
+          'pop': (m['population'] as num?)?.toInt() ?? 0,
+          'region': '${m['region'] ?? ''}',
+          'langs': (m['languages'] as Map?)?.values.map((e) => '$e').take(3).toList() ?? <String>[],
+          'curs': (m['currencies'] as Map?)?.values.map((e) => '${e['name']}').take(2).toList() ?? <String>[],
+        };
+      }).toList();
     });
     if (raw == null) return <HubCountryInfo>[];
     try {
@@ -803,14 +844,22 @@ SELECT ?countryLabel ?flag ?personLabel ?role ?image WHERE {
         return null;
       }
       final used = <String>{};
-      final picks = <Map>[
-        ?pick({'Starter', 'Side'}, used),
-        ?pick({'Beef', 'Chicken', 'Pork', 'Seafood', 'Lamb', 'Pasta', 'Vegetarian', 'Vegan', 'Miscellaneous', 'Goat'}, used),
-        ?pick({'Dessert'}, used),
+      final candidates = <Map?>[
+        pick({'Starter', 'Side'}, used),
+        pick({
+          'Beef', 'Chicken', 'Pork', 'Seafood', 'Lamb',
+          'Pasta', 'Vegetarian', 'Vegan', 'Miscellaneous', 'Goat',
+        }, used),
+        pick({'Dessert'}, used),
       ];
-      return picks.map((m) => {'id': '${m['idMeal']}', 'name': '${m['strMeal']}',
-              'image': '${m['strMealThumb']}', 'cat': '${m['strCategory'] ?? ''}',
-              'area': '${m['strArea'] ?? ''}'}).toList();
+      final picks = candidates.whereType<Map>().toList();
+      return picks.map((m) => {
+        'id': '${m['idMeal']}',
+        'name': '${m['strMeal']}',
+        'image': '${m['strMealThumb']}',
+        'cat': '${m['strCategory'] ?? ''}',
+        'area': '${m['strArea'] ?? ''}',
+      }).toList();
     });
     if (raw == null) return <HubExternalCard>[];
     try {
