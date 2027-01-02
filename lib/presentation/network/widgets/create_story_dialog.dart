@@ -236,7 +236,7 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
     return showModalBottomSheet<_MediaChoice>(
       context: context,
       backgroundColor: _Ui.bg(context),
-      surfaceTintColor: _Ui.bg(context),
+       
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: _Ui.line(context)),
