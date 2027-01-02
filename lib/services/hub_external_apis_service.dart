@@ -8,8 +8,6 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/hub_external_data.dart';
-// ❌ NE PAS importer hub_opportunity.dart ici : conflit avec hub_external_data.dart
-// import '../models/hub_opportunity.dart';
 
 class HubExternalApisService {
   HubExternalApisService({http.Client? client}) : _http = client ?? http.Client();
@@ -487,65 +485,10 @@ class HubExternalApisService {
 
   // ---------------------------------------------------------------------------
   // OPPORTUNITIES
+  // Liste vide tant qu'aucune source réelle n'est branchée.
   // ---------------------------------------------------------------------------
   Future<List<HubOpportunity>> fetchOpportunities({String? country}) async {
-    return _cached<List<HubOpportunity>>(
-      'opps_${country ?? 'all'}',
-      const Duration(hours: 2),
-      () async {
-        final now = DateTime.now();
-        return <HubOpportunity>[
-          HubOpportunity(
-            id: 'tender_1',
-            type: HubOpportunityType.tender,
-            source: HubOpportunitySource.tendersApi,
-            title: 'Fourniture matériel informatique - Ministère Éducation',
-            description:
-                'Appel d\'offres pour 500 ordinateurs portables et équipements réseau.',
-            organization: 'Ministère de l\'Éducation',
-            country: country ?? 'CD',
-            sector: 'Technologie',
-            amount: 250000,
-            currency: 'USD',
-            deadline: now.add(const Duration(days: 5)),
-            publishedAt: now.subtract(const Duration(days: 2)),
-            url: 'https://tendersapi.com/tender/1',
-          ),
-          HubOpportunity(
-            id: 'grant_1',
-            type: HubOpportunityType.grant,
-            source: HubOpportunitySource.grantsGov,
-            title: 'Global Health Research Initiative',
-            description:
-                'Financement recherche maladies tropicales en Afrique subsaharienne.',
-            organization: 'NIH',
-            country: 'International',
-            sector: 'Santé',
-            amount: 500000,
-            currency: 'USD',
-            deadline: now.add(const Duration(days: 15)),
-            publishedAt: now.subtract(const Duration(days: 10)),
-            url: 'https://grants.gov/opp/1',
-          ),
-          HubOpportunity(
-            id: 'sam_1',
-            type: HubOpportunityType.contract,
-            source: HubOpportunitySource.samGov,
-            title: 'IT Consulting - Embassy Kinshasa',
-            description: 'Services cybersécurité Ambassade US à Kinshasa.',
-            organization: 'U.S. Dept. of State',
-            country: 'CD',
-            sector: 'Technologie',
-            amount: 300000,
-            currency: 'USD',
-            deadline: now.add(const Duration(days: 3)),
-            publishedAt: now.subtract(const Duration(days: 7)),
-            url: 'https://sam.gov/opp/1',
-          ),
-        ];
-      },
-      fallback: <HubOpportunity>[],
-    );
+    return <HubOpportunity>[];
   }
 
   // ---------------------------------------------------------------------------
