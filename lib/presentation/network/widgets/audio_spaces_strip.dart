@@ -1,14 +1,37 @@
 // lib/presentation/network/widgets/audio_spaces_strip.dart
+// ============================================================================
+// AUDIO SPACES STRIP — v2 « charte THIX HUB »
+// • 🎨 Palette neutre _Ui, verre dépoli, pilules
+// • 🔴 Point LIVE rouge fort pulsant sur CHAQUE carte (glow + halo)
+// • 🟣 Accent violet conservé pour la thématique audio
+// ============================================================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/data/models/live/audio_space_model.dart';
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/presentation/network/live/audio_space_room_screen.dart';
 import 'package:thix_id/presentation/network/live/create_audio_space_sheet.dart';
 
+// ═══════════════════════════════════════════════════════════════════════════
+// 🎨 PALETTE NEUTRE (identique au HUB)
+// ═══════════════════════════════════════════════════════════════════════════
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
+}
+
+const Color _kAudioAccent = Color(0xFF7C4DFF);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PROVIDER
+// ═══════════════════════════════════════════════════════════════════════════
 final activeAudioSpacesProvider = StreamProvider.autoDispose<List<AudioSpace>>((ref) {
   try {
     return Supabase.instance.client
@@ -26,6 +49,9 @@ final activeAudioSpacesProvider = StreamProvider.autoDispose<List<AudioSpace>>((
   }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// STRIP PRINCIPAL
+// ═══════════════════════════════════════════════════════════════════════════
 class AudioSpacesStrip extends ConsumerWidget {
   const AudioSpacesStrip({super.key});
 
@@ -41,7 +67,7 @@ class AudioSpacesStrip extends ConsumerWidget {
         if (spaces.isEmpty) return const SizedBox.shrink();
 
         return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+          padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -52,8 +78,9 @@ class AudioSpacesStrip extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF7C4DFF).withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      color: _Ui.live.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: _Ui.live.withValues(alpha: 0.30)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -62,8 +89,8 @@ class AudioSpacesStrip extends ConsumerWidget {
                         const SizedBox(width: 5),
                         Text(
                           l10n.t('audio_space_live_title'),
-                          style: ThixPolicy.captionStyle.copyWith(
-                            color: const Color(0xFF7C4DFF),
+                          style: TextStyle(
+                            color: _Ui.live,
                             fontWeight: FontWeight.w800,
                             fontSize: 11,
                           ),
@@ -76,25 +103,27 @@ class AudioSpacesStrip extends ConsumerWidget {
                     onTap: () => showModalBottomSheet(
                       context: context,
                       isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
                       builder: (_) => const CreateAudioSpaceSheet(),
                     ),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: ThixPolicy.surfaceSoft,
-                        borderRadius: BorderRadius.circular(10),
+                        color: _Ui.soft(context),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: _Ui.line(context)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.add_rounded, size: 13, color: Color(0xFF7C4DFF)),
+                          Icon(Icons.add_rounded, size: 13, color: _Ui.text(context)),
                           const SizedBox(width: 3),
                           Text(
                             l10n.t('audio_space_create_short'),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF7C4DFF),
+                              color: _Ui.text(context),
                             ),
                           ),
                         ],
@@ -103,11 +132,11 @@ class AudioSpacesStrip extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
 
               // ─── LISTE COMPACTE ───
               SizedBox(
-                height: 84,
+                height: 86,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
@@ -127,9 +156,9 @@ class AudioSpacesStrip extends ConsumerWidget {
   }
 }
 
-// ════════════════════════════════════════════════════════════════════════
-// CARTE COMPACTE
-// ════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════════
+// 🔴 CARTE COMPACTE — POINT LIVE ROUGE FORT EN HAUT À DROITE
+// ═══════════════════════════════════════════════════════════════════════════
 class _CompactLiveSpaceCard extends StatelessWidget {
   final AudioSpace space;
   final String cta;
@@ -145,108 +174,102 @@ class _CompactLiveSpaceCard extends StatelessWidget {
         MaterialPageRoute(builder: (_) => AudioSpaceRoomScreen(space: space)),
       ),
       child: Container(
-        width: 210,
-        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        width: 215,
+        padding: const EdgeInsets.fromLTRB(12, 12, 10, 10),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _Ui.bg(context),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE8E0FF)),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF7C4DFF).withOpacity(0.06),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
+          border: Border.all(color: _Ui.line(context)),
         ),
-        child: Row(
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            // ─── ICÔNE LIVE ───
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF7C4DFF), Color(0xFF5E35B1)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+            // ─── CONTENU ───
+            Row(
+              children: [
+                // Icône audio (accent violet pour différencier)
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: _kAudioAccent.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: _kAudioAccent.withValues(alpha: 0.25)),
+                  ),
+                  child: const Icon(Icons.graphic_eq_rounded, color: _kAudioAccent, size: 18),
                 ),
-                borderRadius: BorderRadius.circular(11),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF7C4DFF).withOpacity(0.25),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 18),
-            ),
-            const SizedBox(width: 10),
+                const SizedBox(width: 10),
 
-            // ─── TEXTE ───
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    space.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12.5,
-                      color: ThixPolicy.inkDeep,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.people_alt_rounded, size: 11, color: ThixPolicy.textSecondary),
-                      const SizedBox(width: 3),
                       Text(
-                        '$count',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: ThixPolicy.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      const Icon(Icons.mic_rounded, size: 10, color: ThixPolicy.textSecondary),
-                      const SizedBox(width: 3),
-                      Text(
-                        space.hostName,
+                        space.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: ThixPolicy.textSecondary,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                          color: _Ui.text(context),
                         ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Icon(Icons.people_alt_rounded, size: 11, color: _Ui.grey(context)),
+                          const SizedBox(width: 3),
+                          Text(
+                            '$count',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: _Ui.grey(context),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(Icons.mic_rounded, size: 10, color: _Ui.grey(context)),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              space.hostName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 10.5, color: _Ui.grey(context)),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 6),
-
-            // ─── BOUTON JOIN ───
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: const Color(0xFF7C4DFF),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                cta,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
                 ),
-              ),
+                const SizedBox(width: 6),
+
+                // Bouton rejoindre — pilule neutre
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: _Ui.text(context),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    cta,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: _Ui.bg(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            // ─── 🔴 POINT LIVE ROUGE FORT (glow + pulse + halo) ───
+            Positioned(
+              top: -4,
+              right: -4,
+              child: _LiveDotStrong(),
             ),
           ],
         ),
@@ -255,9 +278,96 @@ class _CompactLiveSpaceCard extends StatelessWidget {
   }
 }
 
-// ════════════════════════════════════════════════════════════════════════
-// LIVE DOT (animation)
-// ════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════════
+// 🔴 POINT LIVE ROUGE FORT — pour chaque carte (glow + pulse + halo)
+// ═══════════════════════════════════════════════════════════════════════════
+class _LiveDotStrong extends StatefulWidget {
+  const _LiveDotStrong();
+  @override
+  State<_LiveDotStrong> createState() => _LiveDotStrongState();
+}
+
+class _LiveDotStrongState extends State<_LiveDotStrong>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _scale;
+  late final Animation<double> _halo;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))
+      ..repeat(reverse: true);
+    _scale = Tween<double>(begin: 1.0, end: 1.18)
+        .chain(CurveTween(curve: Curves.easeInOut))
+        .animate(_ctrl);
+    _halo = Tween<double>(begin: 0.25, end: 0.75).animate(_ctrl);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, __) {
+        return Container(
+          width: 18,
+          height: 18,
+          decoration: BoxDecoration(
+            color: _Ui.bg(context),
+            shape: BoxShape.circle,
+          ),
+          child: Center(
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, __) => Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: _Ui.live,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    // Halo rouge pulsant
+                    BoxShadow(
+                      color: _Ui.live.withValues(alpha: _halo.value),
+                      blurRadius: 8,
+                      spreadRadius: 2 * _halo.value,
+                    ),
+                    // Glow interne fort
+                    BoxShadow(
+                      color: _Ui.live.withValues(alpha: 0.9),
+                      blurRadius: 3,
+                      spreadRadius: 0,
+                    ),
+                  ],
+                ),
+                child: Transform.scale(
+                  scale: _scale.value,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                    margin: const EdgeInsets.all(3),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🔴 POINT LIVE ROUGE FORT — dans le header (même style)
+// ═══════════════════════════════════════════════════════════════════════════
 class _LiveDot extends StatefulWidget {
   const _LiveDot();
   @override
@@ -270,10 +380,8 @@ class _LiveDotState extends State<_LiveDot> with SingleTickerProviderStateMixin 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1100),
-    )..repeat(reverse: true);
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))
+      ..repeat(reverse: true);
   }
 
   @override
@@ -287,16 +395,21 @@ class _LiveDotState extends State<_LiveDot> with SingleTickerProviderStateMixin 
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (_, __) => Container(
-        width: 7,
-        height: 7,
+        width: 8,
+        height: 8,
         decoration: BoxDecoration(
-          color: const Color(0xFF7C4DFF),
+          color: _Ui.live,
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF7C4DFF).withOpacity(0.5 * _ctrl.value),
+              color: _Ui.live.withValues(alpha: 0.5 * _ctrl.value),
               blurRadius: 4,
               spreadRadius: 1.5 * _ctrl.value,
+            ),
+            BoxShadow(
+              color: _Ui.live.withValues(alpha: 0.9),
+              blurRadius: 2,
+              spreadRadius: 0,
             ),
           ],
         ),
