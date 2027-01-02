@@ -164,6 +164,27 @@ jobs:
             echo "No build_runner — skip"
           fi
 
+      # ✅ Initialisation du nouveau logo depuis assets/icons/app_icon.png
+      # Génère les mipmaps Android (ic_launcher.png, ic_launcher_round.png, adaptive icons)
+      # et les AppIcon iOS si flutter_launcher_icons est configuré dans pubspec.yaml.
+      - name: Generate launcher icons from assets/icons/app_icon.png
+        run: |
+          set -euo pipefail
+          if [ ! -f "assets/icons/app_icon.png" ]; then
+            echo "❌ assets/icons/app_icon.png introuvable"
+            exit 1
+          fi
+
+          if grep -q "flutter_launcher_icons" pubspec.yaml; then
+            echo "Generating launcher icons..."
+            dart run flutter_launcher_icons
+            echo "✅ Launcher icons generated"
+            echo "--- Android mipmaps ---"
+            find android/app/src/main/res -name "ic_launcher*.png" -ls || true
+          else
+            echo "⚠️ flutter_launcher_icons non configuré dans pubspec.yaml — skip"
+          fi
+
       - name: Setup Android keystore
         if: github.event_name != 'pull_request'
         env:
