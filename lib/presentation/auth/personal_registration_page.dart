@@ -232,12 +232,12 @@ const Map<String, List<String>> _kRegFb = {
     'Le mot de passe contient des caractères non supportés (<>, espaces au début/fin).',
   ],
   'reg_error_name_chars': ['Name can only contain letters.', 'Le nom ne peut contenir que des lettres.'],
+  'reg_error_name_invalid': ['Invalid name.', 'Nom invalide.'],
   'reg_error_chat_required': ['Choose your THIX Chat.', 'Choisissez votre THIX Chat.'],
   'reg_error_email_invalid': ['Invalid email address.', 'Adresse email invalide.'],
   'reg_error_otp_format': ['Enter the 8-digit code.', 'Saisissez le code à 8 chiffres.'],
   'reg_error_otp_invalid': ['Invalid or expired code.', 'Code invalide ou expiré.'],
   'reg_error_email_not_confirmed': ['Email not confirmed.', 'Email non confirmé.'],
-  'reg_error_name_invalid': ['Invalid name.', 'Nom invalide.'],
   'reg_error_dob_required': ['Date of birth required.', 'Date de naissance requise.'],
   'reg_error_dob_invalid': ['Invalid date of birth.', 'Date de naissance invalide.'],
   'reg_error_underage': ['You must be 18 or older.', 'Vous devez avoir 18 ans ou plus.'],
@@ -2561,7 +2561,8 @@ class _Step3Profile extends StatelessWidget {
     required this.useGoogle,
   });
 
-  Color _scoreColor(int score) {
+  // ✅ CORRIGÉ : ajout du paramètre ctx (au lieu de `context` inaccessible ici)
+  Color _scoreColor(int score, BuildContext ctx) {
     switch (score) {
       case 0:
       case 1:
@@ -2573,7 +2574,7 @@ class _Step3Profile extends StatelessWidget {
       case 4:
         return _kGreen;
       default:
-        return _Ui.line(context);
+        return _Ui.line(ctx);
     }
   }
 
@@ -2689,7 +2690,8 @@ class _Step3Profile extends StatelessWidget {
                   height: 4,
                   margin: EdgeInsets.only(right: i == 3 ? 0 : 4),
                   decoration: BoxDecoration(
-                    color: active ? _scoreColor(passwordScore) : _Ui.line(context),
+                    // ✅ CORRIGÉ : passage de context
+                    color: active ? _scoreColor(passwordScore, context) : _Ui.line(context),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -2699,7 +2701,8 @@ class _Step3Profile extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             '${_tx(context, 'reg_strength_label')}: ${_scoreLabel(passwordScore, context)}',
-            style: TextStyle(fontSize: 11, color: _scoreColor(passwordScore), fontWeight: FontWeight.w700),
+            // ✅ CORRIGÉ : passage de context
+            style: TextStyle(fontSize: 11, color: _scoreColor(passwordScore, context), fontWeight: FontWeight.w700),
           ),
         ],
         const SizedBox(height: 16),
@@ -2736,7 +2739,6 @@ class _Step3Profile extends StatelessWidget {
     );
   }
 }
-
 // ============================================================================
 // ÉTAPE 4 — Confirmation
 // ============================================================================
