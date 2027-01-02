@@ -97,7 +97,7 @@
 
     <application
         android:name="${applicationName}"
-        android:label="Thix Hub"
+        android:label="Thix"
         android:icon="@mipmap/ic_launcher"
         tools:remove="android:extractNativeLibs"
         android:allowBackup="true"
