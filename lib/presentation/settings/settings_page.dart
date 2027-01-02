@@ -5,7 +5,7 @@
 // • Logique métier inchangée : statut compte, timer live, RPC, edge function,
 //   préférences, langues, biométrie, 2FA, export RGPD, zone admin
 // ============================================================================
-
+import 'dart:ui';  
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
