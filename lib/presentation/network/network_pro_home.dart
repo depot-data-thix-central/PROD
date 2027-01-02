@@ -6,6 +6,7 @@
 // ✅ Bandes personnes : amis (RPC + fallback) + talents
 // ✅ Bandes APIs externes : matchs, devises, séismes, éphéméride, NASA, médias, recettes
 // ✅ Bandes opportunités B2B : appels d'offres, subventions, marchés publics
+// ✅ v2 : reshuffle au refresh/onglet/radar + densité réglable + SOS appui-long Services
 // ─────────────────────────────────────────────────────────────────────────────
 import 'dart:async';
 import 'dart:math';
@@ -124,7 +125,7 @@ final activeLiveSessionsProvider = StreamProvider.autoDispose<List<Map<String, d
   }
 });
 
-// ✅ NOUVEAU — Compteur de notifications non lues (badge rouge « Alertes »).
+// ✅ Compteur de notifications non lues (badge rouge « Alertes »).
 final unreadNotificationsProvider = StreamProvider.autoDispose<int>((ref) async* {
   final supa = Supabase.instance.client;
   final uid = supa.auth.currentUser?.id ?? '';
@@ -147,7 +148,7 @@ final unreadNotificationsProvider = StreamProvider.autoDispose<int>((ref) async*
   }
 });
 
-// ✅ NOUVEAU — Badge « Services » : nombre de services jamais ouverts.
+// ✅ Badge « Services » : nombre de services jamais ouverts.
 final servicesBadgeProvider = FutureProvider.autoDispose<int>((ref) async {
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -343,7 +344,14 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
   }
 
   // ─── Données ───
+  // ✅ v2 — restaure la densité de cartes choisie par l'utilisateur.
   Future<void> _init() async {
+    SharedPreferences.getInstance().then((p) {
+      final d = p.getDouble('mix_density_v1');
+      if (d != null && mounted) {
+        ref.read(mixDensityProvider.notifier).state = d.clamp(0.25, 0.85).toDouble();
+      }
+    });
     final now = DateTime.now();
     final needsRefresh = _lastRefreshTime == null || now.difference(_lastRefreshTime!) > _refreshCooldown;
     await ref.read(feedProvider.notifier).loadFeed(feedType: ref.read(_feedTypeProvider), force: needsRefresh);
@@ -397,11 +405,13 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.read(_suggestionsProvider.notifier).state = list.take(10).toList();
   }
 
+  // ✅ v2 — le radar remélange aussi les cartes du feed.
   Future<void> _scanRadar() async {
     if (_scanning) return;
     HapticFeedback.mediumImpact();
     setState(() => _scanning = true);
     ref.read(_suggestionsProvider.notifier).state = [];
+    ref.read(mixReshuffleProvider.notifier).state++; // 🎲
     ref.invalidate(talentSuggestionsProvider);
     ref.invalidate(friendSuggestionsProvider);
     await _loadSuggestions();
@@ -423,6 +433,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     }
   }
 
+  // ✅ v2 — reshuffle complet + refetch des cartes APIs au pull-to-refresh.
   Future<void> _onRefresh() async {
     HapticFeedback.mediumImpact();
     await ref.read(feedProvider.notifier).loadFeed(feedType: ref.read(_feedTypeProvider), force: true);
@@ -430,6 +441,9 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     _lastRefreshTime = DateTime.now();
     await Future.wait([_loadStories(), _loadSuggestions()]);
     if (!mounted) return;
+
+    // 🎲 Nouveau mélange : placement + variantes + refetch des cartes APIs.
+    ref.read(mixReshuffleProvider.notifier).state++;
 
     // Providers existants
     ref.invalidate(activeLiveSessionsProvider);
@@ -441,7 +455,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.invalidate(friendSuggestionsProvider);
     ref.invalidate(unreadNotificationsProvider);
 
-    // ✅ NOUVEAU : providers APIs externes (via hub_providers)
+    // Providers APIs externes (via hub_providers)
     ref.invalidate(hub.hubExternalSnapshotProvider);
     ref.invalidate(hub.hubMatchesProvider);
     ref.invalidate(hub.hubEarthquakesProvider);
@@ -452,11 +466,12 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     ref.invalidate(hub.hubExchangeProvider('USD'));
     ref.invalidate(hub.hubUserLocationProvider);
 
-    // ✅ NOUVEAU : providers B2B (via hub_providers)
+    // Providers B2B (via hub_providers)
     ref.invalidate(hub.hubUrgentOpportunitiesProvider);
     ref.invalidate(hub.hubOpportunitiesProvider);
   }
 
+  // ✅ v2 — remélange à chaque changement d'onglet.
   void _selectFeed(String key) {
     if (ref.read(_feedTypeProvider) == key) {
       _scrollToTop();
@@ -464,6 +479,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     }
     HapticFeedback.selectionClick();
     ref.read(_feedTypeProvider.notifier).state = key;
+    ref.read(mixReshuffleProvider.notifier).state++; // 🎲
     ref.read(feedProvider.notifier).loadFeed(feedType: key, force: true);
     _lastRefreshTime = DateTime.now();
     _scrollToTop();
@@ -654,6 +670,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
+  // ✅ v2 — « Remélanger les cartes » + slider de densité persisté.
   void _openFilters(AppLocalizations l10n) {
     final current = ref.read(mixFilterProvider);
     final focus = ref.read(_focusModeProvider);
@@ -674,9 +691,40 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
         ctx,
         'Personnaliser le fil',
         Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final e in tabs.entries) _tile(ctx, e.value.$1, e.value.$2, () => ref.read(mixFilterProvider.notifier).state = e.key, selected: current == e.key),
+          for (final e in tabs.entries)
+            _tile(ctx, e.value.$1, e.value.$2, () => ref.read(mixFilterProvider.notifier).state = e.key, selected: current == e.key),
           Divider(color: _Ui.line(ctx)),
           _tile(ctx, Icons.chrome_reader_mode_outlined, 'Mode lecture', () => ref.read(_focusModeProvider.notifier).state = !focus, selected: focus),
+          // 🎲 Nouveau mélange immédiat (placement + variantes des cartes).
+          _tile(ctx, Icons.shuffle_rounded, 'Remélanger les cartes', () => ref.read(mixReshuffleProvider.notifier).state++),
+          // 🎚️ Densité : fréquence des cartes entre les publications (persistée).
+          Consumer(builder: (c, r, _) {
+            final d = r.watch(mixDensityProvider);
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Icon(Icons.auto_awesome_motion_rounded, size: 21, color: _Ui.text(c)),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text('Densité des cartes', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: _Ui.text(c)))),
+                  Text('≈ 1 carte / ${(1 / d).round()} posts', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _Ui.grey(c))),
+                ]),
+                Slider(
+                  value: d, min: 0.25, max: 0.85, divisions: 12,
+                  activeColor: _Ui.text(c), inactiveColor: _Ui.line(c),
+                  onChanged: (v) {
+                    r.read(mixDensityProvider.notifier).state = v;
+                    SharedPreferences.getInstance().then((p) => p.setDouble('mix_density_v1', v));
+                  },
+                ),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text('Rares', style: TextStyle(fontSize: 10, color: _Ui.grey(c))),
+                  Text('Fréquentes', style: TextStyle(fontSize: 10, color: _Ui.grey(c))),
+                ]),
+              ]),
+            );
+          }),
+          Divider(color: _Ui.line(ctx)),
           _tile(ctx, Icons.bookmark_border_rounded, 'Enregistrés ($savedCount)', () => showSavedItemsSheet(context)),
           _tile(ctx, Icons.explore_outlined, _t(l10n, 'thix_discover', 'Découvrir'), _openDiscover),
         ]),
@@ -1303,6 +1351,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
     );
   }
 
+  // ✅ v2 — appui-long sur « Services » = THIX SOS direct.
   Widget _buildBottomNav(AppLocalizations l10n, String userId, int unread, int unreadNotifs, int servicesNew) {
     return ClipRect(
       child: BackdropFilter(
@@ -1315,7 +1364,7 @@ class _NetworkProHomeState extends ConsumerState<NetworkProHome> with AutomaticK
               height: 60,
               child: Row(children: [
                 _NavTab(icon: Icons.home_rounded, label: _t(l10n, 'network_nav_home', 'Accueil'), active: true, onTap: _onHomeTap),
-                _NavTab(icon: Icons.apps_rounded, label: 'Services', badge: servicesNew, onTap: () => _openAppsSheet(l10n, userId)),
+                _NavTab(icon: Icons.apps_rounded, label: 'Services', badge: servicesNew, onTap: () => _openAppsSheet(l10n, userId), onLongPress: () => _safePush('/thix-sos')), // 🆘
                 _NavTab(icon: Icons.add_box_outlined, label: 'Publier', onTap: _openCreatePost, onLongPress: _openQuickCreate),
                 _NavTab(icon: Icons.chat_bubble_outline_rounded, label: _t(l10n, 'network_nav_messages', 'Messages'), badge: unread, onTap: () => context.go('/chat')),
                 _NavTab(icon: Icons.notifications_none_rounded, label: 'Alertes', badge: unreadNotifs, onTap: _openNotifications),
