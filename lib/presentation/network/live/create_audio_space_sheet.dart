@@ -1,9 +1,9 @@
 // lib/presentation/network/live/create_audio_space_sheet.dart
 // ============================================================================
-// CRÉATEUR DE SALON AUDIO — v2 « charte THIX HUB »
-// • 🎨 Palette neutre _Ui, pilules noires, dialogs radius 20, accent violet
-// • Logique métier inchangée (sanitization, validation, Supabase, routing)
+// CRÉATEUR DE SALON AUDIO — v3 « verre blanc »
 // ============================================================================
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,9 +13,6 @@ import 'package:thix_id/features/auth/presentation/providers/auth_controller.dar
 import 'package:thix_id/l10n/app_localizations.dart';
 import 'package:thix_id/presentation/network/live/audio_space_room_screen.dart';
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 🎨 PALETTE NEUTRE (identique au HUB)
-// ═══════════════════════════════════════════════════════════════════════════
 class _Ui {
   static const Color live = Color(0xFFE5484D);
   static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
@@ -108,11 +105,9 @@ class _CreateAudioSpaceSheetState extends ConsumerState<CreateAudioSpaceSheet> {
             recordingConsent: _consent,
           );
       if (!mounted) return;
-      Navigator.pop(context);
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => AudioSpaceRoomScreen(space: space)),
-      );
+      final navigator = Navigator.of(context);
+      navigator.pop();
+      navigator.push(MaterialPageRoute(builder: (_) => AudioSpaceRoomScreen(space: space)));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -123,243 +118,207 @@ class _CreateAudioSpaceSheetState extends ConsumerState<CreateAudioSpaceSheet> {
     }
   }
 
+  InputDecoration _fieldDecoration(String label) {
+    final none = OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none);
+    return InputDecoration(
+      labelText: label,
+      labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(context), fontWeight: FontWeight.w600),
+      filled: true,
+      fillColor: _Ui.soft(context),
+      border: none,
+      enabledBorder: none,
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: _Ui.text(context), width: 1.2),
+      ),
+      counterText: '',
+    );
+  }
+
+  Widget _switch(String label, bool value, ValueChanged<bool> onChanged) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: _Ui.text(context))),
+      value: value,
+      activeColor: _Ui.bg(context),
+      activeTrackColor: _Ui.text(context),
+      inactiveTrackColor: _Ui.line(context),
+      inactiveThumbColor: _Ui.grey(context),
+      onChanged: onChanged,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    const radius = BorderRadius.vertical(top: Radius.circular(28));
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ─── POIGNÉE ───
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: _Ui.line(context),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: Container(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+            decoration: BoxDecoration(
+              color: _Ui.bg(context).withValues(alpha: 0.96),
+              borderRadius: radius,
             ),
-
-            // ─── TITRE ───
-            Text(
-              _tx(l10n, 'audio_space_create_title', 'Nouveau salon audio THIX'),
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: _Ui.text(context),
-                letterSpacing: -0.3,
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // ─── INPUT TITRE ───
-            TextField(
-              controller: _title,
-              maxLength: 100,
-              cursorColor: _Ui.text(context),
-              inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[<>]'))],
-              style: TextStyle(fontSize: 14, color: _Ui.text(context)),
-              decoration: InputDecoration(
-                labelText: _tx(l10n, 'audio_space_title_label', 'Titre du salon'),
-                labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(context), fontWeight: FontWeight.w600),
-                filled: true,
-                fillColor: _Ui.soft(context),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: _Ui.text(context), width: 1.2),
-                ),
-                counterText: '',
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // ─── INPUT DESCRIPTION ───
-            TextField(
-              controller: _desc,
-              maxLength: 500,
-              maxLines: 3,
-              cursorColor: _Ui.text(context),
-              inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[<>]'))],
-              style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
-              decoration: InputDecoration(
-                labelText: _tx(l10n, 'audio_space_desc_label', 'Description'),
-                labelStyle: TextStyle(fontSize: 12, color: _Ui.grey(context), fontWeight: FontWeight.w600),
-                filled: true,
-                fillColor: _Ui.soft(context),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: _Ui.text(context), width: 1.2),
-                ),
-                counterText: '',
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // ─── LABEL TOPICS ───
-            Text(
-              'Thématique',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.grey(context)),
-            ),
-            const SizedBox(height: 8),
-
-            // ─── CHIPS THÉMATIQUES (pill style) ───
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: _topics.map((t) {
-                final sel = _topic == t;
-                return GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _topic = t);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: sel ? _Ui.text(context) : _Ui.soft(context),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: sel ? _Ui.text(context) : _Ui.line(context)),
-                    ),
-                    child: Text(
-                      t,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
-                        color: sel ? _Ui.bg(context) : _Ui.text(context),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 8),
-
-            // ─── SWITCH VÉRIFIÉS ───
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                _tx(l10n, 'audio_space_verified_only', 'Intervenants vérifiés uniquement'),
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: _Ui.text(context)),
-              ),
-              value: _verifiedOnly,
-              activeColor: _Ui.text(context),
-              activeTrackColor: _Ui.text(context),
-              inactiveTrackColor: _Ui.line(context),
-              inactiveThumbColor: _Ui.grey(context),
-              onChanged: (v) => setState(() => _verifiedOnly = v),
-            ),
-
-            // ─── SWITCH ENREGISTREMENT ───
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                _tx(l10n, 'audio_space_recording', 'Enregistrer le salon'),
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: _Ui.text(context)),
-              ),
-              value: _recording,
-              activeColor: _Ui.text(context),
-              activeTrackColor: _Ui.text(context),
-              inactiveTrackColor: _Ui.line(context),
-              inactiveThumbColor: _Ui.grey(context),
-              onChanged: (v) => setState(() {
-                _recording = v;
-                if (!v) _consent = false;
-              }),
-            ),
-
-            // ─── CHECKBOX CONSENTEMENT ───
-            if (_recording)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _consent,
-                activeColor: _kAudioAccent,
-                checkColor: Colors.white,
-                side: BorderSide(color: _Ui.grey(context)),
-                onChanged: (v) => setState(() => _consent = v ?? false),
-                title: Text(
-                  _tx(l10n, 'audio_space_consent', 'Je confirme le consentement d\'enregistrement'),
-                  style: TextStyle(fontSize: 12.5, color: _Ui.text(context)),
-                ),
-              ),
-
-            // ─── ERREUR (pill rouge HUB) ───
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: _Ui.live.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: _Ui.live.withValues(alpha: 0.25)),
-                  ),
-                  child: Row(
+            child: Material(
+              type: MaterialType.transparency,
+              child: SafeArea(
+                top: false,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.error_outline_rounded, size: 16, color: _Ui.live),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(fontSize: 12.5, color: _Ui.live, fontWeight: FontWeight.w600, height: 1.3),
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 16),
+                          decoration: BoxDecoration(color: _Ui.line(context), borderRadius: BorderRadius.circular(4)),
+                        ),
+                      ),
+                      Text(
+                        _tx(l10n, 'audio_space_create_title', 'Nouveau salon audio THIX'),
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _Ui.text(context), letterSpacing: -0.3),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _title,
+                        maxLength: 100,
+                        cursorColor: _Ui.text(context),
+                        inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[<>]'))],
+                        style: TextStyle(fontSize: 14, color: _Ui.text(context)),
+                        decoration: _fieldDecoration(_tx(l10n, 'audio_space_title_label', 'Titre du salon')),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _desc,
+                        maxLength: 500,
+                        maxLines: 3,
+                        cursorColor: _Ui.text(context),
+                        inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[<>]'))],
+                        style: TextStyle(fontSize: 13.5, color: _Ui.text(context)),
+                        decoration: _fieldDecoration(_tx(l10n, 'audio_space_desc_label', 'Description')),
+                      ),
+                      const SizedBox(height: 12),
+                      Text('Thématique', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _Ui.grey(context))),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _topics.map((t) {
+                          final sel = _topic == t;
+                          return GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _topic = t);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: sel ? _Ui.text(context) : _Ui.soft(context),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: sel ? _Ui.text(context) : _Ui.line(context)),
+                              ),
+                              child: Text(
+                                t,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                                  color: sel ? _Ui.bg(context) : _Ui.text(context),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 8),
+                      _switch(
+                        _tx(l10n, 'audio_space_verified_only', 'Intervenants vérifiés uniquement'),
+                        _verifiedOnly,
+                        (v) => setState(() => _verifiedOnly = v),
+                      ),
+                      _switch(
+                        _tx(l10n, 'audio_space_recording', 'Enregistrer le salon'),
+                        _recording,
+                        (v) => setState(() {
+                          _recording = v;
+                          if (!v) _consent = false;
+                        }),
+                      ),
+                      if (_recording)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _consent,
+                          activeColor: _kAudioAccent,
+                          checkColor: Colors.white,
+                          side: BorderSide(color: _Ui.grey(context)),
+                          onChanged: (v) => setState(() => _consent = v ?? false),
+                          title: Text(
+                            _tx(l10n, 'audio_space_consent', 'Je confirme le consentement d\'enregistrement'),
+                            style: TextStyle(fontSize: 12.5, color: _Ui.text(context)),
+                          ),
+                        ),
+                      if (_error != null)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: _Ui.live.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: _Ui.live.withValues(alpha: 0.25)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.error_outline_rounded, size: 16, color: _Ui.live),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(_error!, style: const TextStyle(fontSize: 12.5, color: _Ui.live, fontWeight: FontWeight.w600, height: 1.3)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: ElevatedButton(
+                          onPressed: _busy ? null : _submit,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _Ui.text(context),
+                            foregroundColor: _Ui.bg(context),
+                            disabledBackgroundColor: _Ui.soft(context),
+                            disabledForegroundColor: _Ui.grey(context),
+                            elevation: 0,
+                            shape: const StadiumBorder(),
+                          ),
+                          child: _busy
+                              ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: _Ui.bg(context)))
+                              : Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.graphic_eq_rounded, size: 18, color: _Ui.bg(context)),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      _tx(l10n, 'audio_space_start', 'Démarrer'),
+                                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _Ui.bg(context), letterSpacing: 0.2),
+                                    ),
+                                  ],
+                                ),
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-
-            // ─── BOUTON PRINCIPAL — pilule noire (style HUB) ───
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                onPressed: _busy ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _Ui.text(context),
-                  foregroundColor: _Ui.bg(context),
-                  disabledBackgroundColor: _Ui.soft(context),
-                  disabledForegroundColor: _Ui.grey(context),
-                  elevation: 0,
-                  shape: const StadiumBorder(),
-                ),
-                child: _busy
-                    ? SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2.2, color: _Ui.bg(context)),
-                      )
-                    : Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.graphic_eq_rounded, size: 18, color: _Ui.bg(context)),
-                          const SizedBox(width: 8),
-                          Text(
-                            _tx(l10n, 'audio_space_start', 'Démarrer'),
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: _Ui.bg(context),
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
             ),
-          ],
+          ),
         ),
       ),
     );
