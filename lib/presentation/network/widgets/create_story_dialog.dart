@@ -1,14 +1,18 @@
 // lib/presentation/network/widgets/create_story_dialog.dart
 // ============================================================================
-// CRÉATEUR DE STORY — PLEIN ÉCRAN
+// CRÉATEUR DE STORY — PLEIN ÉCRAN v2 « charte THIX HUB »
+// • 🎨 Design aligné sur network_pro_home : palette neutre _Ui, verre dépoli,
+//   pilules (blanc sur fond sombre), toasts pill, dialogs neutres radius 20.
 // • Modes : Texte • Média (photos/vidéos, jusqu'à 10) • Audio
 // • Photo : rogner/pivoter, filtres, dessin, texte, emojis
-// • Vidéo : choix du passage (max 60 s), son coupable
+// • Vidéo : choix du passage (max 60 s)
 // • Sélection multiple : chaque média devient une story distincte
-// • Upload en arrière-plan (file d'attente globale)
+// • Upload en arrière-plan (file d'attente globale) — logique inchangée
 // ============================================================================
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,11 +30,27 @@ import 'package:cross_file/cross_file.dart';
 
 import 'package:thix_id/core/media/thix_media_editor.dart';
 import 'package:thix_id/core/media/thix_photo_editor.dart';
-import 'package:thix_id/core/theme/thix_design_policy.dart';
 import 'package:thix_id/presentation/network/providers/story_upload_manager.dart';
 
 // ============================================================================
-// VALIDATEURS
+// 🎨 PALETTE NEUTRE — copie exacte de network_pro_home (_Ui) + accents du HUB
+// ============================================================================
+class _Ui {
+  static const Color live = Color(0xFFE5484D);
+  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => dark(c) ? const Color(0xFF000000) : Colors.white;
+  static Color soft(BuildContext c) => dark(c) ? const Color(0xFF1C1C1E) : const Color(0xFFF4F4F5);
+  static Color text(BuildContext c) => dark(c) ? Colors.white : const Color(0xFF111111);
+  static Color grey(BuildContext c) => dark(c) ? const Color(0xFFA1A1AA) : const Color(0xFF6B6B70);
+  static Color line(BuildContext c) => dark(c) ? const Color(0xFF2C2C2E) : const Color(0xFFE8E8EA);
+}
+
+const Color _kGreen = Color(0xFF22C55E);
+const Color _kGold = Color(0xFFF59E0B);
+const Color _kBlue = Color(0xFF3B82F6);
+
+// ============================================================================
+// VALIDATEURS (inchangés)
 // ============================================================================
 class _StoryValidators {
   _StoryValidators._();
@@ -65,8 +85,6 @@ class _StoryValidators {
   }
 }
 
-/// Compression légère (appel plateforme asynchrone, ne bloque pas l'UI).
-/// Retourne aussi la bonne extension (jpg après compression).
 Future<({Uint8List bytes, String ext})> _compressImage(Uint8List bytes, String ext) async {
   if (kIsWeb) return (bytes: bytes, ext: ext);
   if (bytes.length < 800 * 1024 && (ext == 'jpg' || ext == 'jpeg')) {
@@ -120,7 +138,7 @@ class _StoryDraft {
 }
 
 // ============================================================================
-// PAGE PLEIN ÉCRAN
+// PAGE PLEIN ÉCRAN — charte HUB
 // ============================================================================
 class CreateStoryPage extends ConsumerStatefulWidget {
   const CreateStoryPage({super.key});
@@ -134,12 +152,10 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
 
   _StoryMode _mode = _StoryMode.text;
 
-  // Média (photos / vidéos)
   final List<_StoryDraft> _drafts = [];
   int _index = 0;
   VideoPlayerController? _videoController;
 
-  // Audio
   final AudioRecorder _recorder = AudioRecorder();
   Timer? _recordTimer;
   int _recordDuration = 0;
@@ -147,7 +163,6 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
   Uint8List? _audioBytes;
   String? _audioPath;
 
-  // UI
   bool _isUploading = false;
   bool _isProcessing = false;
   Color _bgColor = Colors.transparent;
@@ -156,11 +171,11 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
   static const List<Color> _bgColors = [
     Colors.transparent,
     Color(0xFF00A4FF),
-    ThixPolicy.danger,
-    ThixPolicy.success,
-    ThixPolicy.gold,
+    _Ui.live,
+    _kGreen,
+    _kGold,
     Color(0xFF8B5CF6),
-    ThixPolicy.inkDeep,
+    Color(0xFF111111),
   ];
 
   @override
@@ -212,22 +227,26 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
   Future<_MediaChoice?> _askChoice({bool cameraOnly = false}) {
     Widget tile(BuildContext ctx, IconData icon, String label, _MediaChoice v) {
       return ListTile(
-        leading: Icon(icon, color: Colors.white),
-        title: Text(label, style: const TextStyle(color: Colors.white)),
+        leading: Icon(icon, color: _Ui.text(ctx)),
+        title: Text(label, style: TextStyle(color: _Ui.text(ctx), fontSize: 14, fontWeight: FontWeight.w600)),
         onTap: () => Navigator.pop(ctx, v),
       );
     }
 
     return showModalBottomSheet<_MediaChoice>(
       context: context,
-      backgroundColor: const Color(0xFF111827),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor: _Ui.bg(context),
+      surfaceTintColor: _Ui.bg(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(color: _Ui.line(context)),
       ),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SizedBox(height: 10),
+            Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(color: _Ui.line(ctx), borderRadius: BorderRadius.circular(4)))),
             const SizedBox(height: 8),
             if (!cameraOnly)
               tile(ctx, Icons.photo_library_outlined,
@@ -543,7 +562,7 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
       });
 
   // ════════════════════════════════════════════════════════════════════════
-  // PERMISSIONS
+  // PERMISSIONS — dialogs neutres HUB
   // ════════════════════════════════════════════════════════════════════════
   Future<bool> _checkPermission(Permission permission, String message) async {
     if (kIsWeb) return true;
@@ -555,12 +574,18 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
       final open = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: ThixPolicy.card,
-          title: Text('Permission requise', style: ThixPolicy.titleStyle),
-          content: Text('Activez cette permission dans les paramètres de l\'application.', style: ThixPolicy.bodySmallStyle),
+          backgroundColor: _Ui.bg(ctx),
+          surfaceTintColor: _Ui.bg(ctx),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(ctx))),
+          title: Text('Permission requise', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
+          content: Text('Activez cette permission dans les paramètres de l\'application.', style: TextStyle(fontSize: 13, height: 1.4, color: _Ui.grey(ctx))),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Paramètres')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Annuler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx)))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _Ui.text(ctx), foregroundColor: _Ui.bg(ctx), elevation: 0, shape: const StadiumBorder()),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Paramètres', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+            ),
           ],
         ),
       );
@@ -573,16 +598,17 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        backgroundColor: ThixPolicy.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rLg)),
-        title: Text('Autorisation requise', style: ThixPolicy.titleStyle),
-        content: Text(message, style: ThixPolicy.bodySmallStyle.copyWith(height: 1.4)),
+        backgroundColor: _Ui.bg(ctx),
+        surfaceTintColor: _Ui.bg(ctx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(ctx))),
+        title: Text('Autorisation requise', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
+        content: Text(message, style: TextStyle(fontSize: 13, height: 1.4, color: _Ui.grey(ctx))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Annuler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx)))),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: ThixPolicy.primary, foregroundColor: ThixPolicy.onBrand),
+            style: ElevatedButton.styleFrom(backgroundColor: _Ui.text(ctx), foregroundColor: _Ui.bg(ctx), elevation: 0, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Compris'),
+            child: const Text('Compris', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -592,7 +618,7 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // PUBLICATION — EN FILE D'ATTENTE (arrière-plan)
+  // PUBLICATION — EN FILE D'ATTENTE (arrière-plan, logique inchangée)
   // ════════════════════════════════════════════════════════════════════════
   Future<void> _createStory() async {
     if (_isBusy) return;
@@ -648,36 +674,42 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Abandonner cette story ?'),
+        backgroundColor: _Ui.bg(ctx),
+        surfaceTintColor: _Ui.bg(ctx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: _Ui.line(ctx))),
+        title: Text('Abandonner cette story ?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _Ui.text(ctx))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Oui')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Non', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _Ui.grey(ctx)))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _Ui.text(ctx), foregroundColor: _Ui.bg(ctx), elevation: 0, shape: const StadiumBorder()),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Oui', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+          ),
         ],
       ),
     );
     if (ok == true && mounted) Navigator.pop(context, false);
   }
 
+  // 🍞 Toasts pill flottants — identiques à _toast du HUB.
   void _showQueuedSnackBar(int count) {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
           content: Row(children: [
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-            ),
+            const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(count > 1
-                  ? 'Publication de $count stories en arrière-plan…'
-                  : 'Publication en arrière-plan…'),
+              child: Text(
+                count > 1 ? 'Publication de $count stories en arrière-plan…' : 'Publication en arrière-plan…',
+                style: const TextStyle(color: Colors.white),
+              ),
             ),
           ]),
-          backgroundColor: const Color(0xFF0F172A),
+          backgroundColor: const Color(0xFF111111),
           behavior: SnackBarBehavior.floating,
+          shape: const StadiumBorder(),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -688,15 +720,14 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(SnackBar(
-        content: Text(m, style: ThixPolicy.labelStyle.copyWith(color: Colors.white)),
-        backgroundColor: ThixPolicy.danger,
+        content: Text(m, style: const TextStyle(color: Colors.white)),
+        backgroundColor: _Ui.live,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ThixPolicy.rSm)),
+        shape: const StadiumBorder(),
       ));
   }
-
   // ════════════════════════════════════════════════════════════════════════
-  // BUILD
+  // BUILD — charte HUB (immersif sombre + contrôles neutres)
   // ════════════════════════════════════════════════════════════════════════
   @override
   Widget build(BuildContext context) {
@@ -739,9 +770,10 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
                         maxLines: null,
                         maxLength: _StoryValidators.maxTextLength,
                         textAlign: TextAlign.center,
+                        cursorColor: _hasBgColor ? Colors.white : _Ui.text(context),
                         onChanged: (_) => setState(() {}),
                         style: TextStyle(
-                          color: _hasBgColor ? Colors.white : ThixPolicy.textMain,
+                          color: _hasBgColor ? Colors.white : _Ui.text(context),
                           fontSize: _hasBgColor ? 26 : 20,
                           fontWeight: FontWeight.w800,
                           height: 1.35,
@@ -754,7 +786,7 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
                           counterText: '',
                           hintText: 'Quoi de neuf ?',
                           hintStyle: TextStyle(
-                            color: _hasBgColor ? Colors.white70 : ThixPolicy.textSecondary,
+                            color: _hasBgColor ? Colors.white70 : _Ui.grey(context),
                             fontSize: _hasBgColor ? 26 : 20,
                             fontWeight: FontWeight.w600,
                           ),
@@ -767,44 +799,42 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
               Positioned(left: 0, right: 0, bottom: 0, child: _bottomPanel()),
             ],
 
-            // Barre haute
+            // ── Barre haute : fermer (verre) + pilule blanche Publier ──
             Positioned(
               top: top + 8,
               left: 16,
               right: 16,
               child: Row(
                 children: [
-                  _glassBtn(
-                    icon: Icons.close_rounded,
-                    onTap: _isBusy ? null : _confirmClose,
-                  ),
+                  _glassBtn(icon: Icons.close_rounded, onTap: _isBusy ? null : _confirmClose),
                   const Spacer(),
                   GestureDetector(
                     onTap: canPublish ? _createStory : null,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                       decoration: BoxDecoration(
-                        gradient: canPublish
-                            ? const LinearGradient(colors: [ThixPolicy.primary, Color(0xFF6366F1)])
-                            : null,
-                        color: canPublish ? null : Colors.white24,
-                        borderRadius: BorderRadius.circular(30),
+                        color: canPublish ? Colors.white : Colors.white24,
+                        borderRadius: BorderRadius.circular(999),
                       ),
                       child: _isUploading
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : Text(publishLabel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                          : Text(publishLabel,
+                              style: TextStyle(
+                                color: canPublish ? const Color(0xFF111111) : Colors.white54,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              )),
                     ),
                   ),
                 ],
               ),
             ),
 
-            // Chargement (lecture de la galerie, rognage…)
             if (_isProcessing && !isMedia)
               Positioned.fill(
                 child: Container(
                   color: Colors.black38,
-                  child: const Center(child: CircularProgressIndicator(color: ThixPolicy.gold)),
+                  child: const Center(child: CircularProgressIndicator(color: Colors.white)),
                 ),
               ),
           ],
@@ -816,10 +846,19 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
   Widget _glassBtn({required IconData icon, VoidCallback? onTap}) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(9),
-        decoration: BoxDecoration(color: Colors.black.withOpacity(0.35), shape: BoxShape.circle),
-        child: Icon(icon, color: Colors.white, size: 20),
+      child: ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.35),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+            ),
+            child: Icon(icon, color: Colors.white, size: 20),
+          ),
+        ),
       ),
     );
   }
@@ -881,7 +920,7 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF1A1F2E), Color(0xFF0A0E1A)],
+            colors: [Color(0xFF1C1C1E), Color(0xFF000000)],
           ),
         ),
         child: Center(
@@ -891,11 +930,11 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
               Container(
                 padding: const EdgeInsets.all(26),
                 decoration: BoxDecoration(
-                  color: ThixPolicy.gold.withOpacity(0.15),
+                  color: _kGold.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
-                  border: Border.all(color: ThixPolicy.gold.withOpacity(0.4), width: 2),
+                  border: Border.all(color: _kGold.withValues(alpha: 0.4), width: 2),
                 ),
-                child: Icon(_isRecording ? Icons.mic_rounded : Icons.headphones_rounded, color: ThixPolicy.gold, size: 54),
+                child: Icon(_isRecording ? Icons.mic_rounded : Icons.headphones_rounded, color: _kGold, size: 54),
               ),
               const SizedBox(height: 16),
               Text(
@@ -913,24 +952,30 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
       );
     }
     if (_hasBgColor) return Container(color: _bgColor);
-    return Container(color: ThixPolicy.surfaceSoft);
+    return Container(color: _Ui.bg(context));
   }
 
-  // ── Panneau bas ──────────────────────────────────────────────────────────
+  // ── Panneau bas en VERRE DÉPOLI (comme _buildBottomNav) ──────────────────
   Widget _bottomPanel() {
-    return Container(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).padding.bottom + 16),
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.55),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).padding.bottom + 16),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.55),
+            border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.12))),
+          ),
+          child: _isRecording
+              ? _recordingPanel()
+              : (_mode == _StoryMode.audio && _audioBytes != null)
+                  ? _audioPreviewPanel()
+                  : (_mode == _StoryMode.media && _drafts.isNotEmpty)
+                      ? _mediaPanel()
+                      : _defaultPanel(),
+        ),
       ),
-      child: _isRecording
-          ? _recordingPanel()
-          : (_mode == _StoryMode.audio && _audioBytes != null)
-              ? _audioPreviewPanel()
-              : (_mode == _StoryMode.media && _drafts.isNotEmpty)
-                  ? _mediaPanel()
-                  : _defaultPanel(),
     );
   }
 
@@ -969,15 +1014,13 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
         ],
         Row(
           children: [
-            _actionTile(Icons.photo_library_rounded, 'Galerie', ThixPolicy.success,
-                () => _runChoice(_MediaChoice.gallery)),
+            _actionTile(Icons.photo_library_rounded, 'Galerie', _kGreen, () => _runChoice(_MediaChoice.gallery)),
             if (!kIsWeb) ...[
               const SizedBox(width: 8),
-              _actionTile(Icons.photo_camera_rounded, 'Caméra', const Color(0xFF00A4FF),
-                  () => _pickFromSheet(cameraOnly: true)),
+              _actionTile(Icons.photo_camera_rounded, 'Caméra', _kBlue, () => _pickFromSheet(cameraOnly: true)),
             ],
             const SizedBox(width: 8),
-            _actionTile(Icons.mic_rounded, 'Audio', ThixPolicy.gold, _startRecording),
+            _actionTile(Icons.mic_rounded, 'Audio', _kGold, _startRecording),
           ],
         ),
       ],
@@ -996,14 +1039,12 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
           children: [
             Icon(icon, color: enabled ? Colors.white : Colors.white38, size: 24),
             const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                color: enabled ? Colors.white70 : Colors.white38,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            Text(label,
+                style: TextStyle(
+                  color: enabled ? Colors.white70 : Colors.white38,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                )),
           ],
         ),
       ),
@@ -1092,9 +1133,9 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-            color: color.withOpacity(0.16),
+            color: color.withValues(alpha: 0.16),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: color.withOpacity(0.4)),
+            border: Border.all(color: color.withValues(alpha: 0.4)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1119,7 +1160,7 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
             value: _recordDuration / _StoryValidators.maxAudioDurationSeconds,
             minHeight: 6,
             backgroundColor: Colors.white24,
-            valueColor: const AlwaysStoppedAnimation(ThixPolicy.danger),
+            valueColor: const AlwaysStoppedAnimation(_Ui.live),
           ),
         ),
         const SizedBox(height: 14),
@@ -1132,16 +1173,14 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
                 scale: 1 + (_pulseCtrl.value * 0.12),
                 child: Container(
                   padding: const EdgeInsets.all(16),
-                  decoration: const BoxDecoration(color: ThixPolicy.danger, shape: BoxShape.circle),
+                  decoration: const BoxDecoration(color: _Ui.live, shape: BoxShape.circle),
                   child: const Icon(Icons.mic_rounded, color: Colors.white, size: 28),
                 ),
               ),
             ),
             const SizedBox(width: 20),
-            Text(
-              _StoryValidators.fmtDuration(_recordDuration),
-              style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900),
-            ),
+            Text(_StoryValidators.fmtDuration(_recordDuration),
+                style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
             const SizedBox(width: 6),
             const Text('/ 01:00', style: TextStyle(color: Colors.white54, fontSize: 14, fontWeight: FontWeight.w700)),
           ],
@@ -1153,12 +1192,12 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
               child: OutlinedButton.icon(
                 onPressed: _cancelRecording,
                 icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                label: const Text('Annuler'),
+                label: const Text('Annuler', style: TextStyle(fontWeight: FontWeight.w700)),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.white70,
                   side: const BorderSide(color: Colors.white38),
                   padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: const StadiumBorder(),
                 ),
               ),
             ),
@@ -1167,12 +1206,13 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
               child: ElevatedButton.icon(
                 onPressed: _stopRecording,
                 icon: const Icon(Icons.stop_rounded, size: 18),
-                label: const Text('Stopper'),
+                label: const Text('Stopper', style: TextStyle(fontWeight: FontWeight.w800)),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ThixPolicy.danger,
+                  backgroundColor: _Ui.live,
                   foregroundColor: Colors.white,
+                  elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: const StadiumBorder(),
                 ),
               ),
             ),
@@ -1195,17 +1235,15 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
         const SizedBox(height: 12),
         Row(
           children: [
-            _actionTile(Icons.mic_rounded, 'Réenregistrer', ThixPolicy.gold, _startRecording),
+            _actionTile(Icons.mic_rounded, 'Réenregistrer', _kGold, _startRecording),
             const SizedBox(width: 8),
-            _actionTile(Icons.photo_library_rounded, 'Galerie', ThixPolicy.success,
-                () => _runChoice(_MediaChoice.gallery)),
+            _actionTile(Icons.photo_library_rounded, 'Galerie', _kGreen, () => _runChoice(_MediaChoice.gallery)),
             if (!kIsWeb) ...[
               const SizedBox(width: 8),
-              _actionTile(Icons.photo_camera_rounded, 'Caméra', const Color(0xFF00A4FF),
-                  () => _pickFromSheet(cameraOnly: true)),
+              _actionTile(Icons.photo_camera_rounded, 'Caméra', _kBlue, () => _pickFromSheet(cameraOnly: true)),
             ],
             const SizedBox(width: 8),
-            _actionTile(Icons.delete_outline_rounded, 'Supprimer', ThixPolicy.danger, _clearAudio),
+            _actionTile(Icons.delete_outline_rounded, 'Supprimer', _Ui.live, _clearAudio),
           ],
         ),
       ],
@@ -1214,7 +1252,7 @@ class _CreateStoryPageState extends ConsumerState<CreateStoryPage>
 }
 
 // ============================================================================
-// PRÉ-ÉCOUTE AUDIO
+// PRÉ-ÉCOUTE AUDIO — charte HUB (cercle blanc, slider neutre sur fond sombre)
 // ============================================================================
 class _StoryAudioPreview extends StatefulWidget {
   final String path;
@@ -1284,9 +1322,9 @@ class _StoryAudioPreviewState extends State<_StoryAudioPreview> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white12,
+        color: Colors.white.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white24),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
       ),
       child: Row(
         children: [
@@ -1300,8 +1338,8 @@ class _StoryAudioPreviewState extends State<_StoryAudioPreview> {
             },
             child: Container(
               padding: const EdgeInsets.all(12),
-              decoration: const BoxDecoration(color: ThixPolicy.gold, shape: BoxShape.circle),
-              child: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.black, size: 24),
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+              child: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: const Color(0xFF111111), size: 24),
             ),
           ),
           const SizedBox(width: 12),
@@ -1314,9 +1352,9 @@ class _StoryAudioPreviewState extends State<_StoryAudioPreview> {
                   data: SliderThemeData(
                     trackHeight: 3,
                     thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                    activeTrackColor: ThixPolicy.gold,
+                    activeTrackColor: Colors.white,
                     inactiveTrackColor: Colors.white24,
-                    thumbColor: ThixPolicy.gold,
+                    thumbColor: Colors.white,
                   ),
                   child: Slider(
                     min: 0,
