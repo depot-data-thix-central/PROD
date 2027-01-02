@@ -12,6 +12,8 @@
 // + dashboard : ThixProfile, score complétion, parcours (éditeurs dashboard),
 // visibilité publique, documents filtrés, paiements temps réel + reçus PDF,
 // sécurité temps réel (biométrie/2FA/journal), CV PDF, déconnexion.
+//
+// ✅ v2 : Top bar flottante (retour + paramètres + déconnexion) en glassmorphism
 // ─────────────────────────────────────────────────────────────────────────────
 import 'dart:async';
 import 'dart:typed_data';
@@ -270,12 +272,19 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   void _toast(String m, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: error ? _Ui.live : const Color(0xFF111111),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ent.rPill)),
-      content: Text(m, style: const TextStyle(color: Colors.white)),
-    ));
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(children: [
+          Icon(error ? Icons.error_outline_rounded : Icons.check_circle_rounded, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          Expanded(child: Text(m, style: const TextStyle(color: Colors.white))),
+        ]),
+        backgroundColor: error ? _Ui.live : _Ui.text(context),
+        behavior: SnackBarBehavior.floating,
+        shape: const StadiumBorder(),
+      ),
+    );
   }
 
   void _safePush(String path, {Object? extra}) {
@@ -524,11 +533,20 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     }
   }
 
-  Future<void> _logout() async {
+  Future<void> _confirmLogout() async {
     final ok = await _confirm('Se déconnecter ?', 'Vous devrez vous reconnecter pour accéder à votre compte.');
     if (ok != true) return;
-    await Supabase.instance.client.auth.signOut();
-    if (mounted) context.go('/');
+    try {
+      await Supabase.instance.client.auth.signOut();
+      if (mounted) context.go('/');
+    } catch (e) {
+      _toast('Échec de la déconnexion : $e', error: true);
+    }
+  }
+
+  void _openSettings() {
+    HapticFeedback.selectionClick();
+    _safePush('/settings');
   }
 
   // ─── Actions : sécurité ───
@@ -667,9 +685,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               _tile(c, Icons.link_rounded, 'Copier le lien', _copyLink),
               _tile(c, Icons.chat_bubble_outline_rounded, 'Préférences de messagerie', _editMessaging),
               _tile(c, Icons.download_rounded, 'Exporter mes données (RGPD)', _exportData),
-              _tile(c, Icons.settings_outlined, 'Paramètres', () => _safePush('/settings')),
               Divider(color: _Ui.line(c)),
-              _tile(c, Icons.logout_rounded, 'Se déconnecter', _logout, danger: true),
+              _tile(c, Icons.logout_rounded, 'Se déconnecter', _confirmLogout, danger: true),
             ] else ...[
               _tile(c, Icons.ios_share_rounded, 'Partager ce profil', () => _share(name)),
               _tile(c, Icons.link_rounded, 'Copier le lien', _copyLink),
@@ -699,9 +716,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   // ════════════════════════════════════════════════════════════════════════
   @override
   Widget build(BuildContext context) {
-    if (_myUid.isEmpty) {
-      return Scaffold(backgroundColor: _Ui.bg(context), body: Center(child: Text('Connectez-vous pour voir ce profil', style: TextStyle(color: _Ui.grey(context)))));
-    }
     final profileAsync = ref.watch(userProfileProvider(_uid));
     final u = profileAsync.valueOrNull ?? const <String, dynamic>{};
     final name = '${u['display_name'] ?? _thix?.displayName ?? 'Profil'}';
@@ -736,32 +750,15 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             ],
           ),
         ),
-        // AppBar verre dépoli (masquée au scroll descendant, comme la home)
-        Positioned(top: 0, left: 0, right: 0,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: _barsVisible,
-            builder: (c, visible, _) => AnimatedSlide(
-              duration: const Duration(milliseconds: 220), curve: Curves.easeInOutCubic,
-              offset: visible ? Offset.zero : const Offset(0, -1.2),
-              child: ClipRect(child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                child: Container(
-                  padding: EdgeInsets.only(top: MediaQuery.of(c).padding.top),
-                  decoration: BoxDecoration(color: _Ui.bg(c).withValues(alpha: 0.82), border: Border(bottom: BorderSide(color: _Ui.line(c)))),
-                  child: SizedBox(height: 56, child: Row(children: [
-                    IconButton(onPressed: () => context.canPop() ? context.pop() : context.go('/network'), icon: Icon(Icons.arrow_back_rounded, color: _Ui.text(c), size: 22)),
-                    Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _Ui.text(c))),
-                      if ((_thix?.thixId ?? '').isNotEmpty) Text('@${_thix!.thixId}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: _Ui.grey(c))),
-                    ])),
-                    IconButton(tooltip: 'QR', onPressed: () => _showQR(name), icon: Icon(Icons.qr_code_rounded, color: _Ui.text(c), size: 21)),
-                    IconButton(tooltip: 'Partager', onPressed: () => _share(name), icon: Icon(Icons.ios_share_rounded, color: _Ui.text(c), size: 20)),
-                    IconButton(tooltip: 'Plus', onPressed: () => _moreSheet(name), icon: Icon(Icons.more_horiz_rounded, color: _Ui.text(c), size: 22)),
-                  ])),
-                ),
-              )),
-            ),
-          ),
+        // Top bar flottante (retour + paramètres + déconnexion)
+        _TopBar(
+          isOwn: _isOwn,
+          onBack: () {
+            HapticFeedback.selectionClick();
+            context.canPop() ? context.pop() : context.go('/network');
+          },
+          onSettings: _openSettings,
+          onLogout: _confirmLogout,
         ),
         Positioned(right: 14, bottom: MediaQuery.of(context).padding.bottom + 24,
           child: ValueListenableBuilder<bool>(
@@ -1462,7 +1459,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         toggle('two_fa_enabled', Icons.phonelink_lock_rounded, 'Double authentification (2FA)', 'Code de vérification à chaque connexion'),
         const SizedBox(height: 4),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          _miniBtn('Paramètres', Icons.settings_outlined, () => _safePush('/settings')),
+          _miniBtn('Paramètres', Icons.settings_outlined, _openSettings),
           _miniBtn('Exporter mes données', Icons.download_rounded, _exportData),
         ]),
       ]),
@@ -1489,6 +1486,93 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ),
       ]),
     ]);
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// TOP BAR FLOTTANTE (retour + paramètres + déconnexion)
+// ════════════════════════════════════════════════════════════════════════════
+class _TopBar extends StatelessWidget {
+  final bool isOwn;
+  final VoidCallback onBack;
+  final VoidCallback onSettings;
+  final VoidCallback onLogout;
+
+  const _TopBar({
+    required this.isOwn,
+    required this.onBack,
+    required this.onSettings,
+    required this.onLogout,
+  });
+
+  Widget _circleBtn({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool danger = false,
+  }) {
+    return Builder(builder: (context) {
+      final fg = danger ? _Ui.live : _Ui.text(context);
+      return Semantics(
+        button: true,
+        label: label,
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: ClipOval(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: _Ui.bg(context).withValues(alpha: 0.55),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: _Ui.line(context).withValues(alpha: 0.6)),
+                ),
+                child: Icon(icon, color: fg, size: 19),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.of(context).padding.top;
+    return Positioned(
+      top: top + 8,
+      left: 12,
+      right: 12,
+      child: Row(
+        children: [
+          _circleBtn(
+            icon: Icons.arrow_back_ios_new_rounded,
+            label: 'Retour',
+            onTap: onBack,
+          ),
+          const Spacer(),
+          if (isOwn) ...[
+            _circleBtn(
+              icon: Icons.settings_rounded,
+              label: 'Paramètres',
+              onTap: onSettings,
+            ),
+            const SizedBox(width: 8),
+            _circleBtn(
+              icon: Icons.logout_rounded,
+              label: 'Déconnexion',
+              onTap: onLogout,
+              danger: true,
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 
